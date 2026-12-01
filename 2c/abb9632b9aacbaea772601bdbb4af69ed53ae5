@@ -1,0 +1,167 @@
+android/dimina/src/main/kotlin/com/didi/dimina/api/location/AndroidLocationSource.kt
+  a91a11c87978fe1a 1-77
+android/map-amap/src/main/kotlin/com/didi/dimina/map/amap/AMapMapImages.kt
+  a91a11c87978fe1a 1-212
+docs/Map-Integration.md
+  a91a11c87978fe1a 195,203,211-213,225-231,258-286,288
+harmony/dimina/src/main/ets/HybridContainer/DMPWebComponent.ets
+  a91a11c87978fe1a 60
+android/dimina/src/main/kotlin/com/didi/dimina/common/MediaFileUtils.kt
+  a91a11c87978fe1a 4-5,10-11,14,21-63,81,98-108
+iOS/dimina/DiminaKit/Map/DMPAMapProvider.swift
+  a91a11c87978fe1a 11,14,19-28,44-50,58-60,62-66,98,110-111,113,156-166,182-184,266-271,284-318,373,377,385-386,391-397,400-416,418-420,425-430,445-449,462,464
+harmony/dimina/src/main/resources/base/element/string.json
+  a91a11c87978fe1a 19-42,45
+iOS/dimina/DiminaKit/Container/Api/Device/DeviceLocationSession.swift
+  a91a11c87978fe1a 1-263
+android/dimina/src/main/kotlin/com/didi/dimina/map/MapProvider.kt
+  a91a11c87978fe1a 4,13-40,59-60,66,71,77-85
+fe/packages/components/src/component/map/providers/amap.js
+  a91a11c87978fe1a 2,4,41-42,47,74,80-105,280-288,290,321,348-356,364-367
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  a91a11c87978fe1a 6,13,297,369,1169,1181,2481,2608-2646
+iOS/dimina/DiminaKit/Container/Api/Device/LocationAPI.swift
+  a91a11c87978fe1a 1-353
+iOS/dimina/DiminaKit/Map/LocationPreviewController.swift
+  a91a11c87978fe1a 1-202
+android/dimina/src/main/kotlin/com/didi/dimina/api/base/BaseAPI.kt
+  a91a11c87978fe1a 55-56
+harmony/dimina/Index.ets
+  a91a11c87978fe1a 13
+iOS/Info.plist
+  a91a11c87978fe1a 21-25
+android/dimina/src/test/java/com/didi/dimina/map/MapAppNavigationTest.kt
+  a91a11c87978fe1a 1-125
+fe/packages/container-sdk/__tests__/system-info.spec.ts
+  a91a11c87978fe1a 51,61,68
+iOS/dimina/DiminaKit/Container/Api/Base/BaseAPI.swift
+  a91a11c87978fe1a 26
+harmony/dimina/src/main/ets/Map/DMPMapProvider.ets
+  a91a11c87978fe1a 1-4,7,9-10,16,23,27-28,31,44-49,90,130-143,166-204
+fe/packages/container-sdk/__tests__/present-lifecycle-order.spec.ts
+  a91a11c87978fe1a 19,27,31
+harmony/dimina/src/main/ets/Map/DMPMapNavigation.ets
+  a91a11c87978fe1a 1-84
+fe/packages/render/__tests__/map-context.spec.js
+  a91a11c87978fe1a 80-110
+harmony/dimina/src/main/ets/Map/DMPChooseLocation.ets
+  a91a11c87978fe1a 1-307
+docs/API-Reference.md
+  a91a11c87978fe1a 255-264,486-487
+android/dimina/src/main/AndroidManifest.xml
+  a91a11c87978fe1a 24-29
+fe/packages/compiler/src/common/compatibility-reference.js
+  a91a11c87978fe1a 48-57,280,322,324,366-367,391-392,408,444,448
+fe/packages/service/src/api/core/location/index.js
+  a91a11c87978fe1a 2-5,15-27,57,66-76
+android/dimina/src/androidTest/java/com/didi/dimina/api/location/ChooseLocationDeviceTest.kt
+  a91a11c87978fe1a 1-294
+harmony/dimina/src/main/resources/en_US/element/string.json
+  a91a11c87978fe1a 6-37
+harmony/dimina/consumer-rules.txt
+  a91a11c87978fe1a 27,72,75,126-127,142-143,151,224,227,248-293
+iOS/dimina/DiminaKit/App/DMPApp.swift
+  a91a11c87978fe1a 39,590,607,637,646-662,738-739
+harmony/map_amap/src/main/ets/DMPAMapProvider.ets
+  a91a11c87978fe1a 4-6,8-29,39-49,89-95,106,117-125,152-155,166,248-268,312-318,325-327,357-450,595-598,604,620-621,625-637,645-648
+fe/packages/components/__tests__/map-provider.spec.js
+  a91a11c87978fe1a 57,86-106,239-250
+harmony/dimina/src/main/ets/DApp/DMPApp.ets
+  a91a11c87978fe1a 582-586,590,602,673
+harmony/dimina/src/main/ets/Bridges/DMPContainerBridgesModule+Location.ets
+  a91a11c87978fe1a 1-259
+iOS/diminaTests/DMPNavigatorCapsuleTests.swift
+  a91a11c87978fe1a 7,14-54,2222-2225
+harmony/dimina/src/main/ets/Bridges/DMPAppModuleManager.ets
+  a91a11c87978fe1a 27,58,117-118,130-137,143
+fe/packages/service/__tests__/api-enumerable.spec.js
+  a91a11c87978fe1a 117-125
+fe/packages/container-sdk/__tests__/web-location.spec.ts
+  a91a11c87978fe1a 1-76
+android/dimina/src/main/kotlin/com/didi/dimina/api/location/OpenLocationApi.kt
+  a91a11c87978fe1a 1-209
+android/dimina/src/main/kotlin/com/didi/dimina/map/MapAppNavigation.kt
+  a91a11c87978fe1a 1-139
+shared/jssdk/config.json
+  a91a11c87978fe1a 2-3
+iOS/dimina/DiminaKit/Map/DMPNativeMapHost.swift
+  a91a11c87978fe1a 12,85,94-158,180-181
+iOS/dimina/DiminaKit/Map/DMPMapProvider.swift
+  a91a11c87978fe1a 1,7-17,38-43,47,52,58-91
+android/dimina/src/main/kotlin/com/didi/dimina/api/ApiRegistry.kt
+  a91a11c87978fe1a 171-178
+iOS/dimina/DiminaKit/Container/Api/DMPContainerApi.swift
+  a91a11c87978fe1a 59-60,87,111-112,114,117-131,134,138-144
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/NativeComponentHost.kt
+  a91a11c87978fe1a 10,212-219,221
+android/map-amap/src/main/kotlin/com/didi/dimina/map/amap/AMapLocationPicker.kt
+  a91a11c87978fe1a 1-359
+fe/packages/components/__tests__/map-session.spec.js
+  a91a11c87978fe1a 84-105,134-159
+android/dimina/src/main/res/values/location_strings.xml
+  a91a11c87978fe1a 1-4
+harmony/dimina/src/main/ets/Bridges/DMPContainerBridgesModule+Misc.ets
+  a91a11c87978fe1a 3,25
+iOS/dimina/DiminaKit/Navigator/DMPNavigator.swift
+  a91a11c87978fe1a 343,349-351,358-360
+android/map-amap/src/main/res/values-zh/strings.xml
+  a91a11c87978fe1a 1-8
+android/dimina/src/main/kotlin/com/didi/dimina/core/MiniApp.kt
+  a91a11c87978fe1a 22-24,112,330-332,386,389-390,547-551,579,611
+android/dimina/src/main/kotlin/com/didi/dimina/api/ApiHandler.kt
+  a91a11c87978fe1a 57-58
+fe/packages/components/src/component/map/map-session.js
+  a91a11c87978fe1a 2,9-10,18,26-36,67,71,80-82,90-97,100-118
+fe/packages/components/src/component/map/map-command.js
+  a91a11c87978fe1a 12-25,27-40,47-66,83-110
+android/dimina/src/main/res/values-zh/location_strings.xml
+  a91a11c87978fe1a 1-4
+android/dimina/src/main/kotlin/com/didi/dimina/api/location/ChooseLocationApi.kt
+  a91a11c87978fe1a 1-128
+fe/packages/service/src/api/core/base/index.js
+  a91a11c87978fe1a 65-77,88
+fe/packages/service/__tests__/media-device-api.spec.js
+  a91a11c87978fe1a 23,28-29,91-115
+android/dimina/src/main/kotlin/com/didi/dimina/api/location/LocationApi.kt
+  a91a11c87978fe1a 1-325
+harmony/dimina/src/main/ets/Map/DMPDeviceLocation.ets
+  a91a11c87978fe1a 1-157
+android/map-amap/src/main/res/values/strings.xml
+  a91a11c87978fe1a 1-9
+iOS/dimina/DiminaKit/Container/Api/Device/DMPMapAppLauncher.swift
+  a91a11c87978fe1a 1-306
+fe/packages/container-sdk/src/core/jscore.ts
+  a91a11c87978fe1a 6,68
+android/map-amap/src/main/kotlin/com/didi/dimina/map/amap/AMapProvider.kt
+  a91a11c87978fe1a 11,18,31-36,43-44,46-77,80-81,90,107,190-195,394-406
+iOS/dimina/DiminaKit/Container/DMPPageController.swift
+  a91a11c87978fe1a 1056-1058
+fe/packages/container-sdk/src/core/webLocation.ts
+  a91a11c87978fe1a 1-176
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  a91a11c87978fe1a 133-135,196-197,996,1602-1603,1983-1991,1994,2060,2105,2109,2585
+fe/packages/service/src/api/core/map/index.js
+  a91a11c87978fe1a 25-40,65-70
+iOS/dimina/DiminaKit/Container/Api/Device/DeviceLocationAPI.swift
+  a91a11c87978fe1a 1-150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2cabb9632b9aacbaea772601bdbb4af69ed53ae5",
+  "prompts": {
+    "a91a11c87978fe1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a230de-0976-7790-8def-195d76007ccd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 22259,
+      "total_deletions": 406,
+      "accepted_lines": 19260,
+      "overriden_lines": 58
+    }
+  }
+}
