@@ -1,0 +1,23 @@
+desktop/mobile_api_names.json
+  a91a11c87978fe1a 57,98,100,142-143,167-168,184,214,218
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "bd448158c6a02c9eefb5201fa82ec779047c9385",
+  "prompts": {
+    "a91a11c87978fe1a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a230de-0976-7790-8def-195d76007ccd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 10,
+      "total_deletions": 0,
+      "accepted_lines": 13545,
+      "overriden_lines": 0
+    }
+  }
+}
