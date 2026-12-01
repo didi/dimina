@@ -71,12 +71,14 @@ Go 通过实际调用窗口确定 appId，业务不能通过传入另一个 appI
 
 ## 验证
 
-移动端 API 兼容清单与桌面处理器名称校验共用公共 API 参考。修改清单后先执行 `node desktop/scripts/sync-mobile-apis.mjs`；`node desktop/scripts/sync-mobile-apis.mjs --check` 可检查生成结果，桌面构建也会执行该检查。
+桌面前端构建从 [API 参考](../docs/API-Reference.md#api-列表) 自动生成 Go 嵌入的移动端 API 清单。更新 API 支持范围后，重新构建即可。
 
 先构建前端，再执行后端测试：
 
 ```sh
-cd desktop
+cd fe
+pnpm --filter @dimina/desktop... build
+cd ../desktop
 go test -race ./...
 cd ../fe
 pnpm --filter @dimina/service exec vitest run __tests__/synchronous-api.spec.js

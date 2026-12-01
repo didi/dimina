@@ -136,4 +136,4 @@ public class NetworkTypeResult {
 - 自定义业务模块沿用移动端的 [第三方扩展 Bridge 协议](../../docs/API-Reference.md#第三方扩展-bridge)。当前独立窗口 SDK 的此通道不提供跨进程扩展模块注册及持续订阅，也不通过新增顶层 `wx` 方法替代。
 - 默认超时 30 秒，可配置为 1–300000 毫秒，包含宿主通道的排队和发送时间；参数和结果各限制在 1 MiB 内，最多保留 128 个在途调用。取消会撤销结果回传，已执行的系统操作由宿主自行处理。
 
-原生 API 清单从公共参考生成。更新移动端兼容清单后执行 `node desktop/scripts/sync-mobile-apis.mjs`，桌面构建会检查清单是否同步。更多接入信息见 [桌面 SDK 指南](./README.md)。
+桌面构建会根据 [API 参考](../../docs/API-Reference.md#api-列表) 自动生成原生 API 清单。更多接入信息见 [桌面 SDK 指南](./README.md)。

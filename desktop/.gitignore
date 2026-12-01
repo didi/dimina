@@ -1,6 +1,7 @@
 /build/
 /frontend/dist/
 /frontend/node_modules/
+/mobile_api_names.generated.json
 /sdk/dist/
 /sdk/dotnet/bin/
 /sdk/dotnet/obj/

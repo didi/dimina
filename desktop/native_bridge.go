@@ -16,7 +16,7 @@ import (
 
 const maxNativePayload = 1 << 20
 
-//go:embed mobile_api_names.json
+//go:embed mobile_api_names.generated.json
 var mobileAPINamesJSON []byte
 
 var mobileAPINames = func() map[string]bool {

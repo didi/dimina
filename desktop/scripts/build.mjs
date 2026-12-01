@@ -21,7 +21,6 @@ function run(command, argv, cwd = project) {
 }
 
 run(go, ['version'])
-run(process.execPath, [join(project, 'scripts/sync-mobile-apis.mjs'), '--check'])
 run('pnpm', ['--filter', '@dimina/desktop...', 'build'], join(root, 'fe'))
 // Package the BLE helper as a native resource before MyGo signs and archives it.
 const [os, architecture] = target.split('/')
