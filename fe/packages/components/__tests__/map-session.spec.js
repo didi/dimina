@@ -81,6 +81,28 @@ describe('map provider lifecycle', () => {
 		await expect(session.invoke('getScale', {})).resolves.toEqual({ scale: 16 })
 		session.destroy()
 	})
+	it('erases or grays a route by segment and preserves it across unrelated map updates', async () => {
+		const { session, adapter } = fixture()
+		const start = { latitude: 0, longitude: 0 }
+		const middle = { latitude: 1, longitude: 1 }
+		const end = { latitude: 2, longitude: 2 }
+		const point = { latitude: 1.5, longitude: 1.5 }
+		const route = { id: 0, points: [start, middle, end], color: 'red' }
+		const polyline = [route]
+		await session.update({ polyline })
+		await session.invoke('eraseLines', { lines: [{ id: 0, index: 1, point, clear: false }] })
+		expect(adapter.update.mock.lastCall[0].polyline).toMatchObject([
+			{ points: [start, middle, point], color: '#a7a7a7' },
+			{ id: 0, points: [point, end], color: 'red' },
+		])
+		await session.invoke('eraseLines', { lines: [{ id: 0, index: 1, point, clear: true }] })
+		await session.update({ polyline, scale: 18 })
+		expect(adapter.update).toHaveBeenLastCalledWith({ polyline: [{ ...route, points: [point, end] }], scale: 18 })
+		await expect(session.invoke('eraseLines', { lines: [{ id: 0, index: 2, point }] })).rejects.toThrow('segment not found')
+		await session.update({ polyline: [{ ...route, color: 'blue' }] })
+		expect(adapter.update).toHaveBeenLastCalledWith({ polyline: [{ ...route, color: 'blue' }] })
+		session.destroy()
+	})
 })
 
 it('allows updates and removal while a long marker animation is running', async () => {
@@ -107,6 +129,34 @@ it('rejects an in-flight animation on destruction even if its provider never set
     const rejected = expect(pending).rejects.toThrow('destroyed')
     await Promise.resolve(); await Promise.resolve()
     session.destroy(); await rejected
+})
+
+it('keeps an external map chooser alive past the command timeout and cancels it with its map', async () => {
+	vi.useFakeTimers()
+	const { session, adapter } = fixture({ timeout: 20 })
+	await session.ready
+	adapter.invoke.mockImplementation(command => command === 'openMapApp' ? new Promise(() => {}) : { scale: 16 })
+	const pending = session.invoke('openMapApp', { destination: 'Park', latitude: 0, longitude: 0 })
+	const cancelled = expect(pending).rejects.toThrow('map destroyed')
+	const read = session.invoke('getScale')
+	read.catch(() => {})
+	await vi.advanceTimersByTimeAsync(21)
+	expect(adapter.invoke.mock.calls.map(([command]) => command)).toEqual(['openMapApp', 'getScale'])
+	expect(adapter.destroy).not.toHaveBeenCalled()
+	await expect(read).resolves.toEqual({ scale: 16 })
+	session.destroy()
+	await cancelled
+})
+
+it('rejects invalid openMapApp options before contacting the provider', async () => {
+	const { session, adapter } = fixture()
+	const target = { destination: 'Park', latitude: 0, longitude: 0 }
+	await expect(session.invoke('openMapApp', { ...target, destination: '  ' })).rejects.toThrow('invalid destination')
+	await expect(session.invoke('openMapApp', { ...target, longitude: NaN })).rejects.toThrow('invalid coordinate')
+	await expect(session.invoke('openMapApp', { ...target, preferApplication: 'other' })).rejects.toThrow('invalid preferred map application')
+	await expect(session.invoke('openMapApp', { ...target, poiId: { amap: 123 } })).rejects.toThrow('invalid map application POI IDs')
+	expect(adapter.invoke).not.toHaveBeenCalled()
+	session.destroy()
 })
 
 it('removes per-operation abort listeners after completed commands', async () => {

@@ -54,7 +54,7 @@ function sdk() {
 	class Bounds {
 		constructor(southwest, northeast) { this.southwest = southwest; this.northeast = northeast }
 	}
-	return { maps, windows, AMap: { Map: MapSDK, Bounds, Pixel: class { constructor(x, y) { this.x = x; this.y = y } }, ControlBar: class {}, Marker: Overlay, Circle: Overlay, CircleMarker: Overlay, Polyline: Overlay, Polygon: Overlay, InfoWindow, Scale: class {} } }
+	return { maps, windows, AMap: { Map: MapSDK, Bounds, Pixel: class { constructor(x, y) { this.x = x; this.y = y } }, ControlBar: class {}, Marker: Overlay, Circle: Overlay, CircleMarker: Overlay, Polyline: Overlay, Polygon: Overlay, ImageLayer: Overlay, InfoWindow, Scale: class {} } }
 }
 const base = { longitude: 116.4, latitude: 39.9, scale: 16, minScale: 3, maxScale: 22, enableScroll: true, enableZoom: true, markers: [], polyline: [], circles: [], polygons: [], includePoints: [], showLocation: false, showScale: false }
 const fixtures = []
@@ -82,6 +82,27 @@ it('creates a map, emits readiness, and forwards taps as coordinates', async () 
 	map.emit('click', { lnglat: coordinate([116, 39]) })
 	expect(emit).toHaveBeenCalledWith('tap', { longitude: 116, latitude: 39 })
 	expect(emit).toHaveBeenCalledWith('rendersuccess', {})
+})
+
+it('adds, replaces and removes the same ground overlay across numeric and string IDs', async () => {
+	const { adapter, map } = await fixture()
+	const bounds = { southwest: { latitude: 0, longitude: 0 }, northeast: { latitude: 1, longitude: 2 } }
+	const first = { id: 0, src: 'https://example.test/first.png', bounds, opacity: 0, zIndex: 4, visible: false }
+	adapter.invoke('addGroundOverlay', first)
+	const firstLayer = map.add.mock.lastCall[0]
+	expect(firstLayer.options).toMatchObject({ url: first.src, opacity: 0, zIndex: 4, visible: false, bounds: { southwest: [0, 0], northeast: [2, 1] } })
+	expect(() => adapter.invoke('addGroundOverlay', first)).toThrow('already exists')
+
+	adapter.invoke('updateGroundOverlay', { id: '0', src: 'https://example.test/second.png', bounds })
+	const secondLayer = map.add.mock.lastCall[0]
+	expect(secondLayer.options).toMatchObject({ url: 'https://example.test/second.png', opacity: 0, zIndex: 4, visible: false })
+	expect(map.remove).toHaveBeenCalledWith(firstLayer)
+	adapter.invoke('removeGroundOverlay', { id: 0 })
+	expect(map.remove).toHaveBeenCalledWith(secondLayer)
+	expect(() => adapter.invoke('updateGroundOverlay', first)).toThrow('not found')
+	expect(() => adapter.invoke('addGroundOverlay', { ...first, opacity: 2 })).toThrow('opacity')
+	adapter.invoke('addGroundOverlay', { id: 0, src: first.src, bounds })
+	expect(map.add.mock.lastCall[0].options).not.toHaveProperty('zIndex')
 })
 it('preserves imperative center, zoom and markers when unrelated props change', async () => {
 	const { adapter, map } = await fixture()
@@ -214,6 +235,19 @@ it('ignores a late location result after show-location is disabled', async () =>
 	resolve({ longitude: 1, latitude: 2 })
 	await Promise.resolve(); await Promise.resolve()
 	expect(map.add).not.toHaveBeenCalled()
+})
+it('uses a custom location marker and restores the default without requesting a new fix', async () => {
+	const getLocation = vi.fn(async () => ({ longitude: 1, latitude: 2 }))
+	const { adapter, map } = await fixture({ showLocation: true }, getLocation)
+	const original = map.add.mock.lastCall[0]
+	adapter.invoke('setLocMarkerIcon', { iconPath: 'https://example.test/location.png' })
+	const custom = map.add.mock.lastCall[0]
+	expect(original.setMap).toHaveBeenCalledWith(null)
+	expect(custom.options).toMatchObject({ position: [1, 2], anchor: 'center', icon: 'https://example.test/location.png' })
+	adapter.invoke('setLocMarkerIcon', {})
+	expect(custom.setMap).toHaveBeenCalledWith(null)
+	expect(map.add.mock.lastCall[0].options).toMatchObject({ center: [1, 2], radius: 6 })
+	expect(getLocation).toHaveBeenCalledOnce()
 })
 it('rejects unsupported commands and prevents late location mutation after teardown', async () => {
 	let resolve

@@ -1,5 +1,8 @@
-import { callback } from '@dimina/common'
 import { invokeAPI } from '@/api/common'
+import { createNativeEvent } from '../network/socket/shared'
+
+const locationChangeEvent = createNativeEvent('onLocationChange', 'offLocationChange')
+const locationErrorEvent = createNativeEvent('onLocationChangeError', 'offLocationChangeError')
 
 /**
  * 获取当前的地理位置、速度。
@@ -7,6 +10,19 @@ import { invokeAPI } from '@/api/common'
  */
 export function getLocation(opts) {
 	return invokeAPI('getLocation', opts)
+}
+
+/** 获取经过系统模糊授权的地理位置。 */
+export function getFuzzyLocation(opts) {
+	return invokeAPI('getFuzzyLocation', opts)
+}
+
+/**
+ * 打开地图选择位置，由宿主提供选点能力。
+ * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.chooseLocation.html
+ */
+export function chooseLocation(opts) {
+	return invokeAPI('chooseLocation', opts)
 }
 
 /**
@@ -38,12 +54,7 @@ export function stopLocationUpdate(opts) {
  * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.onLocationChange.html
  */
 export function onLocationChange(listener) {
-	if (listener) {
-		const id = callback.store(listener, true)
-		invokeAPI('onLocationChange', {
-			success: id,
-		})
-	}
+	locationChangeEvent.on(listener)
 }
 
 /**
@@ -52,15 +63,15 @@ export function onLocationChange(listener) {
  * @param {*} listener onLocationChange 传入的监听函数。不传此参数则移除所有监听函数。
  */
 export function offLocationChange(listener) {
-	if (listener) {
-		const id = callback.store(listener, true)
-		invokeAPI('offLocationChange', {
-			success: id,
-		})
-		callback.remove(id)
-	}
-	else {
-		invokeAPI('offLocationChange')
-		callback.remove()
-	}
+	locationChangeEvent.off(listener)
+}
+
+/** 监听持续定位失败事件。 */
+export function onLocationChangeError(listener) {
+	locationErrorEvent.on(listener)
+}
+
+/** 移除持续定位失败事件的监听函数。 */
+export function offLocationChangeError(listener) {
+	locationErrorEvent.off(listener)
 }

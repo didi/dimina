@@ -56,6 +56,8 @@ struct BridgeMethod {
 public class DMPContainerApi: NSObject {
     private weak var app: DMPApp?
     static var bridgeHandlerMap: [String: DMPBridgeMethodHandler] = [:]
+    private static var defaultMethodAvailability: [String: () -> Bool] = [:]
+    private static let registryLock = NSLock()
     
     public init(app: DMPApp? = nil) {
         self.app = app
@@ -82,6 +84,7 @@ public class DMPContainerApi: NSObject {
         _ = PhoneAPI(app: app)
         _ = VibrateAPI(app: app)
         _ = ScanAPI(app: app)
+        LocationAPI.registerDefaultMethod()
         _ = BluetoothAPI(app: app)
         _ = ImageAPI(app: app)
         _ = MessageFileAPI(app: app)
@@ -105,17 +108,40 @@ public class DMPContainerApi: NSObject {
     
     // 统一注册方法
     public static func registerMethod(name: String, handler: DMPBridgeMethodHandler? = nil) {
-        if let handler = handler {
+        guard let handler else { return }
+        withRegistryLock {
             bridgeHandlerMap[name] = handler
+            defaultMethodAvailability.removeValue(forKey: name)
         }
+    }
+
+    static func registerDefaultMethod(name: String, handler: @escaping DMPBridgeMethodHandler, isAvailable: @escaping () -> Bool) {
+        withRegistryLock {
+            guard bridgeHandlerMap[name] == nil else { return }
+            bridgeHandlerMap[name] = handler
+            defaultMethodAvailability[name] = isAvailable
+        }
+    }
+
+    static func canUseMethod(_ name: String) -> Bool {
+        let (isRegistered, checkAvailability) = withRegistryLock {
+            (bridgeHandlerMap[name] != nil, defaultMethodAvailability[name])
+        }
+        return isRegistered && (checkAvailability?() ?? true)
     }
     
     public static func getHandler(for methodName: String) -> DMPBridgeMethodHandler? {
-        return bridgeHandlerMap[methodName]
+        withRegistryLock { bridgeHandlerMap[methodName] }
     }
     
     public static func getAllRegisteredMethods() -> [String] {
-        return Array(bridgeHandlerMap.keys)
+        withRegistryLock { Array(bridgeHandlerMap.keys) }
+    }
+
+    private static func withRegistryLock<T>(_ block: () -> T) -> T {
+        registryLock.lock()
+        defer { registryLock.unlock() }
+        return block()
     }
     
     public func invokeBridgeMethod(name: String, data: DMPBridgeParam, env: DMPBridgeEnv, callback: DMPBridgeCallback? = nil) -> DMPAPIResult {

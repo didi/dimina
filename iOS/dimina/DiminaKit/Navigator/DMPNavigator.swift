@@ -340,21 +340,24 @@ public class DMPNavigator: NSObject {
 
     @MainActor
     func dispatchPageHide(webViewId: Int) {
+        if let app { DMPMapAppLauncher.cancel(owner: app.getAppIndex(), page: webViewId) }
         pageLifecycle?.onHide(webviewId: webViewId)
     }
 
     @MainActor
     private func notifyPresentOut() {
-        guard isActiveNavigationOwner() else { return }
-        app?.notifyMiniProgramHide()
+        guard isActiveNavigationOwner(), let app else { return }
+        LocationAPI.cancelPicker(owner: app.getAppIndex())
+        app.notifyMiniProgramHide()
     }
 
     /// restart 专用：容器留在原地，被换掉的是运行时，所以这条 App.onHide 是发给旧 service
     /// 的终态，而不是一次容器隐藏。
     @MainActor
     private func notifyRuntimeTeardownOut() {
-        guard isActiveNavigationOwner() else { return }
-        app?.notifyRuntimeTeardownHide()
+        guard isActiveNavigationOwner(), let app else { return }
+        LocationAPI.cancelPicker(owner: app.getAppIndex())
+        app.notifyRuntimeTeardownHide()
     }
 
     /// - Parameter hostVisible: 宿主此刻是否真的在前台。为 false 时这次恢复只交还展示关系，

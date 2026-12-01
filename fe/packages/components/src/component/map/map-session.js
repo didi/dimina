@@ -1,11 +1,13 @@
 import { resolveMapProvider, validateMapAdapter } from './providers/registry'
-import { validateMapCommand } from './map-command'
+import { displayPolylines, groundOverlayId, updatePolylineErasures, validateMapCommand } from './map-command'
 
 // One session per component. Teardown settles in-flight calls even if a host provider never resolves.
 export function createMapSession({ element, props, emit, bridgeId, config = globalThis.__DIMINA_MAP_CONFIG__ }) {
 	const controller = new AbortController()
 	let adapter
 	let destroyed = false
+	let currentProps = props
+	let erasures = new Map()
 	const close = () => {
 		if (destroyed) return
 		destroyed = true
@@ -13,7 +15,7 @@ export function createMapSession({ element, props, emit, bridgeId, config = glob
 		adapter?.destroy?.()
 	}
 	const timeout = Number.isFinite(config?.timeout) && config.timeout > 0 ? config.timeout : 15000
-	const bounded = (work, allowance = 0) => {
+	const bounded = (work, timeoutMs = timeout) => {
 		let timer
 		let abort
 		const disposed = new Promise((_, reject) => {
@@ -21,14 +23,17 @@ export function createMapSession({ element, props, emit, bridgeId, config = glob
 			if (destroyed) abort()
 			else controller.signal.addEventListener('abort', abort, { once: true })
 		})
-		const deadline = new Promise((_, reject) => {
-			timer = setTimeout(() => {
-				const error = new Error('map operation timed out')
-				error.code = 'MAP_TIMEOUT'
-				reject(error)
-			}, timeout + allowance)
-		})
-		return Promise.race([work, disposed, deadline]).finally(() => {
+		const pending = [work, disposed]
+		if (timeoutMs !== null) {
+			pending.push(new Promise((_, reject) => {
+				timer = setTimeout(() => {
+					const error = new Error('map operation timed out')
+					error.code = 'MAP_TIMEOUT'
+					reject(error)
+				}, timeoutMs)
+			}))
+		}
+		return Promise.race(pending).finally(() => {
 			clearTimeout(timer)
 			controller.signal.removeEventListener('abort', abort)
 		})
@@ -59,11 +64,11 @@ export function createMapSession({ element, props, emit, bridgeId, config = glob
 		close()
 	})
 	let queue = ready
-	const enqueue = (operation, animationDuration) => {
+	const enqueue = (operation, { waitForResult = true, timeoutMs = timeout } = {}) => {
 		let work
 		const started = queue.then(() => {
 			if (destroyed) throw new Error('map destroyed')
-			work = bounded(Promise.resolve().then(() => operation(adapter)), animationDuration || 0).catch((error) => {
+			work = bounded(Promise.resolve().then(() => operation(adapter)), timeoutMs).catch((error) => {
 				// A timed-out SDK call may still finish later. Abort its whole instance so it
 				// cannot mutate the map after the mini-program has already received fail.
 				if (error.code === 'MAP_TIMEOUT') {
@@ -72,9 +77,9 @@ export function createMapSession({ element, props, emit, bridgeId, config = glob
 				}
 				throw error
 			})
-			// Animation completion must not block marker removal, another animation,
-			// camera queries or property updates. Preserve command *start* ordering.
-			if (animationDuration === undefined) return work.then(() => {}, () => {})
+			// Animations and the external app chooser preserve start ordering while
+			// allowing later map operations to run before the result arrives.
+			if (waitForResult) return work.then(() => {}, () => {})
 		})
 		queue = started.catch(() => ready)
 		queue.catch(() => {})
@@ -82,11 +87,35 @@ export function createMapSession({ element, props, emit, bridgeId, config = glob
 	}
 	return {
 		ready,
-		update: next => enqueue(instance => instance.update(next)),
+		update: next => enqueue(async (instance) => {
+			const changed = erasures.size > 0 && JSON.stringify(next.polyline) !== JSON.stringify(currentProps.polyline)
+			const retained = changed ? new Map() : erasures
+			const result = await instance.update(displayPolylines(next, retained))
+			currentProps = next
+			erasures = retained
+			return result
+		}),
 		invoke: (command, params = {}) => {
 			try { validateMapCommand(command, params) } catch (error) { return Promise.reject(error) }
-			const duration = command === 'translateMarker' || command === 'moveAlong' ? (params.duration ?? 1000) * 2 : undefined
-			return enqueue(instance => instance.invoke(command, params), duration)
+			if (command === 'eraseLines') {
+				return enqueue(async (instance) => {
+					const next = updatePolylineErasures(currentProps.polyline, erasures, params.lines)
+					await instance.update(displayPolylines(currentProps, next))
+					erasures = next
+				})
+			}
+			if (command === 'addGroundOverlay' || command === 'updateGroundOverlay' || command === 'removeGroundOverlay') {
+				params = { ...params, id: groundOverlayId(params.id) }
+			}
+			const invoke = instance => instance.invoke(command, params)
+			if (command === 'openMapApp') {
+				// A user can leave the chooser open. Map teardown still cancels the call.
+				return enqueue(invoke, { waitForResult: false, timeoutMs: null })
+			}
+			if (command === 'translateMarker' || command === 'moveAlong') {
+				return enqueue(invoke, { waitForResult: false, timeoutMs: timeout + (params.duration ?? 1000) * 2 })
+			}
+			return enqueue(invoke)
 		},
 		destroy: close,
 	}

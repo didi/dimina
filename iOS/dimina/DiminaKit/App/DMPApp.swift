@@ -36,6 +36,7 @@ public class DMPApp {
 
     private(set) var isLaunching = false
     private var isDestroyed = false
+    @MainActor private var nativeLocationSession: DeviceLocationSession?
 
     // App 级可见性账本。微信里 App.onShow/onHide 严格交替，同一个状态不会重复派发；
     // 而跨小程序打开的目标在启动窗口里还没有 service，此刻到达的系统前后台事件直接
@@ -586,6 +587,7 @@ public class DMPApp {
     func notifyMiniProgramHide(webViewId: Int) {
         guard appVisibleDesired else { return }
         appVisibleDesired = false
+        nativeLocationSession?.setVisible(false)
         DMPAppManager.sharedInstance().retentionVisibility(self, visible: false)
         guard appRuntimeReady else { return }
         appVisibleSent = false
@@ -602,6 +604,7 @@ public class DMPApp {
     /// 投递目标，`appRuntimeReady` 一并归假，避免这段窗口里的事件发给正在销毁的引擎。
     @MainActor
     func notifyRuntimeTeardownHide() {
+        clearLocationSession()
         guard appRuntimeReady else { return }
         appRuntimeReady = false
         guard appVisibleSent else { return }
@@ -631,12 +634,30 @@ public class DMPApp {
         guard !appVisibleDesired else { return }
         appVisibleDesired = true
         DMPAppManager.sharedInstance().retentionVisibility(self, visible: true)
+        defer { nativeLocationSession?.setVisible(true) }
         guard appRuntimeReady else { return }
         appVisibleSent = true
         let options = consumePendingShow(scene: scene, referrerInfo: referrerInfo)
         notifyAppShow(scene: options.scene, referrerInfo: options.referrerInfo)
         guard webViewId > 0 else { return }
         navigator?.dispatchPageShow(webViewId: webViewId)
+    }
+
+    @MainActor
+    func locationSession(create: Bool) -> DeviceLocationSession? {
+        guard !isDestroyed else { return nil }
+        if let nativeLocationSession { return nativeLocationSession }
+        guard create else { return nil }
+        let session = DeviceLocationSession(isVisible: appVisibleDesired)
+        nativeLocationSession = session
+        return session
+    }
+
+    @MainActor
+    private func clearLocationSession() {
+        let session = nativeLocationSession
+        nativeLocationSession = nil
+        session?.close()
     }
 
     /// 宿主在后台时把这个小程序恢复成展示中的那一个。
@@ -714,6 +735,8 @@ public class DMPApp {
         navigator?.destroyRetainedPages()
         DMPLogger.debug("app destroy")
         BluetoothAPIManager.shared.clearApp(appId)
+        clearLocationSession()
+        LocationAPI.cancelPicker(owner: appIndex)
         LocalNetworkAPIManager.shared.clearApp(appId)
         NetworkAPI.clearApp(appId)
         NetworkTypeAPI.clearApp(appId)

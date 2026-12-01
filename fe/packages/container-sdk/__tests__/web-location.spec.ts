@@ -1,0 +1,76 @@
+/** @vitest-environment jsdom */
+import { expect, it, vi } from 'vitest'
+import { WebLocation } from '../src/core/webLocation.js'
+
+function fixture() {
+	const watches: Array<{ success: PositionCallback, fail?: PositionErrorCallback | null }> = []
+	const geolocation: Geolocation = {
+		watchPosition: vi.fn((success, fail) => watches.push({ success, fail }) - 1),
+		clearWatch: vi.fn(),
+		getCurrentPosition: vi.fn((success) => success(position)),
+	}
+	const position = { coords: { latitude: 0, longitude: 0, accuracy: 15, altitude: null, altitudeAccuracy: null, heading: null, speed: null }, timestamp: 0 } as GeolocationPosition
+	const dispatch = vi.fn()
+	const visibility = Object.assign(new EventTarget(), { hidden: false })
+	const location = new WebLocation(visibility as unknown as Document, dispatch, () => geolocation)
+	return { watches, dispatch, location, geolocation, position, visibility }
+}
+
+it('gets WGS-84 coordinates and does not report them as GCJ-02', () => {
+	const { location, geolocation } = fixture()
+	const settle = vi.fn()
+	location.get({}, settle)
+	expect(settle).toHaveBeenCalledWith(undefined, { latitude: 0, longitude: 0, accuracy: 15, horizontalAccuracy: 15, verticalAccuracy: -1, speed: -1 })
+	location.get({ type: 'gcj02' }, settle)
+	expect(settle).toHaveBeenLastCalledWith({ errMsg: expect.stringContaining('only wgs84') })
+	expect(geolocation.getCurrentPosition).toHaveBeenCalledOnce()
+})
+
+it('returns altitude only when requested and available', () => {
+	const { location, position } = fixture()
+	Object.defineProperty(position.coords, 'altitude', { value: 123 })
+	const settle = vi.fn()
+	location.get({}, settle)
+	expect(settle.mock.lastCall?.[1]).not.toHaveProperty('altitude')
+	location.get({ altitude: true }, settle)
+	expect(settle.mock.lastCall?.[1]).toHaveProperty('altitude', 123)
+})
+
+it('pauses foreground watches, discards late fixes, resumes, and clears them on stop', () => {
+	const { location, geolocation, watches, position, dispatch, visibility } = fixture()
+	const settle = vi.fn()
+	location.listen(false, 'change')
+	location.start({}, settle)
+	expect(watches).toHaveLength(0)
+	location.setPresented(true)
+	watches[0].success(position)
+	expect(settle).toHaveBeenCalledOnce()
+	expect(dispatch).toHaveBeenCalledWith('change', expect.objectContaining({ latitude: 0, longitude: 0 }))
+
+	visibility.hidden = true
+	visibility.dispatchEvent(new Event('visibilitychange'))
+	expect(geolocation.clearWatch).toHaveBeenCalledWith(0)
+	watches[0].success(position)
+	expect(dispatch).toHaveBeenCalledOnce()
+
+	visibility.hidden = false
+	visibility.dispatchEvent(new Event('visibilitychange'))
+	expect(watches).toHaveLength(2)
+	location.stop()
+	expect(geolocation.clearWatch).toHaveBeenLastCalledWith(1)
+	watches[1].success(position)
+	expect(dispatch).toHaveBeenCalledOnce()
+})
+
+it('settles start and dispatches an error on permission denial', () => {
+	const { location, geolocation, watches, dispatch } = fixture()
+	const settle = vi.fn()
+	location.listen(true, 'error')
+	location.setPresented(true)
+	location.start({}, settle)
+	const denied = { code: 1, message: 'Permission denied' } as GeolocationPositionError
+	watches[0].fail?.(denied)
+	expect(settle).toHaveBeenCalledWith({ errCode: 1, errMsg: 'startLocationUpdate:fail Permission denied' })
+	expect(dispatch).toHaveBeenCalledWith('error', { errCode: 1, errMsg: 'onLocationChangeError:fail Permission denied' })
+	expect(geolocation.clearWatch).toHaveBeenCalledWith(0)
+})

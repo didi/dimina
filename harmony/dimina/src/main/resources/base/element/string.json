@@ -16,6 +16,30 @@
     {
       "name": "dmp_dialog_button_confirm",
       "value": "确定"
+    },
+    {
+      "name": "dmp_location_picker_title",
+      "value": "选择位置"
+    },
+    {
+      "name": "dmp_location_picker_hint",
+      "value": "点按地图选择位置"
+    },
+    {
+      "name": "dmp_location_picker_locate",
+      "value": "我的位置"
+    },
+    {
+      "name": "dmp_location_picker_location_failed",
+      "value": "无法获取当前位置，请在地图上选点。"
+    },
+    {
+      "name": "dmp_location_viewer_title",
+      "value": "查看位置"
+    },
+    {
+      "name": "dmp_location_viewer_close",
+      "value": "关闭"
     }
   ]
 }

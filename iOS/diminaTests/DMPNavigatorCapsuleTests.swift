@@ -4,12 +4,54 @@
 //
 
 import CoreImage
+import CoreLocation
 import UIKit
 import XCTest
 @testable import dimina
 
 @MainActor
 final class DMPNavigatorCapsuleTests: XCTestCase {
+    func testOpenMapAppRoutesKeepCoordinatesAndMatchVendorPOIIDs() throws {
+        let destination = "北京 A&B+C"
+        let request = try DMPMapAppRequest([
+            "destination": destination, "latitude": 0, "longitude": 116.25,
+            "preferApplication": "baidu", "poiId": ["amap": "AMAP-1", "baidu": "BAIDU-2"],
+        ])
+        let routes = request.routes(sourceName: "Host", bundleIdentifier: "com.example.host")
+        XCTAssertEqual(routes.map(\.application), [.baidu, .amap])
+        let first = try XCTUnwrap(routes.first)
+        let second = try XCTUnwrap(routes.dropFirst().first)
+        guard case .appURL(let baidu) = first.target, case .appURL(let amap) = second.target else {
+            return XCTFail("Expected two vendor URL targets")
+        }
+        let baiduItems = try XCTUnwrap(URLComponents(url: baidu, resolvingAgainstBaseURL: false)?.queryItems)
+        let amapItems = try XCTUnwrap(URLComponents(url: amap, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(baiduItems.first { $0.name == "coord_type" }?.value, "gcj02")
+        XCTAssertEqual(baiduItems.first { $0.name == "destination" }?.value, "name:\(destination)|latlng:0.0,116.25")
+        XCTAssertEqual(baiduItems.first { $0.name == "destination_uid" }?.value, "BAIDU-2")
+        XCTAssertEqual(amapItems.first { $0.name == "dev" }?.value, "0")
+        XCTAssertEqual(amapItems.first { $0.name == "dname" }?.value, destination)
+        XCTAssertEqual(amapItems.first { $0.name == "did" }?.value, "AMAP-1")
+        XCTAssertTrue(amap.absoluteString.contains("%2B"))
+    }
+
+    func testOpenMapAppOffersAppleOnlyWithValidatedWGS84() throws {
+        let request = try DMPMapAppRequest([
+            "destination": "Test", "latitude": 39.1, "longitude": 116.2, "preferApplication": "apple",
+        ])
+        XCTAssertEqual(request.routes(sourceName: "Host", bundleIdentifier: "com.example.host").map(\.application), [.amap, .baidu])
+        let unconvertible = request.wgs84Coordinate { _ in CLLocationCoordinate2D(latitude: 10, longitude: 10) }
+        XCTAssertNil(unconvertible)
+        let coordinate = try XCTUnwrap(request.wgs84Coordinate {
+            CLLocationCoordinate2D(latitude: $0.latitude + 0.004, longitude: $0.longitude + 0.006)
+        })
+        XCTAssertEqual(coordinate.latitude, 39.096, accuracy: 0.0000001)
+        XCTAssertEqual(coordinate.longitude, 116.194, accuracy: 0.0000001)
+        let routes = request.routes(sourceName: "Host", bundleIdentifier: "com.example.host", appleCoordinate: coordinate)
+        XCTAssertEqual(routes.first?.application, .apple)
+        XCTAssertThrowsError(try DMPMapAppRequest(["destination": "Test", "latitude": true, "longitude": 0]))
+    }
+
     private final class NavigationDidShowObserver: NSObject, UINavigationControllerDelegate {
         var onDidShow: ((UIViewController) -> Void)?
         func navigationController(_ navigationController: UINavigationController,
@@ -2177,7 +2219,10 @@ final class DMPNavigatorCapsuleTests: XCTestCase {
 
         XCTAssertTrue(iosNavigator.contains("dispatchPageHide(webViewId:"))
         XCTAssertTrue(iosNavigator.contains("dispatchPageShow(webViewId:"))
-        XCTAssertTrue(iosNavigator.contains("app?.notifyMiniProgramHide()"))
+        XCTAssertTrue(
+            iosNavigator.contains("app.notifyMiniProgramHide()")
+                || iosNavigator.contains("app?.notifyMiniProgramHide()")
+        )
         XCTAssertTrue(iosNavigator.contains("app?.notifyMiniProgramShow(scene:"))
         XCTAssertTrue(iosApp.contains("notifyMiniProgramHide(webViewId: getCurrentWebViewId())"))
         XCTAssertTrue(iosApp.contains("webViewId: getCurrentWebViewId(),"))

@@ -9,6 +9,7 @@ import WebKit
     private var instances: [String: any DMPMapInstance] = [:]
     private var clips: [String: UIView] = [:]
     private var layouts: [String: DMPMap] = [:]
+    private var imageTasks: [String: [String: URLSessionDataTask]] = [:]
     private var observer: NSKeyValueObservation?
     private let overlay = MapPassthroughView()
 
@@ -81,18 +82,78 @@ import WebKit
                 result(params, .success([:]))
             case "mapContext":
                 guard let instance = instances[id] else { throw DMPMapError("Map not found") }
-                var settled = false
-                instance.invoke(params.getString(key: "command") ?? "", args: params.getDict(key: "args") ?? [:]) { [weak self, weak instance] response in
-                    guard let self, let instance, self.instances[id] === instance, !settled else { return }
-                    settled = true
-                    self.result(params, response)
-                }
+                invokeContext(params, id: id, instance: instance)
             case "mapUnmount": remove(id)
             default: break
             }
         } catch {
             if api == "mapMount" { remove(id) }
             result(params, .failure(error))
+        }
+    }
+
+    private func invokeContext(_ params: DMPMap, id: String, instance: any DMPMapInstance) {
+        let command = params.getString(key: "command") ?? ""
+        let args = params.getDict(key: "args") ?? [:]
+        var settled = false
+        let complete: (Result<[String: Any], Error>) -> Void = { [weak self, weak instance] response in
+            guard let self, let instance, self.instances[id] === instance, !settled else { return }
+            settled = true
+            self.result(params, response)
+        }
+        let source: String?
+        switch command {
+        case "openMapApp":
+            guard let app else {
+                complete(.failure(DMPMapError("mini program is not available")))
+                return
+            }
+            let owner = DMPBridgeEnv(appIndex: app.getAppIndex(), appId: app.getAppId(), webViewId: webViewId)
+            DMPMapAppLauncher.open(args, owner: owner, mapID: id, mapView: instance.view, completion: complete)
+            return
+        case "addGroundOverlay", "updateGroundOverlay": source = args["src"] as? String
+        case "setLocMarkerIcon":
+            if args["iconPath"] == nil || (args["iconPath"] as? String)?.isEmpty == true {
+                instance.invoke(command, args: args, completion: complete)
+                return
+            }
+            source = args["iconPath"] as? String
+        default:
+            instance.invoke(command, args: args, completion: complete)
+            return
+        }
+        guard let source, !source.isEmpty,
+              let requestId = params.getString(key: "requestId"), let appId = app?.getAppId() else {
+            complete(.failure(DMPMapError("invalid map image source")))
+            return
+        }
+        let deliver: (UIImage?) -> Void = { [weak self, weak instance] image in
+            guard let self, let instance, self.instances[id] === instance else { return }
+            guard let image else {
+                complete(.failure(DMPMapError("could not load map image")))
+                return
+            }
+            var options = args
+            options["nativeImage"] = image
+            instance.invoke(command, args: options, completion: complete)
+        }
+        if let url = URL(string: source), let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+            guard url.host?.isEmpty == false, url.user == nil, url.password == nil else { deliver(nil); return }
+            let request = URLRequest(url: url, timeoutInterval: 10)
+            let task = URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
+                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                let image = error == nil && (200..<300).contains(status) ? data.flatMap { UIImage(data: $0) } : nil
+                DispatchQueue.main.async {
+                    guard let self, self.imageTasks[id]?.removeValue(forKey: requestId) != nil else { return }
+                    deliver(image)
+                }
+            }
+            imageTasks[id, default: [:]][requestId] = task
+            task.resume()
+        } else if let path = DMPFileUtil.appAccessiblePath(from: source, appId: appId) {
+            deliver(UIImage(contentsOfFile: path))
+        } else {
+            deliver(nil)
         }
     }
     private func updateLayouts() {
@@ -116,6 +177,8 @@ import WebKit
         }
     }
     private func remove(_ id: String) {
+        if let app { DMPMapAppLauncher.cancel(owner: app.getAppIndex(), page: webViewId, mapID: id) }
+        imageTasks.removeValue(forKey: id)?.values.forEach { $0.cancel() }
         layouts.removeValue(forKey: id)
         clips.removeValue(forKey: id)?.removeFromSuperview()
         if let instance = instances.removeValue(forKey: id) { instance.destroy(); instance.view.removeFromSuperview() }

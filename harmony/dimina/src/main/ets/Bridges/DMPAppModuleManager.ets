@@ -24,6 +24,7 @@ import { DMPContainerBridgesModuleAudio } from './Audio/DMPContainerBridgesModul
 import { DMPContainerBridgesModuleClipBoard } from './DMPContainerBridgesModule+Clipboard';
 import { DMPContainerBridgesModuleOpenSetting } from './DMPContainerBridgesModule+OpenSetting';
 import { DMPContainerBridgesModuleScanCode } from './DMPContainerBridgesModule+ScanQRCode';
+import { DMPContainerBridgesModuleLocation } from './DMPContainerBridgesModule+Location';
 import DMPContainerBridgesModuleLoading from './DMPContainerBridgesModule+Loading';
 import { DMPContainerBridgesModulePrivacy } from './DMPContainerBridgesModule+Privacy';
 import { DMPContainerBridgesModuleScroll } from './DMPContainerBridgesModule+Scroll';
@@ -54,6 +55,7 @@ export class DMPAppModuleManager extends DMPModuleManager implements DMPDisposab
   private localNetworkModule: DMPContainerBridgesModuleLocalNetwork;
   private networkModule: DMPContainerBridgesModuleNetwork;
   private fileModule: DMPContainerBridgesModuleFile;
+  private locationModule: DMPContainerBridgesModuleLocation;
   /** Screen 模块实例（含系统截图监听），销毁时需要清理系统监听 */
   private screenModule: DMPContainerBridgesModuleScreen;
 
@@ -112,6 +114,8 @@ export class DMPAppModuleManager extends DMPModuleManager implements DMPDisposab
     this.registerModule(new DMPContainerBridgesModuleOpenSetting(app))
 
     this.registerModule(new DMPContainerBridgesModuleScanCode(app))
+    this.locationModule = new DMPContainerBridgesModuleLocation(app)
+    this.registerModule(this.locationModule)
     this.registerModule(new DMPContainerBridgesModuleLoading(app))
     this.registerModule(new DMPContainerBridgesModulePrivacy(app))
     this.registerModule(new DMPContainerBridgesModuleScroll(app))
@@ -123,11 +127,20 @@ export class DMPAppModuleManager extends DMPModuleManager implements DMPDisposab
     this.registerModule(this.screenModule)
   }
 
+  cancelLocationPickerForPage(webViewId: number): void {
+    this.locationModule.cancelForPage(webViewId)
+  }
+
+  setLocationForeground(foreground: boolean): void {
+    this.locationModule.setForeground(foreground)
+  }
+
   dispose(): void {
     this.bluetoothModule.dispose();
     this.localNetworkModule.dispose();
     this.networkModule.dispose();
     this.fileModule.dispose();
+    this.locationModule.dispose();
     // 移除系统截图监听（onUserCaptureScreen）
     this.screenModule.dispose();
     this.extBridgeModule?.cancelAllSubscriptions();

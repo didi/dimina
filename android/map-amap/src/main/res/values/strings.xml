@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dimina_picker_title">Choose location</string>
+    <string name="dimina_picker_tap_map">Tap the map to select a location</string>
+    <string name="dimina_picker_confirm">Confirm</string>
+    <string name="dimina_picker_my_location">My location</string>
+    <string name="dimina_picker_location_unavailable">Current location unavailable</string>
+    <string name="dimina_picker_coordinates" translatable="false">%1$.5f, %2$.5f</string>
+</resources>

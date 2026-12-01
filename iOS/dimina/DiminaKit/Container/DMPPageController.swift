@@ -1053,7 +1053,9 @@ public class DMPPageController: UIViewController {
             return
         }
         hasDispatchedPageUnload = true
-        DMPPageLifecycle(app: app).onUnload(webviewId: webview.getWebViewId())
+        let webViewId = webview.getWebViewId()
+        LocationAPI.cancelPicker(owner: app.getAppIndex(), page: webViewId)
+        DMPPageLifecycle(app: app).onUnload(webviewId: webViewId)
     }
 
     // Manual destroy method (for external calls)

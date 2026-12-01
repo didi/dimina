@@ -579,9 +579,15 @@ export class DMPApp {
     DMPLogger.i(Tags.LAUNCH, 'Doing something in closeApp')
   }
 
+  private setLocationForeground(foreground: boolean): void {
+    const manager = this._appModuleManagerLifecycle?.manager as DMPAppModuleManager | undefined
+    manager?.setLocationForeground(foreground)
+  }
+
   /** Hide only this mini program; unlike DMPAppLifecycle this never broadcasts to every pooled app. */
   public notifyMiniProgramHide() {
     DMPAppManager.sharedInstance().retentionVisibility(this, false)
+    this.setLocationForeground(false)
     if (!this._visibilityLedger.request(false)) {
       return
     }
@@ -593,6 +599,7 @@ export class DMPApp {
    * 隐藏：销毁窗口期内到达的真实前后台变化仍记在账本上，由新运行时就绪时结算。
    */
   private notifyRuntimeTeardownHide() {
+    this.setLocationForeground(false)
     if (!this._visibilityLedger.requestRuntimeTeardownHide()) {
       return
     }
@@ -663,6 +670,7 @@ export class DMPApp {
   }
 
   private dispatchAppShow(scene: DMPScene, referrerInfo?: DMPMap, showPage: boolean = true) {
+    this.setLocationForeground(true)
     const record = this.navigatorManager.getActivePageRecord()
     const bridgeId = record?.webViewId ?? -1
     const body = new DMPMap({

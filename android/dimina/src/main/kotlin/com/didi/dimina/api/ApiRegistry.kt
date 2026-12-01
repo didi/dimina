@@ -168,4 +168,12 @@ class ApiRegistry {
     fun getRegisteredApiNames(): Set<String> {
         return apiHandlers.keys
     }
+
+    internal fun getAvailableApiNames(): Set<String> =
+        apiHandlers.filterValues { (it as? BaseApiHandler)?.isAvailable() != false }.keys
+
+    internal fun isApiAvailable(name: String): Boolean {
+        val handler = apiHandlers[name] ?: return false
+        return (handler as? BaseApiHandler)?.isAvailable() != false
+    }
 }

@@ -22,6 +22,22 @@ class MapContext {
 		return this.invoke('removeMarkers', data)
 	}
 
+	addGroundOverlay(data) {
+		return this.invoke('addGroundOverlay', data)
+	}
+
+	updateGroundOverlay(data) {
+		return this.invoke('updateGroundOverlay', data)
+	}
+
+	removeGroundOverlay(data) {
+		return this.invoke('removeGroundOverlay', data)
+	}
+
+	eraseLines(data) {
+		return this.invoke('eraseLines', data)
+	}
+
 	includePoints(data) {
 		return this.invoke('includePoints', data)
 	}
@@ -44,6 +60,14 @@ class MapContext {
 
 	moveToLocation(data) {
 		return this.invoke('moveToLocation', data)
+	}
+
+	openMapApp(data) {
+		return this.invoke('openMapApp', data)
+	}
+
+	setLocMarkerIcon(data) {
+		return this.invoke('setLocMarkerIcon', data)
 	}
 
 	translateMarker(data = {}) {

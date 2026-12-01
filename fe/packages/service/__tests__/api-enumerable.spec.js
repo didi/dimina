@@ -114,6 +114,15 @@ describe('globalApi enumerability contract', () => {
 		expect(Object.keys(globalApi)).toContain('login')
 	})
 
+	it('exposes wx.chooseLocation without host registration and forwards its options', () => {
+		const options = { latitude: 39.9, longitude: 116.4, success: vi.fn() }
+		vi.mocked(invokeAPI).mockReturnValueOnce('bridge-return')
+
+		expect(Object.keys(globalApi)).toContain('chooseLocation')
+		expect(globalApi.chooseLocation(options)).toBe('bridge-return')
+		expect(invokeAPI).toHaveBeenLastCalledWith('chooseLocation', options)
+	})
+
 	// -----------------------------------------------------------------------
 	// 5. A registered name that collides with a static core API does NOT
 	//    overwrite the core implementation and does NOT produce a duplicate

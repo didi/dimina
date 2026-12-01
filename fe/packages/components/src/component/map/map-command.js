@@ -9,16 +9,61 @@ export function mapNumber(value, name, min = -Infinity, max = Infinity) {
 	return value
 }
 
+const mapApplications = new Set(['amap', 'apple', 'baidu', 'google', 'petal', 'tencent'])
+
+export function groundOverlayId(id) {
+	const value = typeof id === 'string' && /^-?\d+$/.test(id) ? Number(id) : id
+	if (!Number.isSafeInteger(value)) throw new TypeError('invalid ground overlay id')
+	return value
+}
+
+function validateBounds(bounds) {
+	const sw = mapPoint(bounds?.southwest)
+	const ne = mapPoint(bounds?.northeast)
+	if (sw.longitude >= ne.longitude || sw.latitude >= ne.latitude) throw new Error('invalid boundary')
+}
+
 export function validateMapCommand(command, args) {
+	if (command === 'openMapApp') {
+		mapPoint(args)
+		if (typeof args.destination !== 'string' || !args.destination.trim()) throw new TypeError('invalid destination')
+		if (args.preferApplication !== undefined && !mapApplications.has(args.preferApplication)) {
+			throw new TypeError('invalid preferred map application')
+		}
+		const { poiId } = args
+		if (poiId !== undefined && (
+			!poiId || typeof poiId !== 'object' || Array.isArray(poiId)
+			|| Object.values(poiId).some(id => id !== undefined && typeof id !== 'string')
+		)) {
+			throw new TypeError('invalid map application POI IDs')
+		}
+	}
 	if (command === 'setCenterOffset') {
 		if (!Array.isArray(args.offset) || args.offset.length !== 2) throw new Error('offset requires two values')
 		args.offset.forEach(value => mapNumber(value, 'offset', 0.25, 0.75))
 	}
 	if (command === 'toScreenLocation') mapPoint(args)
 	if (command === 'fromScreenLocation') { mapNumber(args.x, 'x'); mapNumber(args.y, 'y') }
-	if (command === 'setBoundary') {
-		const sw = mapPoint(args.southwest); const ne = mapPoint(args.northeast)
-		if (sw.longitude >= ne.longitude || sw.latitude >= ne.latitude) throw new Error('invalid boundary')
+	if (command === 'setLocMarkerIcon' && args.iconPath !== undefined && typeof args.iconPath !== 'string') {
+		throw new TypeError('invalid location marker icon path')
+	}
+	if (command === 'setBoundary') validateBounds(args)
+	if (command === 'removeGroundOverlay') groundOverlayId(args.id)
+	if (command === 'addGroundOverlay' || command === 'updateGroundOverlay') {
+		groundOverlayId(args.id)
+		validateBounds(args.bounds)
+		if (typeof args.src !== 'string' || !args.src.trim()) throw new TypeError('invalid ground overlay source')
+		if (args.opacity !== undefined) mapNumber(args.opacity, 'opacity', 0, 1)
+		if (args.zIndex !== undefined) mapNumber(args.zIndex, 'zIndex')
+		if (args.visible !== undefined && typeof args.visible !== 'boolean') throw new TypeError('invalid visibility')
+	}
+	if (command === 'eraseLines') {
+		if (!Array.isArray(args.lines)) throw new TypeError('lines must be an array')
+		for (const line of args.lines) {
+			if (!Number.isSafeInteger(line?.id) || !Number.isSafeInteger(line.index) || line.index < 0) throw new TypeError('invalid polyline id or index')
+			mapPoint(line.point)
+			if (line.clear !== undefined && typeof line.clear !== 'boolean') throw new TypeError('invalid polyline clear option')
+		}
 	}
 	if (command === 'translateMarker' || command === 'moveAlong') {
 		if (!Number.isInteger(args.markerId)) throw new TypeError('invalid markerId')
@@ -33,6 +78,36 @@ export function validateMapCommand(command, args) {
 			if (args.precision !== undefined) mapNumber(args.precision, 'precision', 0)
 		}
 	}
+}
+
+export function updatePolylineErasures(polyline, current, lines) {
+	const next = new Map(current)
+	for (const line of lines) {
+		const matches = (polyline ?? []).filter(item => item.id === line.id)
+		if (matches.length !== 1) throw new Error(matches.length ? 'polyline id is ambiguous' : 'polyline not found')
+		if (!Array.isArray(matches[0].points) || line.index >= matches[0].points.length - 1) throw new Error('polyline segment not found')
+		next.set(line.id, line)
+	}
+	return next
+}
+
+export function displayPolylines(props, erasures) {
+	if (!erasures.size) return props
+	const polyline = props.polyline.flatMap(line => {
+		const erased = erasures.get(line.id)
+		if (!erased) return [line]
+		const { point, index, clear } = erased
+		const visible = { ...line, points: [point, ...line.points.slice(index + 1)] }
+		if (clear) return [visible]
+		const passed = {
+			...line,
+			id: undefined,
+			points: [...line.points.slice(0, index + 1), point],
+			color: '#a7a7a7', colorList: undefined, arrowLine: false,
+		}
+		return [passed, visible]
+	})
+	return { ...props, polyline }
 }
 
 // Sample a circular arc once in Mercator space. Every SDK receives the same path;

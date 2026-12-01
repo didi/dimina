@@ -18,6 +18,11 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>iosamap</string>
+		<string>baidumap</string>
+	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Dimina uses Bluetooth to discover and connect to nearby devices.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

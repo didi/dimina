@@ -52,8 +52,7 @@ class BaseAPI : BaseApiHandler() {
      * @return True if the specified item is available, false otherwise
      */
     private fun checkAvailability(param: String): Boolean {
-        val parts = param.split(".")
-        val availableApis = MiniApp.Companion.getInstance().getAvailableApis()
-        return availableApis.contains(param) || availableApis.contains(parts[0])
+        val miniApp = MiniApp.getInstance()
+        return miniApp.isApiAvailable(param) || miniApp.isApiAvailable(param.substringBefore('.'))
     }
 }

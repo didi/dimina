@@ -62,6 +62,19 @@ const nativeBackedFactorySchemas = {
 	createTCPSocket: 'TCPSocket.connect',
 	TCPSocket: 'TCPSocket.connect',
 }
+
+function webApiCapabilities() {
+	if (isWebWorker) {
+		try {
+			const names = JSON.parse(globalThis.name || '{}').webApiCapabilities
+			if (Array.isArray(names)) return new Set(names)
+		}
+		catch {}
+	}
+	return new Set()
+}
+
+const supportedWebApis = webApiCapabilities()
 	
 /**
  * 判断小程序的API，回调，参数，组件等是否在当前版本可用。
@@ -72,7 +85,7 @@ export function canIUse(schema) {
 	if (schema === 'WXWebAssembly') return typeof globalThis.WXWebAssembly?.instantiate === 'function'
 	if (typeof schema === 'string' && schema.startsWith('WXWebAssembly.')) return typeof globalThis.WXWebAssembly?.[schema.slice(14)] === 'function'
 	if (isWebWorker && (schema === 'createVideoDecoder' || schema === 'VideoDecoder' || /^VideoDecoder\.(start|seek|stop|remove|getFrameData|on|off)$/.test(schema))) return supportsWebVideoDecoder()
-	if (builtInAPIs.has(schema)) {
+	if (builtInAPIs.has(schema) || supportedWebApis.has(schema)) {
 		return true
 	}
 	try {

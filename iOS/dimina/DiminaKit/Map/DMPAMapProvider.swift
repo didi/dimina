@@ -8,19 +8,29 @@ import MAMapKit
 import AMapFoundationKit
 
 /// Optional provider, compiled only when the host links the official AMap frameworks.
-@MainActor public final class DMPAMapProvider: DMPMapProvider {
+@MainActor public final class DMPAMapProvider: DMPMapCoordinateConverter {
     private let apiKey: String
     private let hasPrivacyConsent: () -> Bool
+    public var supportsLocationPicker: Bool { !apiKey.isEmpty }
     public init(apiKey: String, hasPrivacyConsent: @escaping () -> Bool) {
         self.apiKey = apiKey; self.hasPrivacyConsent = hasPrivacyConsent
     }
     public func create(events: DMPMapEvents) throws -> any DMPMapInstance {
+        try configureSDK()
+        return DMPAMapInstance(events: events)
+    }
+
+    public func coordinateInGCJ02(fromWGS84 coordinate: CLLocationCoordinate2D) throws -> CLLocationCoordinate2D {
+        try configureSDK()
+        return AMapCoordinateConvert(coordinate, .GPS)
+    }
+
+    private func configureSDK() throws {
         guard hasPrivacyConsent() else { throw DMPMapError("Map privacy authorization denied") }
         guard !apiKey.isEmpty else { throw DMPMapError("AMap iOS key is required") }
         MAMapView.updatePrivacyShow(.didShow, privacyInfo: .didContain)
         MAMapView.updatePrivacyAgree(.didAgree)
         AMapServices.shared().apiKey = apiKey
-        return DMPAMapInstance(events: events)
     }
 }
 
@@ -31,6 +41,13 @@ import AMapFoundationKit
     private var markers: [Int: MAPointAnnotation] = [:]
     private var anonymousMarkers: [MAPointAnnotation] = []
     private var arcs: [Int: MAPolyline] = [:]
+    private struct GroundOverlay {
+        let overlay: MAGroundOverlay
+        let opacity: Double
+        let visible: Bool
+        let zIndex: Double
+    }
+    private var groundOverlays: [Int: GroundOverlay] = [:]
     private var geometry: [String: [any MAOverlay]] = [:]
     private var overlayStyles: [ObjectIdentifier: [String: Any]] = [:]
     private var rotations: [ObjectIdentifier: Double] = [:]
@@ -38,8 +55,15 @@ import AMapFoundationKit
     private var displayLink: CADisplayLink?
     private var destroyed = false
     private var wantsLocation = false
+    private var reportsPickerPOIs = false
+    private var locationMarkerImage: UIImage?
+    private var needsLocationMarkerUpdate = false
     private let locationManager = CLLocationManager()
-    private var pendingMoves: [(Result<[String: Any], Error>) -> Void] = []
+    private struct LocationRequest {
+        let movesCamera: Bool
+        let complete: (Result<[String: Any], Error>) -> Void
+    }
+    private var pendingLocationRequests: [LocationRequest] = []
     var view: UIView { map }
     init(events: DMPMapEvents) {
         self.events = events
@@ -71,6 +95,7 @@ import AMapFoundationKit
         }
         if changed("markers") { try addMarkers(props["markers"] as? [[String: Any]] ?? [], clear: true) }
         if changed("includePoints"), let points = props["includePoints"] as? [[String: Any]], !points.isEmpty { try fit(points, padding: []) }
+        reportsPickerPOIs = props["locationPicker"] as? Bool ?? false
         if changed("showLocation") {
             wantsLocation = props["showLocation"] as? Bool ?? false
             if wantsLocation { startLocation() } else { map.showsUserLocation = false }
@@ -82,9 +107,10 @@ import AMapFoundationKit
         return status == .authorizedAlways || status == .authorizedWhenInUse
     }
     func invoke(_ command: String, args: [String: Any], completion: @escaping (Result<[String: Any], Error>) -> Void) {
-        if command == "moveToLocation", args["longitude"] == nil, args["latitude"] == nil {
+        let movesToUserLocation = command == "moveToLocation" && args["longitude"] == nil && args["latitude"] == nil
+        if movesToUserLocation || command == "getPickerCurrentLocation" {
             guard !destroyed else { completion(.failure(DMPMapError("Map destroyed"))); return }
-            pendingMoves.append(completion)
+            pendingLocationRequests.append(LocationRequest(movesCamera: movesToUserLocation, complete: completion))
             startLocation()
             return
         }
@@ -127,6 +153,17 @@ import AMapFoundationKit
             case "removeArc":
                 guard let id = args["id"] as? Int else { throw DMPMapError("Invalid arc id") }
                 if let old = arcs.removeValue(forKey: id) { removeOverlay(old) }
+            case "addGroundOverlay", "updateGroundOverlay":
+                try placeGroundOverlay(args, replacing: command == "updateGroundOverlay")
+            case "removeGroundOverlay":
+                guard let id = args["id"] as? Int else { throw DMPMapError("invalid ground overlay id") }
+                if let old = groundOverlays.removeValue(forKey: id), old.visible { map.remove(old.overlay) }
+            case "setLocMarkerIcon":
+                if args["iconPath"] != nil, (args["iconPath"] as? String)?.isEmpty != true,
+                   !(args["nativeImage"] is UIImage) { throw DMPMapError("invalid location marker image") }
+                locationMarkerImage = args["nativeImage"] as? UIImage
+                needsLocationMarkerUpdate = true
+                applyLocationMarker()
             case "getScale": result = ["scale": map.zoomLevel]
             case "getRegion":
                 let rect = map.visibleMapRect
@@ -142,6 +179,9 @@ import AMapFoundationKit
                     target = location.coordinate
                 }
                 map.setCenter(target, animated: false)
+                if reportsPickerPOIs, let scale = args["scale"] as? Double {
+                    map.setZoomLevel(scale, animated: false)
+                }
             case "addMarkers":
                 guard let values = args["markers"] as? [[String: Any]] else { throw DMPMapError("Markers must be an array") }
                 try addMarkers(values, clear: args["clear"] as? Bool ?? false)
@@ -223,6 +263,12 @@ import AMapFoundationKit
         for (overlay, style) in next { overlayStyles[ObjectIdentifier(overlay)] = style; map.add(overlay) }
     }
     func mapView(_ mapView: MAMapView!, rendererFor overlay: MAOverlay!) -> MAOverlayRenderer? {
+        if let overlay = overlay as? MAGroundOverlay,
+           let value = groundOverlays.values.first(where: { $0.overlay === overlay }),
+           let renderer = MAGroundOverlayRenderer(groundOverlay: overlay) {
+            renderer.alpha = value.opacity
+            return renderer
+        }
         let renderer: MAOverlayPathRenderer
         if let line = overlay as? MAPolyline { renderer = MAPolylineRenderer(polyline: line) }
         else if let polygon = overlay as? MAPolygon { renderer = MAPolygonRenderer(polygon: polygon) }
@@ -234,6 +280,41 @@ import AMapFoundationKit
         renderer.lineWidth = style["width"] as? Double ?? style["strokeWidth"] as? Double ?? 1
         if style["dottedLine"] as? Bool == true { renderer.lineDashType = kMALineDashTypeSquare }
         return renderer
+    }
+
+    private func placeGroundOverlay(_ args: [String: Any], replacing: Bool) throws {
+        guard let id = args["id"] as? Int else { throw DMPMapError("invalid ground overlay id") }
+        let previous = groundOverlays[id]
+        guard replacing == (previous != nil) else {
+            throw DMPMapError(replacing ? "ground overlay not found" : "ground overlay already exists")
+        }
+        guard let image = args["nativeImage"] as? UIImage,
+              let bounds = args["bounds"] as? [String: Any],
+              let southwest = bounds["southwest"] as? [String: Any],
+              let northeast = bounds["northeast"] as? [String: Any] else {
+            throw DMPMapError("invalid ground overlay image or bounds")
+        }
+        let sw = try point(southwest)
+        let ne = try point(northeast)
+        let opacity = args["opacity"] as? Double ?? previous?.opacity ?? 1
+        let visible = args["visible"] as? Bool ?? previous?.visible ?? true
+        let zIndex = args["zIndex"] as? Double ?? previous?.zIndex ?? 0
+        guard sw.latitude < ne.latitude, sw.longitude < ne.longitude, (0...1).contains(opacity), zIndex.isFinite,
+              let overlay = MAGroundOverlay(bounds: MACoordinateBounds(northEast: ne, southWest: sw), icon: image) else {
+            throw DMPMapError("invalid ground overlay configuration")
+        }
+        if let previous, previous.visible { map.remove(previous.overlay) }
+        groundOverlays[id] = GroundOverlay(overlay: overlay, opacity: opacity, visible: visible, zIndex: zIndex)
+        guard visible else { return }
+
+        let ordered = groundOverlays.filter { $0.value.visible }.sorted {
+            ($0.value.zIndex, $0.key) < ($1.value.zIndex, $1.key)
+        }
+        if let next = ordered.first(where: { ($0.value.zIndex, $0.key) > (zIndex, id) }) {
+            map.insert(overlay, below: next.value.overlay)
+        } else {
+            map.add(overlay)
+        }
     }
     private func mapColor(_ value: String) throws -> UIColor {
         guard value.hasPrefix("#"), value.count == 7 || value.count == 9, let raw = UInt64(value.dropFirst(), radix: 16) else { throw DMPMapError("Invalid color") }
@@ -289,11 +370,11 @@ import AMapFoundationKit
         map.showsUserLocation = false
     }
     @objc private func resumeLocation() {
-        if !destroyed && (wantsLocation || !pendingMoves.isEmpty) { startLocation() }
+        if !destroyed && (wantsLocation || !pendingLocationRequests.isEmpty) { startLocation() }
     }
     private func startLocation() {
         guard UIApplication.shared.applicationState != .background else { return }
-        if locationAuthorized { map.showsUserLocation = true; return }
+        if locationAuthorized { showUserLocation(); return }
         guard locationManager.authorizationStatus == .notDetermined else { failLocation("Location permission denied"); return }
         guard Bundle.main.object(forInfoDictionaryKey: "NSLocationWhenInUseUsageDescription") != nil else {
             failLocation("NSLocationWhenInUseUsageDescription is required"); return
@@ -301,26 +382,52 @@ import AMapFoundationKit
         locationManager.requestWhenInUseAuthorization()
     }
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard !destroyed, wantsLocation || !pendingMoves.isEmpty else { return }
-        if locationAuthorized { map.showsUserLocation = true }
+        guard !destroyed, wantsLocation || !pendingLocationRequests.isEmpty else { return }
+        if locationAuthorized { showUserLocation() }
         else if manager.authorizationStatus != .notDetermined { failLocation("Location permission denied") }
     }
     func mapView(_ mapView: MAMapView!, didUpdate userLocation: MAUserLocation!, updatingLocation: Bool) {
         guard !destroyed, updatingLocation, let userLocation else { return }
-        let callbacks = pendingMoves
-        pendingMoves.removeAll()
-        if !callbacks.isEmpty { map.setCenter(userLocation.coordinate, animated: false) }
-        callbacks.forEach { $0(.success([:])) }
+        applyLocationMarker()
+        let requests = pendingLocationRequests
+        pendingLocationRequests.removeAll()
+        if requests.contains(where: \.movesCamera) { map.setCenter(userLocation.coordinate, animated: false) }
+        for request in requests {
+            request.complete(.success(request.movesCamera ? [:] : coordinate(userLocation.coordinate)))
+        }
         if !wantsLocation { map.showsUserLocation = false }
     }
+
+    private func showUserLocation() {
+        if !map.showsUserLocation {
+            needsLocationMarkerUpdate = needsLocationMarkerUpdate || locationMarkerImage != nil
+            map.showsUserLocation = true
+        }
+        applyLocationMarker()
+    }
+
+    private func applyLocationMarker() {
+        guard needsLocationMarkerUpdate, map.showsUserLocation, let location = map.userLocation,
+              map.view(for: location) != nil else { return }
+        let representation = MAUserLocationRepresentation()
+        representation.image = locationMarkerImage
+        needsLocationMarkerUpdate = false
+        map.update(representation)
+    }
     private func failLocation(_ message: String) {
-        let callbacks = pendingMoves
-        pendingMoves.removeAll()
-        callbacks.forEach { $0(.failure(DMPMapError(message))) }
+        let requests = pendingLocationRequests
+        pendingLocationRequests.removeAll()
+        requests.forEach { $0.complete(.failure(DMPMapError(message))) }
         events.error(message)
     }
     func mapInitComplete(_ mapView: MAMapView!) { if !destroyed { events.ready() } }
     func mapView(_ mapView: MAMapView!, didSingleTappedAt coordinate: CLLocationCoordinate2D) { events.event("tap", self.coordinate(coordinate)) }
+    func mapView(_ mapView: MAMapView!, didTouchPois pois: [Any]!) {
+        guard !destroyed, reportsPickerPOIs, let poi = pois?.first as? MATouchPoi else { return }
+        var details = coordinate(poi.coordinate)
+        details["name"] = poi.name
+        events.event("locationPickerPOI", details)
+    }
     func mapView(_ mapView: MAMapView!, regionWillChangeAnimated animated: Bool, wasUserAction: Bool) { region("begin", wasUserAction) }
     func mapView(_ mapView: MAMapView!, regionDidChangeAnimated animated: Bool, wasUserAction: Bool) { region("end", wasUserAction) }
     private func region(_ type: String, _ userAction: Bool) {
@@ -335,6 +442,11 @@ import AMapFoundationKit
         view.transform = CGAffineTransform(rotationAngle: ((rotations[ObjectIdentifier(annotation)] ?? 0) - map.rotationDegree) * .pi / 180)
         return view
     }
+    func mapView(_ mapView: MAMapView!, didAddAnnotationViews views: [Any]!) {
+        if views?.contains(where: { ($0 as? MAAnnotationView)?.annotation is MAUserLocation }) == true {
+            applyLocationMarker()
+        }
+    }
     func mapView(_ mapView: MAMapView!, didSelect view: MAAnnotationView!) { markerEvent("markertap", view) }
     func mapView(_ mapView: MAMapView!, didAnnotationViewCalloutTapped view: MAAnnotationView!) { markerEvent("callouttap", view) }
     private func markerEvent(_ type: String, _ view: MAAnnotationView) {
@@ -347,9 +459,9 @@ import AMapFoundationKit
         destroyed = true
         Array(motions.keys).forEach(cancelMotion)
         displayLink?.invalidate(); displayLink = nil
-        overlayStyles.removeAll(); geometry.removeAll(); arcs.removeAll(); rotations.removeAll()
+        overlayStyles.removeAll(); geometry.removeAll(); arcs.removeAll(); groundOverlays.removeAll(); rotations.removeAll()
         map.removeOverlays(map.overlays)
-        pendingMoves.removeAll()
+        pendingLocationRequests.removeAll()
         NotificationCenter.default.removeObserver(self)
         locationManager.delegate = nil
         map.showsUserLocation = false

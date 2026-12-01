@@ -192,7 +192,7 @@ Web 自定义 provider 的类型从 `@dimina/components/map-provider` 导入；�
 | min/max-scale、rotate/skew | 支持 | 支持 | 支持 | 支持，使用 3D 视图 |
 | includePoints padding | 最大边距的对称留白 | 四边 | 最大边距的对称留白 | 四边 |
 
-四端高德适配器实现以下 17 个 MapContext 方法。坐标为 GCJ-02，屏幕坐标以地图左上角为原点，单位为 CSS px；桥接层按地图实际尺寸换算原生像素。
+MapContext 使用 GCJ-02 坐标。屏幕坐标以地图左上角为原点，单位为 CSS px，桥接层按地图实际尺寸换算原生像素。
 
 | 方法 | 参数 / 结果 |
 | --- | --- |
@@ -200,6 +200,7 @@ Web 自定义 provider 的类型从 `@dimina/components/map-provider` 导入；�
 | getRotate / getSkew | 返回 `{rotate}` / `{skew}`，单位为度 |
 | toScreenLocation / fromScreenLocation | `{longitude,latitude}` → `{x,y}` / `{x,y}` → `{longitude,latitude}` |
 | moveToLocation | 指定经纬度，或通过已授权的定位能力获取当前位置 |
+| openMapApp | 使用 GCJ-02 经纬度和 `destination` 调起移动端地图应用进行路线规划 |
 | includePoints | `points`、`padding`；padding 顺序为 `[top,right,bottom,left]` |
 | addMarkers / removeMarkers | `markers, clear` / `markerIds` |
 | setCenterOffset | `offset: [x,y]`，每项范围为 0.25～0.75，默认 `[0.5,0.5]` |
@@ -207,6 +208,9 @@ Web 自定义 provider 的类型从 `@dimina/components/map-provider` 导入；�
 | translateMarker | `markerId, destination, duration, rotate, autoRotate, moveWithRotate`；支持 `animationEnd` |
 | moveAlong | `markerId, path, duration, autoRotate, precision`；path 至少包含两个点 |
 | addArc / removeArc | `id, start, end, pass/angle, width, color` / `id` |
+| addGroundOverlay / updateGroundOverlay / removeGroundOverlay | 图片图层使用 `id, src, bounds`，可设置 `opacity, visible, zIndex`。更新时保留未传入的可选样式 |
+| eraseLines | 按 `polyline` 的 `id` 和线段索引 `index` 从起点擦除或置灰到 `point` |
+| setLocMarkerIcon | `iconPath` 设置定位标记图标。省略或传空字符串恢复默认标记 |
 
 动画默认持续 1000ms，0 表示立即到达终点。translateMarker 未设置 moveWithRotate 且未开启 autoRotate 时，旋转和平移分别使用 duration；其他情况同时执行。moveAlong 按各段实际距离分配时间，动画结束后返回 success/complete；translateMarker 在成功结束后额外执行 animationEnd。删除、替换标记、再次移动同一标记、原生页面暂停/卸载或销毁地图会取消旧动画，通过 fail/complete 结束旧调用，不触发 animationEnd。
 
@@ -218,7 +222,13 @@ moveAlong 设置正数 precision 时，按行进距离触发 interpolatepoint，
 
 四端派发 tap、markertap、callouttap、regionchange、rendersuccess、error。regionchange 包含 begin/end、centerLocation、scale；不能识别来源时 causedBy 为 update。Web 另有 updated。标记 id 可省略；显式 id 为唯一整数，建议限定在 32 位范围，支持 0 和负数。无 ID 标记独立保存，不占用数字 ID；点击与气泡事件不返回 markerId。addMarkers 默认替换同 ID 标记、追加无 ID 标记，clear=true 替换全量；修改 markers 属性也替换全量。removeMarkers 仅删除指定的显式 ID，无 ID 标记通过属性全量更新或 clear 清理。Harmony 节点重建保留两类标记。
 
-原生气泡使用 SDK 默认样式，未实现 callout.display 的 ALWAYS、多气泡及富文本。Web InfoWindow 同时显示一个气泡。卫星/路况/室内、POI、聚合、图片覆盖图层、个性化/可视化图层、擦除路线、定位图标设置、调起外部地图、截图与 SelectorQuery.context 获取 MapContext 尚未实现。独立的 getLocation/openLocation/持续定位接口仍需宿主接入，不等同于地图内定位；保留的组件属性声明不代表对应能力已经实现。
+`eraseLines` 的 `clear: true` 会隐藏已擦除段，默认将该段置灰。擦除状态随地图实例保存，`polyline` 属性实际变化时重置。可用 `wx.createSelectorQuery().select('#map').context(callback).exec()` 获取同一地图的 MapContext。
+
+图片图层和定位图标接受网络图片及 DMCC 已打包的图片。移动端也可读取本小程序的虚拟文件路径。Web 可使用当前页面可读取的 `blob:` URL。
+
+`initMarkerCluster`、`on` 的聚合及图层事件，以及 `addCustomLayer`、`removeCustomLayer`、`addVisualLayer`、`removeVisualLayer`、`executeVisualLayerCommand` 仍待接入。个性化和可视化图层的标识由具体地图服务商提供。
+
+原生气泡使用 SDK 默认样式，`callout.display` 的 ALWAYS、多气泡和富文本未实现。Web InfoWindow 同时显示一个气泡。卫星、路况、室内地图、地图 POI 和截图仍有能力缺口。保留的组件属性声明不代表对应能力已经实现。
 
 ## 使用与失败处理
 
@@ -245,9 +255,37 @@ Page({
 
 自定义组件使用 `wx.createMapContext('places', this)`。上下文分别记录通信所用的 `bridgeId` 和查找组件所用的页面/组件实例 `__id__`，两者不能混用。上下文记住创建页和组件归属，跨页后不会误操作新页的同名地图；重复 id、地图不存在或页面已销毁返回失败。
 
-命令在 SDK 初始化后顺序执行。缺少 provider/Key、隐私拒绝、定位拒绝、不支持的方法均有错误；success/fail 后调用 complete，不传回调时返回 Promise。初始化与命令默认 15 秒超时；命令超时会销毁实例，避免晚完成的操作在报告失败后继续修改地图，重试需重建组件。
+命令在 SDK 初始化后顺序启动。缺少 provider/Key、隐私拒绝、定位拒绝和不支持的方法均有错误。success/fail 后调用 complete，未传回调时返回 Promise。初始化与普通命令默认 15 秒超时。命令超时会销毁实例，避免晚完成的操作在报告失败后继续修改地图，重试需重建组件。外部地图选择可等待用户操作，不占用命令队列，地图销毁时结束未完成的调用。
 
-SDK 隐私授权与系统定位权限分别处理，Key 使用对应平台产品并配置包名/签名或 Bundle ID。隐私拒绝时不初始化 SDK。地图自身的定位能力与独立 `wx.getLocation` 的原生实现分别接入。
+SDK 隐私授权与系统定位权限分别处理，Key 使用对应平台产品并配置包名/签名或 Bundle ID。隐私拒绝时不初始化 SDK。
+
+## 调起外部地图
+
+`wx.createMapContext('places').openMapApp({ destination, latitude, longitude })` 使用地图实例所属页面调起原生路线规划。可传入 `preferApplication` 推荐应用，`poiId` 按地图服务商传入地点 ID。未安装兼容应用时返回失败。默认 Web 适配器不提供外部地图应用跳转。 [微信 MapContext 类型定义](https://github.com/wechat-miniprogram/api-typings/blob/master/types/wx/lib.wx.api.d.ts#L19260-L19267)
+
+Android 支持高德和百度地图。腾讯地图要求宿主在应用清单的 `<application>` 下配置名为 `com.didi.dimina.TENCENT_MAP_URI_KEY` 的 meta-data，值为腾讯位置服务的 URI API Key。推荐应用可用时直接打开，有多个候选且推荐应用不可用时交给系统选择。系统接受打开应用或选择面板后回调成功。 [腾讯位置服务移动端路线规划](https://lbs.qq.com/webApi/uriV1/uriGuide/uriMobileRoute)
+
+iOS 支持高德和百度地图并转发各自的 POI ID。宿主如需检测这两款应用，请在 Info.plist 的 `LSApplicationQueriesSchemes` 中声明 `iosamap` 和 `baidumap`。当前地图 provider 能把目标点验证转换为 WGS-84 时，也会提供 Apple 地图。系统接受打开应用后回调成功，用户取消选择时回调失败。
+
+HarmonyOS 使用系统导航选择面板，面板决定可用应用及其顺序。支持向面板传入花瓣、高德和百度地图的 POI ID。API 21 起可回调实际发起跳转或用户取消，较早版本以系统接受打开面板为准。 [HarmonyOS 导航应用扩展面板](https://developer.huawei.com/consumer/cn/doc/harmonyos-guides/start-navigation-apps/)
+
+## 定位与查看位置
+
+`wx.getLocation` 与 `wx.startLocationUpdate` 默认使用系统提供的 WGS-84 坐标。Android、iOS 和 HarmonyOS 的 GCJ-02 坐标转换使用支持转换的地图 provider。Web 内置定位使用浏览器 Geolocation，需要安全上下文和用户授权，坐标系为 WGS-84。
+
+`wx.onLocationChange` 和 `wx.onLocationChangeError` 可在启动前注册，配套的 `off` 可移除指定函数或清除该类监听。小程序离开前台时暂停持续定位，返回前台时恢复。`wx.stopLocationUpdate` 停止获取位置，监听可用于后续启动。
+
+`wx.getFuzzyLocation` 仅在系统授予模糊定位时返回位置。`wx.openLocation` 使用配置的移动端地图 provider 查看给定 GCJ-02 坐标，可传入 `name`、`address` 和 `scale`。查看指定位置无需系统定位权限。
+
+`wx.choosePoi` 的分级 POI 列表和 `wx.startLocationUpdateBackground` 的后台定位仍待接入。后者需要目标宿主配置后台位置授权与相应系统能力。
+
+## 移动端选点
+
+`wx.chooseLocation` 在 Android、iOS 和 HarmonyOS 上打开原生地图选点界面。宿主按上文接入并注册高德 provider，提供平台 Key 和实际隐私授权状态。运行时可以用 `wx.canIUse('chooseLocation')` 检查选点能力。升级仓库中的移动端示例时，原生 SDK 和 `shared/jssdk` 需一起更新。
+
+可传入一对 GCJ-02 `latitude`、`longitude` 作为初始位置，也可以传入 `{}`。确认后返回选中点的 GCJ-02 经纬度、`name` 和 `address`。地点名称和地址取决于 provider 返回的数据，取不到时返回空字符串。使用当前位置需要系统定位权限。用户取消、参数错误或选点能力不可用时，调用 `fail` 和 `complete`，使用 Promise 时会拒绝。
+
+Android 高德适配器会尝试反查选中坐标的地址。iOS 和 HarmonyOS 的高德地图适配器可返回地图 POI 的名称，手动选取普通坐标时返回空地址。
 
 ## 验证边界
 

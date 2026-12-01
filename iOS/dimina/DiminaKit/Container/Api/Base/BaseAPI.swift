@@ -23,11 +23,7 @@ public class BaseAPI: DMPContainerApi {
             return DMPSyncResult(false)
         }
 
-        let registeredMethods = DMPContainerApi.getAllRegisteredMethods()
-
-        let isAvailable = registeredMethods.contains(schema)
-
-        return DMPSyncResult(isAvailable)
+        return DMPSyncResult(DMPContainerApi.canUseMethod(schema))
     }
     
 }

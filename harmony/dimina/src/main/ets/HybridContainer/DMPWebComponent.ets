@@ -57,6 +57,7 @@ export struct DMPWebComponent {
     DMPLogger.i(Tags.DMP_WEB_COMPONENT, "aboutToDisappear")
     this.controller.webContainer = null;
     this.controller.notifyControllerDetached()
+    DMPAppManager.sharedInstance().getApp(this.appIndex)?.appModuleManager.cancelLocationPickerForPage(this.webViewId)
     DMPNativeMapManager.clearPage(this.appIndex, this.webViewId)
     this.render.removeController(this.webViewId)
   }

@@ -77,6 +77,37 @@ it('does not match a map from another bridge', async () => {
 	expect((await invoke())[0].id).toBe('fail')
 })
 
+it('routes openMapApp through the owning map and settles the native result', async () => {
+	vi.spyOn(router, 'getPageInfo').mockReturnValue({ id: 'page', bridgeId: 'page', __id__: 'a' })
+	const outbound = vi.spyOn(serviceMessage, 'send').mockImplementation(() => {})
+	mount('a'); mount('b')
+	const success = vi.fn()
+	const fail = vi.fn()
+	const complete = vi.fn()
+	const options = {
+		destination: '零点 & 公园',
+		latitude: 0,
+		longitude: 0,
+		preferApplication: 'amap',
+		poiId: { amap: 'A123' },
+	}
+	createMapContext('shared').openMapApp({ ...options, success, fail, complete })
+	await invokeMapContext(outbound.mock.lastCall[0].body, ({ body }) => callback.invoke(body.id, body.args))
+	expect(adapters[0].invoke).toHaveBeenCalledWith('openMapApp', expect.objectContaining(options))
+	expect(adapters[1].invoke).not.toHaveBeenCalled()
+	expect(success).toHaveBeenCalledWith(expect.objectContaining({ errMsg: 'openMapApp:ok' }))
+	expect(complete).toHaveBeenCalledTimes(1)
+	expect(fail).not.toHaveBeenCalled()
+
+	const error = new Error('cancel')
+	adapters[0].invoke.mockRejectedValueOnce(error)
+	createMapContext('shared').openMapApp({ ...options, fail, complete })
+	await invokeMapContext(outbound.mock.lastCall[0].body, ({ body }) => callback.invoke(body.id, body.args))
+	const result = { errMsg: 'openMapApp:fail cancel' }
+	expect(fail).toHaveBeenCalledWith(result)
+	expect(complete).toHaveBeenLastCalledWith(result)
+})
+
 it.each(['includePoints', 'getCenterLocation', 'moveToLocation'])('connects %s from a real service Page to its mounted map', async (command) => {
 	const page = new Page({ noReferenceData: {}, type: 'page', moduleInfo: {} }, {
 		bridgeId: 'page', moduleId: 'page-module', path: 'pages/map/index', query: {},

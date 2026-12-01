@@ -1,5 +1,6 @@
 import { DMPMap } from '../Utils/DMPMap'
 import { DMPContainerBridgesModule } from './DMPContainerBridgesModule'
+import { DMPContainerBridgesModuleLocation } from './DMPContainerBridgesModule+Location'
 import { DMPBridgeCallback } from './DMPTSUtil'
 import { inputMethod } from '@kit.IMEKit';
 
@@ -21,7 +22,7 @@ export class DMPContainerBridgesModuleMisc extends DMPContainerBridgesModule {
     for (const key of Object.keys(exportModules!)) {
       const obj = moduleManager!
         .getModuleObjectByMethodNameAndModuleName(scheme, key)
-      if (obj) {
+      if (obj && (!(obj instanceof DMPContainerBridgesModuleLocation) || obj.isAvailable(scheme))) {
         result = true
       }
     }

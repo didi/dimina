@@ -7,6 +7,7 @@ import com.didi.dimina.ui.view.nativecomponent.NativeComponentLayout
 import com.didi.dimina.map.MapProviders
 import com.didi.dimina.map.MapInstance
 import com.didi.dimina.map.MapEvents
+import com.didi.dimina.map.MapAppNavigation
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import android.annotation.SuppressLint
@@ -208,8 +209,16 @@ class NativeComponentHost(
             event("error", JSONObject().put("errMsg", message))
         }
         fun invoke(params: JSONObject) {
+            val command = params.optString("command")
+            val args = params.optJSONObject("args") ?: JSONObject()
+            if (command == "openMapApp") {
+                check(mounted && presented && !released) { "No active map to open a map application" }
+                MapAppNavigation.open(activity, args)
+                mapResult(params, Result.success(JSONObject()))
+                return
+            }
             var settled = false
-            instance.invoke(params.optString("command"), params.optJSONObject("args") ?: JSONObject()) { result ->
+            instance.invoke(command, args) { result ->
                 if (!released && !settled) { settled = true; mapResult(params, result) }
             }
         }

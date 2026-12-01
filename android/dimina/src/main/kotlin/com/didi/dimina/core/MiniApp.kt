@@ -19,6 +19,9 @@ import com.didi.dimina.api.device.ContactApi
 import com.didi.dimina.api.device.KeyboardApi
 import com.didi.dimina.api.device.PhoneApi
 import com.didi.dimina.api.device.ScanApi
+import com.didi.dimina.api.location.ChooseLocationApi
+import com.didi.dimina.api.location.LocationApi
+import com.didi.dimina.api.location.OpenLocationApi
 import com.didi.dimina.api.device.ScreenApi
 import com.didi.dimina.api.device.VibrateAPI
 import com.didi.dimina.api.media.ImageApi
@@ -106,6 +109,7 @@ class MiniApp private constructor() {
     private val videoDecoderApi = VideoDecoderApi()
     private val localNetworkApi = LocalNetworkApi()
     private val deviceNetworkApi = com.didi.dimina.api.device.NetworkApi()
+    private val locationApi = LocationApi()
     private val fileApi = FileApi()
     private val updateCheckRegistry = UpdateCheckRegistry()
 
@@ -323,6 +327,9 @@ class MiniApp private constructor() {
         deviceNetworkApi.registerWith(apiRegistry)
         VibrateAPI().registerWith(apiRegistry)
         ScanApi().registerWith(apiRegistry)
+        ChooseLocationApi().registerWith(apiRegistry)
+        OpenLocationApi().registerWith(apiRegistry)
+        locationApi.registerWith(apiRegistry)
         ScreenApi().registerWith(apiRegistry)
         bluetoothApi.registerWith(apiRegistry)
 
@@ -376,8 +383,10 @@ class MiniApp private constructor() {
      * @return Set of all available API names
      */
     fun getAvailableApis(): Set<String> {
-        return apiRegistry.getRegisteredApiNames()
+        return apiRegistry.getAvailableApiNames()
     }
+
+    internal fun isApiAvailable(name: String): Boolean = apiRegistry.isApiAvailable(name)
 
     /**
      * Handles API invocation from JavaScript
@@ -535,6 +544,11 @@ class MiniApp private constructor() {
         return getBridgeList(appId).lastOrNull()
     }
 
+    @androidx.annotation.MainThread
+    internal fun setLocationForeground(appId: String, context: Context, foreground: Boolean) {
+        locationApi.setForeground(appId, context, foreground)
+    }
+
     /**
      * Clears all API resources and callbacks for a specific MiniProgram
      *
@@ -562,6 +576,7 @@ class MiniApp private constructor() {
         bluetoothApi.clearApp(appId)
         localNetworkApi.clearApp(appId)
         deviceNetworkApi.clearApp(appId)
+        locationApi.clearApp(appId)
         fileApi.clearApp(appId)
         videoDecoderApi.clearApp(appId)
         // 正在后台写盘的 canvas 导出属于这一代 runtime；换代之后它的回调没有接收方，
@@ -593,6 +608,7 @@ class MiniApp private constructor() {
         // Also discard owner state with no live runtime; clear() installed each runtime's barrier.
         com.didi.dimina.api.network.WebSocketManager.shared.disposeAllAsync()
         deviceNetworkApi.clearAll()
+        locationApi.clearAll()
         fileApi.clearAll()
 
         // Clear all Bridge lists

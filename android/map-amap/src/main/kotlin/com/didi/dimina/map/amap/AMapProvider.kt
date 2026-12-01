@@ -8,12 +8,14 @@ import android.view.animation.LinearInterpolator
 import com.amap.api.maps.model.Polyline
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
+import com.amap.api.maps.CoordinateConverter
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.MapsInitializer
 import com.amap.api.maps.model.CameraPosition
@@ -26,21 +28,58 @@ import com.amap.api.maps.model.PolygonOptions
 import com.amap.api.maps.model.CircleOptions
 import com.didi.dimina.ui.container.DiminaActivity
 import com.amap.api.maps.model.MyLocationStyle
+import com.amap.api.location.AMapLocationClient
+import com.amap.api.services.core.ServiceSettings
+import com.didi.dimina.map.Gcj02LocationProvider
+import com.didi.dimina.map.LocationCoordinate
+import com.didi.dimina.map.LocationPickerProvider
+import com.didi.dimina.map.LocationSelection
 import com.didi.dimina.map.MapEvents
 import com.didi.dimina.map.MapInstance
-import com.didi.dimina.map.MapProvider
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Construct/register on the UI thread. Consent must include AMap's SDK disclosure. */
-class AMapProvider(private val apiKey: String, private val hasPrivacyConsent: () -> Boolean) : MapProvider {
+class AMapProvider(private val apiKey: String, private val hasPrivacyConsent: () -> Boolean) :
+    LocationPickerProvider, Gcj02LocationProvider {
     override fun create(activity: Activity, events: MapEvents): MapInstance {
+        initializeMap(activity)
+        return AMapInstance(activity, events)
+    }
+
+    override fun chooseLocation(
+        activity: Activity,
+        initialLocation: LocationCoordinate?,
+        completion: (Result<LocationSelection>) -> Unit,
+    ): Runnable {
+        initializeMap(activity)
+        ServiceSettings.updatePrivacyShow(activity, true, true)
+        ServiceSettings.updatePrivacyAgree(activity, true)
+        ServiceSettings.getInstance().setApiKey(apiKey)
+        AMapLocationClient.updatePrivacyShow(activity, true, true)
+        AMapLocationClient.updatePrivacyAgree(activity, true)
+        AMapLocationClient.setApiKey(apiKey)
+        return AMapLocationPicker(activity, initialLocation, completion).show()
+    }
+
+    override fun createLocationConverter(context: Context): (LocationCoordinate) -> LocationCoordinate {
+        initializeMap(context)
+        val converter = CoordinateConverter(context).from(CoordinateConverter.CoordType.GPS)
+        return { coordinate ->
+            check(hasPrivacyConsent()) { "Map privacy authorization denied" }
+            val converted = checkNotNull(converter.coord(LatLng(coordinate.latitude, coordinate.longitude)).convert()) {
+                "Could not convert location to GCJ-02"
+            }
+            LocationCoordinate(converted.latitude, converted.longitude)
+        }
+    }
+
+    private fun initializeMap(context: Context) {
         check(hasPrivacyConsent()) { "Map privacy authorization denied" }
         require(apiKey.isNotBlank()) { "AMap Android key is required" }
-        MapsInitializer.updatePrivacyShow(activity, true, true)
-        MapsInitializer.updatePrivacyAgree(activity, true)
+        MapsInitializer.updatePrivacyShow(context, true, true)
+        MapsInitializer.updatePrivacyAgree(context, true)
         MapsInitializer.setApiKey(apiKey)
-        return AMapInstance(activity, events)
     }
 }
 
@@ -48,6 +87,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
     // TextureView participates in the host/WebView composition and ancestor clipping.
     private val mapView = TextureMapView(activity)
     private val map: AMap
+    private val images: AMapMapImages
     private var previous = JSONObject()
     private val markers = mutableMapOf<Int, Marker>()
     private val anonymousMarkers = mutableListOf<Marker>()
@@ -64,6 +104,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
     init {
         mapView.onCreate(Bundle())
         map = mapView.map
+        images = AMapMapImages(activity, map)
         mapView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             map.setPointToCenter((mapView.width * centerOffset[0]).toInt(), (mapView.height * centerOffset[1]).toInt())
         }
@@ -146,6 +187,12 @@ private class AMapInstance(private val activity: Activity, private val events: M
     }
 
     override fun invoke(command: String, args: JSONObject, result: (Result<JSONObject>) -> Unit) {
+        if (command == "addGroundOverlay" || command == "updateGroundOverlay" || command == "removeGroundOverlay" ||
+            command == "setLocMarkerIcon") {
+            if (destroyed) result(Result.failure(IllegalStateException("Map destroyed")))
+            else images.invoke(command, args, result)
+            return
+        }
         if (command == "translateMarker" || command == "moveAlong") {
             try { check(!destroyed) { "Map destroyed" }; animateMarker(command, args, result) }
             catch (error: Exception) { result(Result.failure(error)) }
@@ -344,7 +391,20 @@ private class AMapInstance(private val activity: Activity, private val events: M
         map.isMyLocationEnabled = false
         mapView.onPause()
     }
-    override fun destroy() { if (!destroyed) { destroyed = true; animations.values.toList().forEach { it.cancel() }; animations.clear(); arcs.clear(); pendingLocations.clear(); map.isMyLocationEnabled = false; mapView.onPause(); mapView.onDestroy(); markers.clear(); anonymousMarkers.clear() } }
+    override fun destroy() {
+        if (destroyed) return
+        destroyed = true
+        map.isMyLocationEnabled = false
+        images.destroy()
+        animations.values.toList().forEach { it.cancel() }
+        animations.clear()
+        arcs.clear()
+        pendingLocations.clear()
+        mapView.onPause()
+        mapView.onDestroy()
+        markers.clear()
+        anonymousMarkers.clear()
+    }
 }
 private fun coordinate(point: LatLng) = JSONObject().put("longitude", point.longitude).put("latitude", point.latitude)
 private fun point(value: JSONObject): LatLng {

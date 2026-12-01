@@ -3,12 +3,14 @@ import type { LaunchFailure, LaunchPhase } from '../../core/launchDiagnostics.js
 import type { BridgeOptions, MiniProgramReferrerInfo, PageStackEntry, StorageAdapter } from '../../types.js'
 import type { ApiParams, SocketEventName } from '../../core/webSocketManager.js'
 import type { ReadWebFileOptions } from '../../core/webFileSystem.js'
+import type { WebLocationOptions } from '../../core/webLocation.js'
 import type { AppWindowConfig, MergedPageConfig, PageConfig } from '../../utils/util.js'
 import { checkStorageQuota, createStorageEntry, decodeStorageEntry, storageEntrySize, storageSpaceSize, STORAGE_LIMIT_KB } from '@dimina/common'
 import { LAUNCH_SCREEN_MIN_MS, MODAL_GUARD_MS, WAIT_TRANSITION_TIMEOUT_MS } from '../../constants/animation.js'
 import { Bridge } from '../../core/bridge.js'
 import { JSCore } from '../../core/jscore.js'
 import { WebSocketManager } from '../../core/webSocketManager.js'
+import { getBrowserGeolocation, WebLocation } from '../../core/webLocation.js'
 import { readWebCompressedFile, readWebFile, readWebFileData, saveWebFile } from '../../core/webFileSystem.js'
 import { DEFAULT_VIRTUAL_FILE_PREFIX, resolveStorageAdapter } from '../../config.js'
 import { mergePageConfig, queryPath, readFile, sleep, uuid } from '../../utils/util.js'
@@ -292,6 +294,7 @@ export class MiniApp {
 	color: string | null
 	apiRegistry: Record<string, (this: MiniApp, params?: unknown, callerBridge?: Bridge) => void>
 	webSocketManager: WebSocketManager
+	private webLocation: WebLocation
 	/** 维护第三方扩展的持续订阅，key: `${module}_${event}`，value: unsubscribe 函数 */
 	_extSubscriptions: Map<string, (() => void) | null>
 	_windowResizeHandlers: Set<() => void>
@@ -363,6 +366,7 @@ export class MiniApp {
 			emitCallback: (callbackId, payload) => this.createCallbackFunction(callbackId)?.(payload),
 			getAppConnectTimeout: () => this.appConfig?.app.networkTimeout?.connectSocket,
 		})
+		this.webLocation = new WebLocation(this.el.ownerDocument, (id, data) => this.createCallbackFunction(id)?.(data))
 		this._extSubscriptions = new Map()
 		this._windowResizeHandlers = new Set()
 		this._networkStatusHandlers = new Map()
@@ -1162,6 +1166,7 @@ export class MiniApp {
 		// appShow/appHide 是 app 粒度信号，由共享的 jscore 统一记账去重，不挂在
 		// 当前栈顶这一个 Bridge 上——见 JSCore.appShow() 上的说明。
 		this.jscore.appShow()
+		this.webLocation.setPresented(true)
 		currentBridge?.pageShow()
 		this.bindKeyboardViewport()
 	}
@@ -1173,6 +1178,7 @@ export class MiniApp {
 		if (this.keyboardHeight > 0) this.publishKeyboardHeight(0)
 		currentBridge?.pageHide()
 		this.webSocketManager.onAppHide()
+		this.webLocation.setPresented(false)
 		this.jscore.appHide()
 		this.parent?.appManager.retention.hide(this)
 	}
@@ -2472,6 +2478,7 @@ export class MiniApp {
 		// 打断在途的 bridge.init()：不再等一个必然不会触发 load 的 iframe 握手。
 		this._destroyAbortController.abort()
 		this.webSocketManager.destroy()
+		this.webLocation.destroy()
 
 		let extUnsubscribeError: unknown
 		for (const unsubscribe of this._extSubscriptions.values()) {
@@ -2596,6 +2603,47 @@ export class MiniApp {
 
 	private offSocketEvent(event: SocketEventName, opts: ApiParams): void {
 		this.webSocketManager.offSocketEvent(event, opts)
+	}
+
+	getLocation(opts: ApiCallbackOptions & WebLocationOptions = {}): void {
+		this.webLocation.get(opts, this.locationCompletion('getLocation', opts))
+	}
+
+	startLocationUpdate(opts: ApiCallbackOptions & WebLocationOptions = {}): void {
+		this.webLocation.start(opts, this.locationCompletion('startLocationUpdate', opts))
+	}
+
+	stopLocationUpdate(opts: ApiCallbackOptions = {}): void {
+		this.webLocation.stop()
+		this.locationCompletion('stopLocationUpdate', opts)()
+	}
+
+	onLocationChange(opts: ApiCallbackOptions & { callbackId?: CallbackId } = {}): void {
+		if (!getBrowserGeolocation()) return this._handleUnsupportedApi('onLocationChange', { ...opts })
+		this.webLocation.listen(false, opts.callbackId ?? opts.success)
+	}
+
+	offLocationChange(opts: { callbackId?: CallbackId } = {}): void {
+		this.webLocation.unlisten(false, opts.callbackId)
+	}
+
+	onLocationChangeError(opts: ApiCallbackOptions & { callbackId?: CallbackId } = {}): void {
+		if (!getBrowserGeolocation()) return this._handleUnsupportedApi('onLocationChangeError', { ...opts })
+		this.webLocation.listen(true, opts.callbackId ?? opts.success)
+	}
+
+	offLocationChangeError(opts: { callbackId?: CallbackId } = {}): void {
+		this.webLocation.unlisten(true, opts.callbackId)
+	}
+
+	private locationCompletion(name: string, opts: ApiCallbackOptions) {
+		const { onSuccess, onFail, onComplete } = this._createApiCallbacks(opts)
+		return (error?: { errMsg: string }, value?: Record<string, number>) => {
+			const result = error ?? { ...value, errMsg: `${name}:ok` }
+			const completion = error ? onFail : onSuccess
+			completion?.(result)
+			onComplete?.(result)
+		}
 	}
 
 	/**

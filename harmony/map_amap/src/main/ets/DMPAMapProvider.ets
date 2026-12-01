@@ -1,10 +1,32 @@
 import { UIContext } from '@kit.ArkUI'
 import { ArrayList } from '@kit.ArkTS'
 import { common, abilityAccessCtrl, Permissions } from '@kit.AbilityKit'
-import { DMPNativeMapProvider, DMPNativeMapHandle, DMPNativeMapEvents, DMPMap } from '@didi-dimina/dimina'
+import { geoLocationManager } from '@kit.LocationKit'
+import { image } from '@kit.ImageKit'
+import { DMPNativeMapProvider, DMPNativeMapHandle, DMPNativeMapEvents, DMPMap, DMPWGS84Converter } from '@didi-dimina/dimina'
 import { AMapPrivacyAgreeStatus, AMapPrivacyInfoStatus, AMapPrivacyShowStatus } from '@amap/amap_lbs_common'
-import { AMap, MapsInitializer, MapView, MapViewComponent, MapViewManager, MapViewCreateCallback,
-  CameraUpdateFactory, CameraPosition, OnCameraChangeListener, LatLng, LatLngBounds, Marker, MarkerOptions, Point, Polyline, PolylineOptions, PolygonOptions, CircleOptions } from '@amap/amap_lbs_map3d'
+import { AMap, CoordinateConverter, CoordType, MapsInitializer, MapView, MapViewComponent, MapViewManager, MapViewCreateCallback,
+  BitmapDescriptor, BitmapDescriptorFactory, CameraUpdateFactory, CameraPosition, GroundOverlayOptions,
+  OnCameraChangeListener, OnMapPOIClickListener, LatLng, LatLngBounds, Marker, MarkerOptions, MyLocationStyle, Point, Polyline, PolylineOptions,
+  PolygonOptions, CircleOptions } from '@amap/amap_lbs_map3d'
+
+const MAX_MAP_IMAGE_DIMENSION = 4096
+
+class AMapGroundOverlayImage {
+  bitmap: BitmapDescriptor
+  bounds: LatLngBounds
+  opacity: number
+  visible: boolean
+  zIndex: number
+
+  constructor(bitmap: BitmapDescriptor, bounds: LatLngBounds, opacity: number, visible: boolean, zIndex: number) {
+    this.bitmap = bitmap
+    this.bounds = bounds
+    this.opacity = opacity
+    this.visible = visible
+    this.zIndex = zIndex
+  }
+}
 
 export class DMPAMapProvider implements DMPNativeMapProvider {
   private context: common.UIAbilityContext
@@ -14,13 +36,23 @@ export class DMPAMapProvider implements DMPNativeMapProvider {
     this.context = context; this.apiKey = apiKey; this.hasPrivacyConsent = hasPrivacyConsent
   }
   create(params: DMPMap, events: DMPNativeMapEvents): DMPNativeMapHandle {
+    this.initialize()
+    return new AMapHandle(params, events, this.context)
+  }
+  getWGS84Converter(): DMPWGS84Converter {
+    this.initialize()
+    return (latitude: number, longitude: number): DMPMap => {
+      if (!this.hasPrivacyConsent()) throw new Error('Map privacy authorization denied')
+      return coordinate(toGCJ02(this.context, latitude, longitude))
+    }
+  }
+  private initialize(): void {
     if (!this.hasPrivacyConsent()) throw new Error('Map privacy authorization denied')
     if (!this.apiKey) throw new Error('AMap HarmonyOS key is required')
     MapsInitializer.updatePrivacyShow(AMapPrivacyShowStatus.DidShow, AMapPrivacyInfoStatus.DidContain, this.context)
     MapsInitializer.updatePrivacyAgree(AMapPrivacyAgreeStatus.DidAgree, this.context)
     MapsInitializer.setApiKey(this.apiKey)
     MapsInitializer.initialize(this.context)
-    return new AMapHandle(params, events, this.context)
   }
 }
 @Builder
@@ -54,6 +86,13 @@ class AMapHandle implements DMPNativeMapHandle {
   private anonymousMarkerValues: Object[] = []
   private arcs: Map<number, Polyline> = new Map()
   private arcValues: Map<number, DMPMap> = new Map()
+  private groundOverlays: Map<number, () => void> = new Map()
+  private groundOverlayImages: Map<number, AMapGroundOverlayImage> = new Map()
+  private groundOverlayRequests: Map<number, number> = new Map()
+  private nextGroundOverlayRequest: number = 0
+  private locationIcon?: BitmapDescriptor
+  private locationIconRequest: number = 0
+  private defaultLocationStyle?: MyLocationStyle
   private geometry: Map<string, (() => void)[]> = new Map()
   private motions: Map<number, () => void> = new Map()
   private uiContext?: UIContext
@@ -64,6 +103,7 @@ class AMapHandle implements DMPNativeMapHandle {
   private lastCamera?: CameraPosition
   private initialized: boolean = false
   private createdCallback: MapViewCreateCallback
+  private poiClickListener?: OnMapPOIClickListener
   private locationGeneration: number = 0
   private pendingLocation?: (point: LatLng) => void
 
@@ -74,6 +114,15 @@ class AMapHandle implements DMPNativeMapHandle {
     this.events = events; this.context = context
     this.name = params.getString('id') ?? ''
     this.props = new DMPMap(params.get('props'))
+    if (params.getBoolean('locationPicker')) {
+      this.poiClickListener = (poi) => {
+        const position = poi.getCoordinate()
+        if (!position || this.destroyed) return
+        const result = coordinate(position)
+        result.set('name', poi.getName())
+        this.events.event('locationPickerPoi', result)
+      }
+    }
     this.builderParams = new DMPMap({ mapViewName: this.name, onResize: (width: number, height: number, context: UIContext): void => {
       this.uiContext = context
       this.mapWidth = width; this.mapHeight = height
@@ -100,6 +149,10 @@ class AMapHandle implements DMPNativeMapHandle {
           this.applyCenterOffset()
           if (this.boundary) map.setMapStatusLimits(this.boundary)
           this.arcValues.forEach((value: DMPMap) => this.addArc(value))
+          this.groundOverlayImages.forEach((value: AMapGroundOverlayImage, id: number) => {
+            this.groundOverlays.set(id, this.addGroundOverlayImage(map, value))
+          })
+          if (this.locationIcon) this.applyLocationIcon(map, this.locationIcon)
           this.initialized = true
           // getMapAsync 已回调地图就绪；此时再监听同一个 ready 事件会错过首次通知。
           this.events.ready()
@@ -110,6 +163,7 @@ class AMapHandle implements DMPNativeMapHandle {
   }
   private bind(map: AMap): void {
     map.setOnMapClickListener((point: LatLng) => this.events.event('tap', coordinate(point)))
+    if (this.poiClickListener) map.addOnPOIClickListener(this.poiClickListener)
     map.setOnMarkerClickListener((marker: Marker): boolean => { this.markerEvent('markertap', marker); return false })
     map.setOnInfoWindowClickListener((marker: Marker) => this.markerEvent('callouttap', marker))
     let changing = false
@@ -191,6 +245,27 @@ class AMapHandle implements DMPNativeMapHandle {
     const result = await abilityAccessCtrl.createAtManager().requestPermissionsFromUser(this.context, permissions)
     return result.authResults.some(value => value === 0)
   }
+
+  async locateForPicker(): Promise<DMPMap> {
+    if (!await this.authorizeLocation() || this.destroyed) throw new Error('Location is unavailable')
+    const location = await geoLocationManager.getCurrentLocation({ timeoutMs: 10000 })
+    const result = coordinate(toGCJ02(this.context, location.latitude, location.longitude))
+    try {
+      // The system geocoder accepts the raw WGS-84 fix. The map and callback use GCJ-02.
+      const places = await geoLocationManager.getAddressesFromLocation({
+        latitude: location.latitude, longitude: location.longitude, maxItems: 1
+      })
+      const place = places[0]
+      if (place) {
+        result.set('name', place.placeName ?? place.premises ?? '')
+        result.set('address', place.descriptions?.[0] ?? place.placeName ?? '')
+      }
+    } catch (_) {
+      // Keep the valid coordinates if the system's geocoder is unavailable.
+    }
+    return result
+  }
+
   async invoke(command: string, args: DMPMap): Promise<DMPMap> {
     const map = this.map
     if (!map || this.destroyed) throw new Error('Map is not ready')
@@ -234,12 +309,22 @@ class AMapHandle implements DMPNativeMapHandle {
         const id = args.getNumber('id')!
         this.arcs.get(id)?.remove(); this.arcs.delete(id); this.arcValues.delete(id); break
       }
+      case 'addGroundOverlay':
+      case 'updateGroundOverlay':
+        await this.setGroundOverlay(map, args, command === 'updateGroundOverlay')
+        break
+      case 'removeGroundOverlay':
+        this.removeGroundOverlay(groundOverlayId(args))
+        break
       case 'getScale': return new DMPMap({ scale: map.getCameraPosition()?.zoom })
       case 'getRegion': {
         const bounds = map.getProjection()?.getVisibleRegion()?.latLngBounds
         if (!bounds) throw new Error('Map bounds are not ready')
         return new DMPMap({ southwest: coordinate(bounds.southwest).toJSON(), northeast: coordinate(bounds.northeast).toJSON() })
       }
+      case 'setLocMarkerIcon':
+        await this.setLocationIcon(map, args.getString('iconPath'))
+        break
       case 'moveToLocation': {
         let target: LatLng
         if (args.get('longitude') !== undefined || args.get('latitude') !== undefined) target = point(args)
@@ -268,6 +353,100 @@ class AMapHandle implements DMPNativeMapHandle {
       default: throw new Error(`AMap HarmonyOS provider does not support ${command}`)
     }
     return new DMPMap()
+  }
+
+  private async setGroundOverlay(map: AMap, args: DMPMap, update: boolean): Promise<void> {
+    const id = groundOverlayId(args)
+    const previous = this.groundOverlayImages.get(id)
+    if (update && !previous) throw new Error('ground overlay does not exist')
+    if (!update && (previous || this.groundOverlayRequests.has(id))) throw new Error('ground overlay already exists')
+
+    const bounds = args.hasOwnKey('bounds') ? groundOverlayBounds(new DMPMap(args.get('bounds'))) : previous?.bounds
+    const opacity = args.hasOwnKey('opacity') ? args.getNumber('opacity') : previous?.opacity ?? 1
+    const visible = args.hasOwnKey('visible') ? args.getBoolean('visible') : previous?.visible ?? true
+    const zIndex = args.hasOwnKey('zIndex') ? args.getNumber('zIndex') : previous?.zIndex ?? 0
+    if (!bounds || typeof opacity !== 'number' || !Number.isFinite(opacity) || opacity < 0 || opacity > 1 ||
+      typeof visible !== 'boolean' || typeof zIndex !== 'number' || !Number.isFinite(zIndex)) {
+      throw new Error('invalid ground overlay options')
+    }
+
+    const request = ++this.nextGroundOverlayRequest
+    this.groundOverlayRequests.set(id, request)
+    try {
+      const bitmap = args.hasOwnKey('src') ? await this.loadMapBitmap(args.getString('src')) : previous?.bitmap
+      if (!bitmap) throw new Error('ground overlay image is required')
+      if (this.map !== map || this.groundOverlayRequests.get(id) !== request) {
+        throw new Error('ground overlay operation was interrupted')
+      }
+      const value = new AMapGroundOverlayImage(bitmap, bounds, opacity, visible, zIndex)
+      const overlay = this.addGroundOverlayImage(map, value)
+      this.groundOverlays.get(id)?.()
+      this.groundOverlays.set(id, overlay)
+      this.groundOverlayImages.set(id, value)
+    } finally {
+      if (this.groundOverlayRequests.get(id) === request) this.groundOverlayRequests.delete(id)
+    }
+  }
+
+  private addGroundOverlayImage(map: AMap, value: AMapGroundOverlayImage): () => void {
+    const options = new GroundOverlayOptions().image(value.bitmap).positionFromBounds(value.bounds)
+      .visible(value.visible).setTransparency(1 - value.opacity).setZIndex(value.zIndex)
+    const overlay = map.addGroundOverlay(options)
+    if (!overlay) throw new Error('could not add ground overlay')
+    return () => overlay.remove()
+  }
+
+  private async loadMapBitmap(source?: string): Promise<BitmapDescriptor> {
+    if (typeof source !== 'string' || !source.trim() || !this.events.loadMapImage) {
+      throw new Error('invalid map image source')
+    }
+    const data = await this.events.loadMapImage(source)
+    const imageSource = image.createImageSource(data)
+    try {
+      const dimensions = (await imageSource.getImageInfo()).size
+      if (dimensions.width < 1 || dimensions.height < 1 ||
+        dimensions.width > MAX_MAP_IMAGE_DIMENSION || dimensions.height > MAX_MAP_IMAGE_DIMENSION) {
+        throw new Error('invalid map image dimensions')
+      }
+    } finally {
+      await imageSource.release()
+    }
+    const bitmap = await BitmapDescriptorFactory.fromRawFileContent(data)
+    if (!bitmap) throw new Error('could not decode map image')
+    return bitmap
+  }
+
+  private removeGroundOverlay(id: number): void {
+    this.groundOverlayRequests.delete(id)
+    this.groundOverlays.get(id)?.()
+    this.groundOverlays.delete(id)
+    this.groundOverlayImages.delete(id)
+  }
+
+  private async setLocationIcon(map: AMap, iconPath?: string): Promise<void> {
+    const request = ++this.locationIconRequest
+    const bitmap = iconPath === undefined || iconPath === '' ? undefined : await this.loadMapBitmap(iconPath)
+    if (this.map !== map || this.locationIconRequest !== request) throw new Error('location icon operation was interrupted')
+    this.applyLocationIcon(map, bitmap)
+    this.locationIcon = bitmap
+  }
+
+  private applyLocationIcon(map: AMap, bitmap?: BitmapDescriptor): void {
+    if (!bitmap) {
+      if (this.defaultLocationStyle) map.setMyLocationStyle(this.defaultLocationStyle)
+      return
+    }
+    const defaults = this.defaultLocationStyle ?? map.getMyLocationStyle() ?? new MyLocationStyle()
+    this.defaultLocationStyle = defaults
+    const style = new MyLocationStyle()
+    style.anchor(defaults.getAnchorU(), defaults.getAnchorV())
+    style.radiusFillColor(defaults.getRadiusFillColor())
+    style.strokeColor(defaults.getStrokeColor())
+    style.strokeWidth(defaults.getStrokeWidth())
+    style.myLocationType(defaults.getMyLocationType())
+    style.showMyLocation(defaults.isMyLocationShowing())
+    style.myLocationIcon(bitmap)
+    map.setMyLocationStyle(style)
   }
   private pixels(value: number): number {
     return this.uiContext?.vp2px(value) ?? value
@@ -413,11 +592,16 @@ class AMapHandle implements DMPNativeMapHandle {
   detach(): void {
     Array.from(this.motions.keys()).forEach(id => this.cancelMotion(id))
     this.arcs.clear(); this.geometry.clear()
+    this.groundOverlayRequests.clear()
+    this.groundOverlays.clear()
+    this.locationIconRequest++
+    this.defaultLocationStyle = undefined
     if (this.map) this.lastCamera = this.map.getCameraPosition()
     this.locationGeneration++
     this.pendingLocation = undefined
     this.rejectLocation?.(new Error('Map view detached'))
     this.rejectLocation = undefined
+    if (this.poiClickListener) this.map?.removeOnPOIClickListener(this.poiClickListener)
     this.map?.setMyLocationEnabled(false)
     this.view?.onPause()
     this.view?.onDestroy()
@@ -433,8 +617,23 @@ class AMapHandle implements DMPNativeMapHandle {
     this.detach()
     this.markerValues.clear()
     this.arcValues.clear()
+    this.groundOverlayImages.clear()
+    this.locationIcon = undefined
     this.anonymousMarkerValues = []
   }
+}
+function groundOverlayId(options: DMPMap): number {
+  const id = options.getNumber('id')
+  if (typeof id !== 'number' || !Number.isSafeInteger(id)) throw new Error('invalid ground overlay id')
+  return id
+}
+function groundOverlayBounds(options: DMPMap): LatLngBounds {
+  const southwest = point(new DMPMap(options.get('southwest')))
+  const northeast = point(new DMPMap(options.get('northeast')))
+  if (southwest.latitude >= northeast.latitude || southwest.longitude >= northeast.longitude) {
+    throw new Error('invalid ground overlay bounds')
+  }
+  return new LatLngBounds(southwest, northeast)
 }
 function point(value: DMPMap): LatLng {
   const longitude = value.getNumber('longitude')
@@ -442,6 +641,11 @@ function point(value: DMPMap): LatLng {
   if (longitude === undefined || latitude === undefined || !Number.isFinite(longitude) || !Number.isFinite(latitude)
     || Math.abs(longitude) > 180 || Math.abs(latitude) > 90) throw new Error('Invalid coordinate')
   return new LatLng(latitude, longitude)
+}
+function toGCJ02(context: common.UIAbilityContext, latitude: number, longitude: number): LatLng {
+  const result = new CoordinateConverter(context).from(CoordType.GPS).coord(new LatLng(latitude, longitude)).convert()
+  if (!result) throw new Error('Could not convert coordinates to GCJ-02')
+  return result
 }
 function coordinate(value: LatLng): DMPMap { return new DMPMap({ longitude: value.longitude, latitude: value.latitude }) }
 

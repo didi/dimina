@@ -24,6 +24,7 @@ canvasUiUnregister
 checkBridgeExist
 chooseContact
 chooseImage
+chooseLocation
 chooseMedia
 chooseMessageFile
 chooseVideo
@@ -68,8 +69,10 @@ getClipboardData
 getConnectedBluetoothDevices
 getDiminaCurStackPages
 getEnv
+getFuzzyLocation
 getImageInfo
 getLocalFilePath
+getLocation
 getMenuButtonBoundingClientRect
 getNetworkType
 getPrivacySetting
@@ -120,6 +123,8 @@ offLocalServiceDiscoveryStop
 offLocalServiceFound
 offLocalServiceLost
 offLocalServiceResolveFail
+offLocationChange
+offLocationChangeError
 offNetworkStatusChange
 offSocketClose
 offSocketError
@@ -134,6 +139,8 @@ onLocalServiceDiscoveryStop
 onLocalServiceFound
 onLocalServiceLost
 onLocalServiceResolveFail
+onLocationChange
+onLocationChangeError
 onNetworkStatusChange
 onSocketClose
 onSocketError
@@ -141,6 +148,7 @@ onSocketMessage
 onSocketOpen
 openBluetoothAdapter
 openDocument
+openLocation
 openSetting
 pagePath
 pageScrollTo
@@ -213,8 +221,10 @@ source
 sourceURL
 startBluetoothDevicesDiscovery
 startLocalServiceDiscovery
+startLocationUpdate
 stopBluetoothDevicesDiscovery
 stopLocalServiceDiscovery
+stopLocationUpdate
 strVal
 structuredBody
 switchTab
@@ -234,6 +244,52 @@ videoDecoderOperate
 virtualFilePrefix
 width
 writeBLECharacteristicValue
+
+# Location options, result payloads, and optional map provider entry points.
+accuracy
+address
+altitude
+code
+errCode
+errMsg
+getWGS84Converter
+highAccuracyExpireTime
+horizontalAccuracy
+iconPath
+isHighAccuracy
+latitude
+loadMapImage
+locateForPicker
+locationPicker
+longitude
+markers
+name
+props
+scale
+speed
+verticalAccuracy
+
+# Ground overlay method options cross the Service/Render/native map bridge.
+bounds
+northeast
+opacity
+southwest
+src
+visible
+zIndex
+
+# Map navigation fields cross the mini program and system navigation-panel boundary.
+destination
+poiId
+preferApplication
+sceneType
+destinationName
+destinationLatitude
+destinationLongitude
+destinationPoiIds
+completionHandler
+onRequestSuccess
+onRequestFailure
 
 # Native runtime diagnostics export and Worker messages use stable property names.
 setDiagnosticsEnabled

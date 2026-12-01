@@ -1,6 +1,7 @@
 import { loadAMap } from './amap-loader'
-import { arcPoints, validateMapCommand } from '../map-command'
+import { arcPoints, groundOverlayId, validateMapCommand } from '../map-command'
 import { markerMotion } from '../marker-motion'
+import { resolveImageSource } from '../../../common/hostImages'
 
 function point(value) {
 	if (!value || typeof value.longitude !== 'number' || typeof value.latitude !== 'number'
@@ -37,10 +38,13 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 	let previous = {}
 	let locationRevision = 0
 	let locationMarker
+	let locationPosition
+	let locationIcon
 	let scaleControl
 	let compassControl
 	let centerOffset = [0.5, 0.5]
 	const arcs = new Map()
+	const groundOverlays = new Map()
 	const animations = new Map()
 	let animationFrame = 0
 	let rejectReady
@@ -67,11 +71,38 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 		for (const entry of markers.values()) entry.dispose()
 		markers.clear()
 		map.destroy()
+		groundOverlays.clear()
 		signal.removeEventListener('abort', destroy)
 	}
 	signal.addEventListener('abort', destroy, { once: true })
 	const assertActive = () => { if (destroyed) throw new Error('map destroyed') }
 	const fire = (type, detail = {}) => { if (!destroyed) emit(type, detail) }
+	const imageSource = (src) => {
+		const base = element.ownerDocument.baseURI
+		const url = new URL(resolveImageSource(src, base), base)
+		if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) throw new Error('unsupported map image URL')
+		return url.href
+	}
+
+	function placeGroundOverlay(data, update) {
+		const id = groundOverlayId(data.id)
+		const previous = groundOverlays.get(id)
+		if (update && !previous) throw new Error('ground overlay not found')
+		if (!update && previous) throw new Error('ground overlay already exists')
+		const opacity = data.opacity ?? previous?.opacity ?? 1
+		const zIndex = data.zIndex ?? previous?.zIndex
+		const visible = data.visible ?? previous?.visible ?? true
+		const layer = new AMap.ImageLayer({
+			url: imageSource(data.src),
+			bounds: new AMap.Bounds(point(data.bounds.southwest), point(data.bounds.northeast)),
+			opacity,
+			visible,
+			...(zIndex === undefined ? {} : { zIndex }),
+		})
+		map.add(layer)
+		if (previous) map.remove(previous.layer)
+		groundOverlays.set(id, { layer, opacity, zIndex, visible })
+	}
 
 	function makeMarker(data) {
 		const options = { position: point(data), title: data.title || '', angle: number(data.rotate, 0), zIndex: number(data.zIndex, 12) }
@@ -246,9 +277,17 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 	async function showLocation(revision) {
 		const position = await locate()
 		if (revision !== locationRevision) return
+		locationPosition = position
+		updateLocationMarker()
+	}
+	function updateLocationMarker() {
+		if (!locationPosition) return
+		const marker = locationIcon
+			? new AMap.Marker({ position: locationPosition, icon: locationIcon, anchor: 'center' })
+			: new AMap.CircleMarker({ center: locationPosition, radius: 6, fillColor: '#1677ff', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 })
+		map.add(marker)
 		locationMarker?.setMap(null)
-		locationMarker = new AMap.CircleMarker({ center: position, radius: 6, fillColor: '#1677ff', fillOpacity: 1, strokeColor: '#ffffff', strokeWeight: 2 })
-		map.add(locationMarker)
+		locationMarker = marker
 	}
 	function update(next) {
 		assertActive()
@@ -279,7 +318,7 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 			if (next.showLocation) showLocation(revision).catch(error => {
 				if (revision === locationRevision) fire('error', { errMsg: `map:fail ${error.message}` })
 			})
-			else { locationMarker?.setMap(null); locationMarker = null }
+			else { locationMarker?.setMap(null); locationMarker = null; locationPosition = undefined }
 		}
 		previous = next
 	}
@@ -306,6 +345,15 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 			arcs.set(data.id, arc)
 		},
 		removeArc(data) { if (arcs.has(data.id)) { map.remove(arcs.get(data.id)); arcs.delete(data.id) } },
+		addGroundOverlay(data) { placeGroundOverlay(data, false) },
+		updateGroundOverlay(data) { placeGroundOverlay(data, true) },
+		removeGroundOverlay(data) {
+			const id = groundOverlayId(data.id)
+			const overlay = groundOverlays.get(id)
+			if (!overlay) return
+			map.remove(overlay.layer)
+			groundOverlays.delete(id)
+		},
 		getRegion: () => ({ southwest: coordinate(map.getBounds().getSouthWest()), northeast: coordinate(map.getBounds().getNorthEast()) }),
 		addMarkers: data => addMarkers(data.markers, data.clear === true),
 		removeMarkers(data) {
@@ -313,6 +361,10 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 			for (const id of data.markerIds) { markers.get(id)?.dispose(); markers.delete(id) }
 		},
 		includePoints,
+		setLocMarkerIcon({ iconPath }) {
+			locationIcon = iconPath?.trim() ? imageSource(iconPath) : undefined
+			updateLocationMarker()
+		},
 		async moveToLocation(data) {
 			const position = data.longitude === undefined && data.latitude === undefined ? await locate() : point(data)
 			moveCenter(position)

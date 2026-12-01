@@ -130,6 +130,9 @@ import com.didi.dimina.ui.view.MediaPickerRoot
 import com.didi.dimina.ui.view.MediaType
 import com.didi.dimina.ui.view.VideoCaptureOptions
 import com.didi.dimina.ui.view.NativeComponentHost
+import com.didi.dimina.api.location.LocationPickerHost
+import com.didi.dimina.api.location.LocationViewer
+import com.didi.dimina.common.MediaFileUtils
 import com.didi.dimina.ui.view.ScanCodeLauncher
 import com.didi.dimina.ui.view.WebViewCacheManager
 import kotlinx.coroutines.CoroutineScope
@@ -190,6 +193,8 @@ class DiminaActivity : ComponentActivity() {
     private var bridge: Bridge? = null
     private var nativeOverlay: FrameLayout? = null
     private var nativeComponentHost: NativeComponentHost? = null
+    internal val locationPicker = LocationPickerHost(this)
+    internal val locationViewer = LocationViewer(this)
     private val tabPageStates = mutableMapOf<Int, TabPageState>()
     private var apiBridgeContext: Bridge? = null
 
@@ -988,6 +993,7 @@ class DiminaActivity : ComponentActivity() {
         useTabBarContainer.value = true
         ensureTabLoaded(targetIndex, pathInfo)
         val targetState = tabPageStates[targetIndex] ?: return
+        if (!wasUsingTabBarContainer || previousIndex != targetIndex) dismissLocationDialogs()
 
         if (!wasUsingTabBarContainer && previousBridge != null) {
             miniApp.removeBridge(miniProgram.appId, previousBridge)?.destroy()
@@ -1593,6 +1599,8 @@ class DiminaActivity : ComponentActivity() {
     private fun releasePageResources(reason: PageStateTeardown) {
         if (pageResourcesReleased || !isMiniProgramInitialized) return
         pageResourcesReleased = true
+        locationPicker.close()
+        locationViewer.dismiss()
 
         val bridgesToDestroy = buildList {
             bridge?.let { add(it) }
@@ -1972,8 +1980,18 @@ class DiminaActivity : ComponentActivity() {
     /** Hide the owned task without destroying its Activities, WebViews or JS runtime. */
     fun isMiniProgramForeground(): Boolean = isMiniProgramInitialized && visibilityTracker.isForeground(miniProgram.appId)
 
+    /** Loads a map texture from this mini program's assets, sandbox, or an HTTP(S) image. */
+    suspend fun loadMapOverlayImage(source: String): android.graphics.Bitmap =
+        MediaFileUtils.loadMapOverlayImage(applicationContext, miniProgram.appId, source)
+
+    private fun dismissLocationDialogs() {
+        locationPicker.cancel()
+        locationViewer.dismiss()
+    }
+
     fun hideMiniProgram() {
         if (!isMiniProgramForeground() || isFinishing) return
+        dismissLocationDialogs()
         if (!Dimina.getInstance().isMultiTaskEnabled()) {
             // Shared-task pages must be popped; moving this task back would hide the host too.
             exitMiniProgram()
@@ -2039,6 +2057,7 @@ class DiminaActivity : ComponentActivity() {
 
     private fun suspendForMiniProgramNavigation() {
         if (suspendedForMiniProgramNavigation) return
+        dismissLocationDialogs()
         getActiveBridge()?.pageHide()
         if (visibilityTracker.onMiniProgramHidden(miniProgram.appId)) {
             dispatchMiniProgramHide()
@@ -2083,9 +2102,11 @@ class DiminaActivity : ComponentActivity() {
             jsCore.appShow(showOptions, newEntry = pendingEntry != null)
         }
         com.didi.dimina.api.network.WebSocketManager.shared.setBackgrounded(miniProgram.appId, false)
+        miniApp.setLocationForeground(miniProgram.appId, this, true)
     }
 
     private fun dispatchMiniProgramHide() {
+        miniApp.setLocationForeground(miniProgram.appId, this, false)
         miniApp.retentionVisibility(miniProgram.appId, false)
         miniApp.peekJsCore(miniProgram.appId)?.appHide()
         com.didi.dimina.api.network.WebSocketManager.shared.setBackgrounded(miniProgram.appId, true)
@@ -2561,6 +2582,7 @@ class DiminaActivity : ComponentActivity() {
         runOnUiThread {
             // 获取当前的 bridge
             getActiveBridge()?.let { currentBridge ->
+                dismissLocationDialogs()
                 val activeTabIndex = if (useTabBarContainer.value) selectedTabIndex.intValue else -1
                 val activeTabState = tabPageStates[activeTabIndex]
                 val pathInfo = Utils.queryPath(url)

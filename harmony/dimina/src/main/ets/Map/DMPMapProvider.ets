@@ -1,22 +1,34 @@
+import fs from '@ohos.file.fs'
+import { http } from '@kit.NetworkKit'
+import { DMPFilePathResolver } from '../Bundle/Util/DMPFilePathResolver'
+import { DMPVirtualFileConfig } from '../Bundle/Util/DMPFileUrlConvertor'
 import { DMPMap } from '../Utils/DMPMap'
 import { DMPApp } from '../DApp/DMPApp'
+import { DMPAppManager } from '../DApp/DMPAppManager'
 import { DMPChannelProxyNext } from '../Service/DMPChannelProxyNext'
+import { DMPContextUtils } from '../Utils/DMPContextUtils'
+import { openMapNavigation } from './DMPMapNavigation'
 
 export interface DMPNativeMapEvents {
   ready: () => void
   event: (name: string, detail: DMPMap) => void
   error: (message: string) => void
+  loadMapImage?: (source: string) => Promise<ArrayBuffer>
 }
 export interface DMPNativeMapHandle {
   builder: WrappedBuilder<[DMPMap]>
   builderParams: DMPMap
   update(props: DMPMap): void
   invoke(command: string, args: DMPMap): Promise<DMPMap>
+  locateForPicker?: () => Promise<DMPMap>
   detach?: () => void
   destroy(): void
 }
+export type DMPWGS84Converter = (latitude: number, longitude: number) => DMPMap
+
 export interface DMPNativeMapProvider {
   create(params: DMPMap, events: DMPNativeMapEvents): DMPNativeMapHandle
+  getWGS84Converter?: () => DMPWGS84Converter
 }
 export class DMPMapProviders {
   private static providers: Map<string, DMPNativeMapProvider> = new Map()
@@ -28,6 +40,12 @@ export class DMPMapProviders {
   static select(name: string): void {
     if (!DMPMapProviders.providers.has(name)) throw new Error(`Map provider is not registered: ${name}`)
     DMPMapProviders.selected = name
+  }
+  static isConfigured(): boolean {
+    return DMPMapProviders.providers.has(DMPMapProviders.selected)
+  }
+  static getWGS84Converter(): DMPWGS84Converter | undefined {
+    return DMPMapProviders.providers.get(DMPMapProviders.selected)?.getWGS84Converter?.()
   }
   static create(params: DMPMap, events: DMPNativeMapEvents): DMPNativeMapHandle {
     const provider = DMPMapProviders.providers.get(DMPMapProviders.selected)
@@ -69,6 +87,7 @@ export class DMPNativeMapManager {
       let stored = false
       let pendingReady = false
       const events: DMPNativeMapEvents = {
+        loadMapImage: (source: string): Promise<ArrayBuffer> => loadMapImage(app, source),
         ready: () => {
           if (!stored) { pendingReady = true; return }
           if (!DMPNativeMapManager.sessions.has(key) || settled) return
@@ -108,7 +127,20 @@ export class DMPNativeMapManager {
     const handle = DMPNativeMapManager.get(app.appIndex, webViewId, id)
     try {
       if (!handle) throw new Error('Map not found')
-      const result = await handle.invoke(params.getString('command') ?? '', new DMPMap(params.get('args')))
+      const command = params.getString('command') ?? ''
+      const args = new DMPMap(params.get('args'))
+      let result: DMPMap
+      if (command === 'openMapApp') {
+        const manager = DMPAppManager.sharedInstance()
+        if (!manager.isHostVisible() || manager.getPresentedApp() !== app ||
+          app.currentWebViewId !== webViewId || app.navigatorManager.isRetainedInBackground ||
+          !app.render.getController(webViewId)?.isControllerAttached) {
+          throw new Error('No active map page')
+        }
+        result = await openMapNavigation(DMPContextUtils.getUIAbilityContext(), args)
+      } else {
+        result = await handle.invoke(command, args)
+      }
       if (handle === DMPNativeMapManager.get(app.appIndex, webViewId, id)) DMPNativeMapManager.result(app, webViewId, params, true, result)
     } catch (error) {
       DMPNativeMapManager.result(app, webViewId, params, false, new DMPMap({ errMsg: (error as Error).message }))
@@ -129,5 +161,46 @@ export class DMPNativeMapManager {
     const session = DMPNativeMapManager.sessions.get(key)
     DMPNativeMapManager.sessions.delete(key)
     session?.handle.destroy()
+  }
+}
+
+const MAX_MAP_IMAGE_BYTES = 8 * 1024 * 1024
+const MAP_IMAGE_REQUEST_TIMEOUT_MS = 10000
+
+async function loadMapImage(app: DMPApp, source: string): Promise<ArrayBuffer> {
+  if (/^https?:\/\//i.test(source)) {
+    const request = http.createHttp()
+    try {
+      const response = await request.request(source, {
+        method: http.RequestMethod.GET, expectDataType: http.HttpDataType.ARRAY_BUFFER,
+        connectTimeout: MAP_IMAGE_REQUEST_TIMEOUT_MS, readTimeout: MAP_IMAGE_REQUEST_TIMEOUT_MS,
+        maxLimit: MAX_MAP_IMAGE_BYTES
+      })
+      const data = response.result
+      if (response.responseCode < 200 || response.responseCode >= 300 ||
+        !(data instanceof ArrayBuffer) || data.byteLength === 0 || data.byteLength > MAX_MAP_IMAGE_BYTES) {
+        throw new Error('could not load map image')
+      }
+      return data
+    } finally {
+      request.destroy()
+    }
+  }
+  if (!source.startsWith(DMPVirtualFileConfig.getPrefix()) && /^[a-z][a-z\d+.-]*:/i.test(source)) {
+    throw new Error('unsupported map image URL')
+  }
+  const root = app.bundleManager.getCurrentJSAppDir()
+  const path = DMPFilePathResolver.resolve(source.replace(/^\/+/, ''), app.appConfig.appId, root)
+  const file = await fs.open(path, fs.OpenMode.READ_ONLY)
+  try {
+    const stat = await fs.stat(file.fd)
+    if (!stat.isFile() || stat.size === 0 || stat.size > MAX_MAP_IMAGE_BYTES) {
+      throw new Error('invalid map image size')
+    }
+    const data = new ArrayBuffer(stat.size)
+    if (await fs.read(file.fd, data) !== stat.size) throw new Error('could not read map image')
+    return data
+  } finally {
+    await fs.close(file)
   }
 }

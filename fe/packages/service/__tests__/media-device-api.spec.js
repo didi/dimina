@@ -20,10 +20,13 @@ import {
 import { setKeepScreenOn } from '../src/api/core/device/screen/index.js'
 import { authorize } from '../src/api/core/open-api/authorize/index.js'
 import { getSetting, openSetting } from '../src/api/core/open-api/setting/index.js'
+import { offLocationChange, offLocationChangeError, onLocationChange, onLocationChangeError } from '../src/api/core/location/index.js'
 
 describe('media and device api adapters', () => {
 	beforeEach(() => {
 		offNetworkStatusChange()
+		offLocationChange()
+		offLocationChangeError()
 		vi.mocked(invokeAPI).mockReset()
 		callback.remove()
 	})
@@ -84,5 +87,31 @@ describe('media and device api adapters', () => {
 		expect(invokeAPI).toHaveBeenCalledTimes(2)
 		expect(vi.mocked(invokeAPI).mock.calls[1][0]).toBe('onNetworkStatusChange')
 		expect(vi.mocked(invokeAPI).mock.calls[1][1].callbackId).not.toBe(firstParams.callbackId)
+	})
+
+	it('shares a native location listener and keeps the error and network subscriptions separate', () => {
+		const first = vi.fn()
+		const second = vi.fn()
+		const onError = vi.fn()
+		const onNetwork = vi.fn()
+		onLocationChange(first)
+		onLocationChange(second)
+		onLocationChangeError(onError)
+		onNetworkStatusChange(onNetwork)
+		const calls = vi.mocked(invokeAPI).mock.calls
+		expect(calls.map(([name]) => name)).toEqual(['onLocationChange', 'onLocationChangeError', 'onNetworkStatusChange'])
+		const [{ callbackId: change }, { callbackId: error }, { callbackId: network }] = calls.map(([, options]) => options)
+		offLocationChange(first)
+		callback.invoke(change, { latitude: 0, longitude: 0 })
+		expect(first).not.toHaveBeenCalled()
+		expect(second).toHaveBeenCalledWith({ latitude: 0, longitude: 0 })
+		offLocationChange()
+		expect(invokeAPI).toHaveBeenLastCalledWith('offLocationChange', { callbackId: change, keep: true })
+		callback.invoke(change, { latitude: 1, longitude: 1 })
+		callback.invoke(error, { errMsg: 'onLocationChangeError:fail unavailable' })
+		callback.invoke(network, { networkType: 'wifi' })
+		expect(second).toHaveBeenCalledOnce()
+		expect(onError).toHaveBeenCalledOnce()
+		expect(onNetwork).toHaveBeenCalledOnce()
 	})
 })

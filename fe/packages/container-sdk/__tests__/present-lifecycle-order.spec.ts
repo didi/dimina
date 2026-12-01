@@ -16,6 +16,7 @@ describe('MiniApp presentation lifecycle order', () => {
 				onAppHide: vi.fn(),
 				onAppShow: vi.fn(),
 			},
+			webLocation: { setPresented: (visible: boolean) => calls.push(visible ? 'locationShow' : 'locationHide') },
 			jscore: {
 				appHide: vi.fn(() => calls.push('appHide')),
 				appShow: vi.fn(() => calls.push('appShow')),
@@ -23,10 +24,10 @@ describe('MiniApp presentation lifecycle order', () => {
 		})
 
 		app.onPresentOut()
-		expect(calls).toEqual(['pageHide', 'appHide'])
+		expect(calls).toEqual(['pageHide', 'locationHide', 'appHide'])
 
 		calls.length = 0
 		app.onPresentIn()
-		expect(calls).toEqual(['appShow', 'pageShow'])
+		expect(calls).toEqual(['appShow', 'locationShow', 'pageShow'])
 	})
 })

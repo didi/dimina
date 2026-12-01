@@ -48,7 +48,7 @@ describe('MiniApp system info', () => {
 		app.jscore = { postMessage: vi.fn() } as unknown as MiniApp['jscore']
 		app._handleExtCall = vi.fn()
 
-		app.invokeApi('getLocation', {
+		app.invokeApi('getFuzzyLocation', {
 			fail: 'fail-id',
 			complete: 'complete-id',
 		})
@@ -58,14 +58,14 @@ describe('MiniApp system info', () => {
 			type: 'triggerCallback',
 			body: {
 				id: 'fail-id',
-				args: { errMsg: 'getLocation:fail api is not supported' },
+				args: { errMsg: 'getFuzzyLocation:fail api is not supported' },
 			},
 		})
 		expect(app.jscore.postMessage).toHaveBeenNthCalledWith(2, {
 			type: 'triggerCallback',
 			body: {
 				id: 'complete-id',
-				args: { errMsg: 'getLocation:fail api is not supported' },
+				args: { errMsg: 'getFuzzyLocation:fail api is not supported' },
 			},
 		})
 	})

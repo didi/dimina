@@ -54,6 +54,8 @@ abstract class BaseApiHandler : ApiHandler {
      * Set of API names that this handler can process
      */
     protected open val apiNames: Set<String> = emptySet()
+    internal open fun isAvailable(): Boolean = true
+
     
     override fun handleAction(activity: DiminaActivity, appId: String, apiName: String, params: JSONObject, responseCallback: (String) -> Unit): APIResult {
         return ApiUtils.createUnsupportedErrorResponse(apiName)

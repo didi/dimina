@@ -3,6 +3,7 @@ import type { MiniApp } from '../pages/miniApp/miniApp.js'
 import type { BridgeMessage } from '../types.js'
 import serviceURL from '@dimina/service?url'
 import mitt from 'mitt'
+import { getBrowserGeolocation, WEB_LOCATION_APIS } from './webLocation.js'
 import { uuid } from '../utils/util.js'
 
 const CALLBACK_FLUSH_TIMEOUT_MS = 5000
@@ -64,6 +65,7 @@ export class JSCore {
 			synchronousApiUrl: this.parent.parent?.synchronousApiUrl,
 			apiNamespaces: namespaces,
 			registeredApis,
+			webApiCapabilities: getBrowserGeolocation() ? WEB_LOCATION_APIS : [],
 			virtualFilePrefix: this.parent.appInfo.virtualFilePrefix,
 		})
 		this.worker = new Worker(this.parent.parent?.runtimeAssets?.serviceWorkerUrl ?? serviceURL, { type: 'classic', name: workerName })

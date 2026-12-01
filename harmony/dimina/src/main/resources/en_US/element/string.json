@@ -3,6 +3,38 @@
     {
       "name": "page_show",
       "value": "page from package"
+    },
+    {
+      "name": "dmp_dialog_button_cancel",
+      "value": "Cancel"
+    },
+    {
+      "name": "dmp_dialog_button_confirm",
+      "value": "Confirm"
+    },
+    {
+      "name": "dmp_location_picker_title",
+      "value": "Choose location"
+    },
+    {
+      "name": "dmp_location_picker_hint",
+      "value": "Tap the map to choose a location"
+    },
+    {
+      "name": "dmp_location_picker_locate",
+      "value": "My location"
+    },
+    {
+      "name": "dmp_location_picker_location_failed",
+      "value": "Couldn't get your current location. Choose a point on the map."
+    },
+    {
+      "name": "dmp_location_viewer_title",
+      "value": "View location"
+    },
+    {
+      "name": "dmp_location_viewer_close",
+      "value": "Close"
     }
   ]
 }
