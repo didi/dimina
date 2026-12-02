@@ -1,4 +1,5 @@
 const BINARY = '__diminaArrayBufferBase64'
+export const STREAM_CONTENT_TYPE = 'application/x-dimina-stream'
 
 export function decodeRequestData(value) {
 	if (!value || typeof value !== 'object' || typeof value[BINARY] !== 'string') return value
@@ -7,6 +8,14 @@ export function decodeRequestData(value) {
 		throw new Error('Invalid binary request data')
 	}
 	return Buffer.from(encoded, 'base64')
+}
+
+export function createResponseMetadata(response) {
+	const header = Object.fromEntries(Object.entries(response.headers || {})
+		.map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : String(value)]))
+	const rawCookies = response.headers?.['set-cookie']
+	return { statusCode: response.status, header,
+		cookies: rawCookies ? (Array.isArray(rawCookies) ? rawCookies : [rawCookies]) : [] }
 }
 
 export function createRequestResult(response, dataType, responseType) {
@@ -19,9 +28,5 @@ export function createRequestResult(response, dataType, responseType) {
 			try { data = JSON.parse(data) } catch { /* Invalid JSON remains text. */ }
 		}
 	}
-	const header = Object.fromEntries(Object.entries(response.headers || {})
-		.map(([key, value]) => [key, Array.isArray(value) ? value.join(',') : String(value)]))
-	const rawCookies = response.headers?.['set-cookie']
-	return { errMsg: 'request:ok', data, statusCode: response.status, header,
-		cookies: rawCookies ? (Array.isArray(rawCookies) ? rawCookies : [rawCookies]) : [] }
+	return { errMsg: 'request:ok', data, ...createResponseMetadata(response) }
 }

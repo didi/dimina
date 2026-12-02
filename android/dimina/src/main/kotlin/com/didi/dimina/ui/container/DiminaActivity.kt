@@ -110,6 +110,7 @@ import com.didi.dimina.bean.MiniProgram
 import com.didi.dimina.bean.PathInfo
 import com.didi.dimina.bean.TabBarConfig
 import com.didi.dimina.bean.TabBarItem
+import com.didi.dimina.bean.hasRoutePage
 import com.didi.dimina.common.BundledResourcePolicy
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.common.MenuButtonLayout
@@ -779,6 +780,7 @@ class DiminaActivity : ComponentActivity() {
                                 referrerInfo = getLaunchReferrerInfo(),
                             )
                         )
+                        entryPageBridge.eventChannelId = intent.getStringExtra(EVENT_CHANNEL_ID_KEY)
                         // Add bridge to MiniApp's bridge list for this appId
                         miniApp.addBridge(miniProgram.appId, entryPageBridge)
 
@@ -888,6 +890,9 @@ class DiminaActivity : ComponentActivity() {
         }
         return getTabBarIndex(Utils.queryPath(url).pagePath) >= 0
     }
+
+    internal fun hasRoutePageUrl(url: String): Boolean =
+        ::appConfig.isInitialized && appConfig.hasRoutePage(Utils.queryPath(url).pagePath)
 
     /**
      * 导航栏「返回首页」按钮的显示判据（微信真机实测语义）：默认导航栏 + 未被
@@ -2645,6 +2650,7 @@ class DiminaActivity : ComponentActivity() {
 
     companion object {
         const val MINI_PROGRAM_KEY = "mini_program"
+        private const val EVENT_CHANNEL_ID_KEY = "dimina_event_channel_id"
         private val activityRegistry = MiniProgramActivityRegistry<DiminaActivity>()
 
         /** 小程序前后台判据的唯一真相源，见 [DiminaActivity.onStart]/[DiminaActivity.onStop]。 */
@@ -2705,10 +2711,10 @@ class DiminaActivity : ComponentActivity() {
         private fun findLiveActivity(appId: String): DiminaActivity? =
             activityRegistry.lastMatching(appId) { !it.isFinishing && !it.isDestroyed }
 
-        internal fun openMiniProgram(context: Activity, program: MiniProgram) {
+        internal fun openMiniProgram(context: Activity, program: MiniProgram, eventChannelId: String? = null) {
             // Page navigation belongs to the current task; only app launches may reuse a task.
             if (!program.root) {
-                launch(context, program)
+                launch(context, program, null, eventChannelId)
                 return
             }
             val existing = findLiveActivity(program.appId)
@@ -2759,12 +2765,20 @@ class DiminaActivity : ComponentActivity() {
             context: Context,
             miniProgram: MiniProgram,
             flag: Int? = null,
+        ) = launch(context, miniProgram, flag, null)
+
+        private fun launch(
+            context: Context,
+            miniProgram: MiniProgram,
+            flag: Int?,
+            eventChannelId: String?,
         ) {
             val intent = Intent(context, DiminaActivity::class.java).apply {
                 if (miniProgram.root) {
                     MiniProgramTaskIdentity.attach(this, miniProgram.appId, hostSession, hostGeneration)
                 }
                 putExtra(MINI_PROGRAM_KEY, miniProgram)
+                eventChannelId?.let { putExtra(EVENT_CHANNEL_ID_KEY, it) }
                 putExtra(HOST_GENERATION_KEY, hostGeneration)
                 putExtra(HOST_SESSION_KEY, hostSession)
                 flag?.let {

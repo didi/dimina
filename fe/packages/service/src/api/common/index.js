@@ -1,5 +1,5 @@
 import { callback, cloneDeep, isFunction, isNil } from '@dimina/common'
-import hostEnv from '../../core/host-env'
+import hostEnv, { systemInfoFields } from '../../core/host-env'
 import message from '../../core/message'
 import router from '../../core/router'
 
@@ -13,40 +13,12 @@ function pick(obj, keys) {
 }
 
 const hostEnvResolvers = {
-    getWindowInfo: () =>
-        pick(hostEnv.getSystemInfo(), [
-            "pixelRatio",
-            "screenWidth",
-            "screenHeight",
-            "windowWidth",
-            "windowHeight",
-            "statusBarHeight",
-            "safeArea",
-            "screenTop",
-        ]),
-    getSystemInfoSync: () => cloneDeep(hostEnv.getSystemInfo()),
-    getAppBaseInfo: () =>
-        pick(hostEnv.getSystemInfo(), [
-            "SDKVersion",
-            "enableDebug",
-            "host",
-            "language",
-            "version",
-            "theme",
-            "fontSizeScaleFactor",
-            "fontSizeSetting",
-        ]),
-    getDeviceInfo: () =>
-        pick(hostEnv.getSystemInfo(), [
-            "abi",
-            "benchmarkLevel",
-            "brand",
-            "model",
-            "platform",
-            "system",
-        ]),
-    getMenuButtonBoundingClientRect: () => hostEnv.getMenuRect(),
-};
+	getWindowInfo: () => pick(hostEnv.getSystemInfo(), systemInfoFields.getWindowInfo),
+	getSystemInfoSync: () => cloneDeep(hostEnv.getSystemInfo()),
+	getAppBaseInfo: () => pick(hostEnv.getSystemInfo(), systemInfoFields.getAppBaseInfo),
+	getDeviceInfo: () => pick(hostEnv.getSystemInfo(), systemInfoFields.getDeviceInfo),
+	getMenuButtonBoundingClientRect: () => hostEnv.getMenuRect(),
+}
 
 const promiseUnsupportedApis = new Set([
 	'connectSocket',

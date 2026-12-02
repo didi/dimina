@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { callback } from '@dimina/common'
 
 vi.mock('@/api/common', () => ({ invokeAPI: vi.fn() }))
 
@@ -13,6 +14,7 @@ function dispatched(options) {
 describe('request query parameters (#341)', () => {
 	beforeEach(() => {
 		vi.mocked(invokeAPI).mockReset()
+		for (const id of Object.keys(callback.callbacks)) callback.remove(id)
 	})
 
 	it.each([undefined, 'GET', 'HEAD', 'DELETE', 'get', 'head', 'delete'])('serializes object data for method %s before invoking the host', (method) => {
@@ -34,15 +36,20 @@ describe('request query parameters (#341)', () => {
 		expect(dispatched({ url, data: { key: 'value' } }).url).toBe(expected)
 	})
 
-	it('encodes keys and values, repeats array keys and skips nullish values', () => {
+	it('uses JSON values for GET arrays and objects while retaining ordinary scalars and omission of nullish keys', () => {
 		const params = dispatched({ url: 'https://example.com', data: {
 			'a &': '中文 +#=?%', list: ['20,30', null, undefined, 0, false, ''],
-			empty: [], absent: undefined, nil: null, zero: 0, bool: false, blank: '',
+			empty: [], nested: { x: ['甲'] }, absent: undefined, nil: null, zero: 0, bool: false, blank: '',
 		} })
-		expect(params.url).toBe('https://example.com?a%20%26=%E4%B8%AD%E6%96%87%20%2B%23%3D%3F%25&list=20%2C30&list=0&list=false&list=&zero=0&bool=false&blank=')
+		expect(params.url).toBe('https://example.com?a%20%26=%E4%B8%AD%E6%96%87%20%2B%23%3D%3F%25&list=%5B%2220%2C30%22%2Cnull%2Cnull%2C0%2Cfalse%2C%22%22%5D&empty=%5B%5D&nested=%7B%22x%22%3A%5B%22%E7%94%B2%22%5D%7D&zero=0&bool=false&blank=')
 	})
 
-	it.each([{}, { nil: null, absent: undefined }, { list: [] }])('removes empty object payload %j without appending a separator', (data) => {
+	it.each(['HEAD', 'DELETE'])('retains repeated query keys for %s', (method) => {
+		const params = dispatched({ url: 'https://example.com', method, data: { list: [1, null, 2], empty: [] } })
+		expect(params.url).toBe('https://example.com?list=1&list=2')
+	})
+
+	it.each([{}, { nil: null, absent: undefined }])('removes empty object payload %j without appending a separator', (data) => {
 		const params = dispatched({ url: 'https://example.com/api#fragment', data })
 		expect(params.url).toBe('https://example.com/api#fragment')
 		expect(params).not.toHaveProperty('data')
@@ -61,20 +68,23 @@ describe('request query parameters (#341)', () => {
 		const task = { abort: vi.fn() }
 		vi.mocked(invokeAPI).mockReturnValue(task)
 		expect(request(options)).toBe(task)
-		expect(invokeAPI).toHaveBeenCalledWith('request', {
-			url: 'https://example.com?key=value', method: 'GET', header, success, timeout: 1000,
-		})
+		expect(invokeAPI).toHaveBeenCalledWith('request', expect.objectContaining({
+			url: 'https://example.com?key=value', method: 'GET', header, success: expect.any(String), timeout: 1000,
+		}))
+		const response = { errMsg: 'request:ok' }
+		callback.invoke(invokeAPI.mock.lastCall[1].success, response)
+		expect(success).toHaveBeenCalledExactlyOnceWith(response)
 		expect(options.data).toBe(data)
 		expect(options.url).toBe('https://example.com')
 	})
 
 	it.each(['POST', 'PUT', 'PATCH'])('preserves %s body data', (method) => {
 		const options = { url: 'https://example.com', method, data: { key: 'value' } }
-		expect(dispatched(options)).toEqual(options)
+		expect(dispatched(options)).toMatchObject(options)
 	})
 
 	it.each([undefined, null, 'key=value'])('preserves non-object query payload %s', (data) => {
 		const options = { url: 'https://example.com', method: 'GET', data }
-		expect(dispatched(options)).toEqual(options)
+		expect(dispatched(options)).toMatchObject(options)
 	})
 })

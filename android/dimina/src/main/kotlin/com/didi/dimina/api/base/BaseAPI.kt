@@ -53,6 +53,6 @@ class BaseAPI : BaseApiHandler() {
      */
     private fun checkAvailability(param: String): Boolean {
         val miniApp = MiniApp.getInstance()
-        return miniApp.isApiAvailable(param) || miniApp.isApiAvailable(param.substringBefore('.'))
+        return miniApp.isApiAvailable(param)
     }
 }

@@ -41,6 +41,8 @@ public class NetworkAPI: DMPContainerApi {
     private static let DOWNLOAD_FILE = "downloadFile"
     private static let UPLOAD = "uploadFile"
     private static let ABORT_UPLOAD = "uploadFileTaskAbort"
+    private static let ABORT_TRANSFER = "abortNetworkTask"
+    private static let directTransfers = NetworkTransferTasks()
 
     private struct UploadTaskKey: Hashable {
         let appId: String
@@ -67,13 +69,13 @@ public class NetworkAPI: DMPContainerApi {
         let url = param.getString(key: "url") ?? ""
         let data = param.get("data")
         let headerDict = param.getDictionary(key: "header")
-        let timeout = param.getDouble(key: "timeout") ?? 60000
+        let timeout = NetworkAPI.timeout(param)
         let methodStr = param.getString(key: "method")?.uppercased() ?? "GET"
         let dataType = param.getString(key: "dataType") ?? "json"
         let responseType = param.getString(key: "responseType") ?? "text"
         
         // 验证URL
-        guard let _ = URL(string: url) else {
+        guard NetworkAPI.isHTTPURL(url) else {
             DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "request:fail invalid url")
             return DMPAsyncResult()
         }
@@ -91,15 +93,35 @@ public class NetworkAPI: DMPContainerApi {
         
         // 转换HTTP方法
         let method = HTTPMethod(rawValue: methodStr)
+
+        let taskId = NetworkAPI.taskId(param)
+        let transfers = env.runtimeContainer?.networkTransfers ?? NetworkAPI.directTransfers
+        let task = taskId.flatMap(transfers.begin)
+        guard taskId == nil || task != nil else {
+            DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "request:fail abort")
+            return DMPAsyncResult()
+        }
+        let emit = NetworkAPI.eventSink(param, env: env, transfers: transfers, task: task)
+        let headers = NetworkAPI.headersReceiver(emit, includeCookies: true)
+        let chunks: (@Sendable (Data) -> Void)?
+        if param.get("enableChunked") as? Bool == true, let emit {
+            chunks = { data in
+                emit(["type": "chunk", "data": ["__diminaArrayBufferBase64": data.base64EncodedString()]])
+            }
+        } else {
+            chunks = nil
+        }
         
         // 发起网络请求
-        DMPNetwork.shared.request(
+        let transfer = DMPNetwork.shared.request(
             url: url,
             method: method,
             data: data,
             header: header,
             timeout: timeout / 1000, // 转换为秒
             dataType: dataType,
+            headersReceived: headers,
+            chunkReceived: chunks,
             success: { (responseData, statusCode, responseHeaders, cookies) in
                 let resultMap = DMPMap()
                 
@@ -119,7 +141,7 @@ public class NetworkAPI: DMPContainerApi {
                 }
                 
                 // 返回成功结果
-                DMPContainerApi.invokeSuccess(callback: callback, param: resultMap)
+                NetworkAPI.completeTransfer(task, transfers: transfers, api: "request", callback: callback, result: resultMap)
             },
             fail: { (errMsg, errno) in
                 // 构建错误信息
@@ -132,9 +154,10 @@ public class NetworkAPI: DMPContainerApi {
                 }
                 
                 // 返回失败结果
-                DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: errMsg)
+                NetworkAPI.completeTransfer(task, transfers: transfers, api: "request", callback: callback, result: errorMap, error: errMsg)
             }
         )
+        transfers.attach(transfer, to: task)
         
         return DMPAsyncResult()
     }
@@ -150,11 +173,11 @@ public class NetworkAPI: DMPContainerApi {
         let param = param.getMap()
         let url = param.getString(key: "url") ?? ""
         let headerDict = param.getDictionary(key: "header")
-        let timeout = param.getDouble(key: "timeout") ?? 60000
+        let timeout = NetworkAPI.timeout(param)
         let filePath = param.getString(key: "filePath").flatMap { $0.isEmpty ? nil : $0 }
         
         // 验证URL
-        guard let _ = URL(string: url) else {
+        guard NetworkAPI.isHTTPURL(url) else {
             DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "downloadFile:fail invalid url")
             return DMPAsyncResult()
         }
@@ -184,12 +207,31 @@ public class NetworkAPI: DMPContainerApi {
             }
         }
         
+        let taskId = NetworkAPI.taskId(param)
+        let transfers = env.runtimeContainer?.networkTransfers ?? NetworkAPI.directTransfers
+        let task = taskId.flatMap(transfers.begin)
+        guard taskId == nil || task != nil else {
+            DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "downloadFile:fail abort")
+            return DMPAsyncResult()
+        }
+        let emit = NetworkAPI.eventSink(param, env: env, transfers: transfers, task: task)
+        let progress: (@Sendable (Int, Int64, Int64) -> Void)?
+        if let emit {
+            progress = { percent, written, expected in
+                emit(["type": "progress", "progress": percent, "totalBytesWritten": written,
+                      "totalBytesExpectedToWrite": expected])
+            }
+        } else {
+            progress = nil
+        }
         // 发起文件下载
-        DMPNetwork.shared.downloadFile(
+        let transfer = DMPNetwork.shared.downloadFile(
             url: url,
             header: header,
             timeout: timeout / 1000, // 转换为秒
             filePath: destinationPath,
+            headersReceived: NetworkAPI.headersReceiver(emit),
+            progress: progress,
             success: { statusCode in
                 let resultMap = DMPMap()
                 
@@ -205,15 +247,76 @@ public class NetworkAPI: DMPContainerApi {
                 resultMap.set("errMsg", "downloadFile:ok")
                 
                 // 返回成功结果
-                DMPContainerApi.invokeSuccess(callback: callback, param: resultMap)
+                NetworkAPI.completeTransfer(task, transfers: transfers, api: "downloadFile", callback: callback, result: resultMap)
             },
             fail: { (errMsg) in
                 // 返回失败结果
-                DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: errMsg)
+                NetworkAPI.completeTransfer(task, transfers: transfers, api: "downloadFile", callback: callback, result: nil, error: errMsg)
             }
         )
+        transfers.attach(transfer, to: task)
         
         return DMPAsyncResult()
+    }
+
+    @BridgeMethod(ABORT_TRANSFER)
+    var abortTransfer: DMPBridgeMethodHandler = { param, env, _ in
+        if let id = NetworkAPI.taskId(param.getMap()) {
+            (env.runtimeContainer?.networkTransfers ?? NetworkAPI.directTransfers).abort(id)
+        }
+        return DMPNoneResult()
+    }
+
+    private static func isHTTPURL(_ value: String) -> Bool {
+        guard let url = URL(string: value), let scheme = url.scheme?.lowercased() else { return false }
+        return (scheme == "http" || scheme == "https") && url.host != nil
+    }
+
+    private static func timeout(_ param: DMPMap) -> Double {
+        let value = param.getDouble(key: "timeout") ?? 60000
+        return value.isFinite && value > 0 ? value : 60000
+    }
+
+    private static func taskId(_ param: DMPMap) -> String? {
+        param.getString(key: "__diminaTaskId").flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    private typealias TransferEvent = @Sendable ([String: Any]) -> Void
+
+    private static func eventSink(_ param: DMPMap, env: DMPBridgeEnv, transfers: NetworkTransferTasks,
+                                  task: NetworkTransferTasks.Ticket?) -> TransferEvent? {
+        guard let task else { return nil }
+        let callbackId = param.getString(key: "__diminaTaskEvent") ?? ""
+        return { [weak container = env.runtimeContainer] event in
+            guard !callbackId.isEmpty, transfers.isActive(task), let container,
+                  let app = container.getApp(), app.container === container else { return }
+            DMPChannelProxy.containerToService(msg: DMPMap([
+                "type": "triggerCallback", "body": ["id": callbackId, "args": event],
+            ]), app: app)
+        }
+    }
+
+    private static func headersReceiver(_ emit: TransferEvent?, includeCookies: Bool = false)
+        -> (@Sendable (HTTPURLResponse) -> Void)? {
+        guard let emit else { return nil }
+        return { response in
+            var event: [String: Any] = ["type": "headers", "statusCode": response.statusCode,
+                                         "header": DMPNetwork.headers(response)]
+            if includeCookies { event["cookies"] = DMPNetwork.cookies(response) }
+            emit(event)
+        }
+    }
+
+    private static func completeTransfer(_ task: NetworkTransferTasks.Ticket?, transfers: NetworkTransferTasks,
+                                         api: String, callback: DMPBridgeCallback?, result: DMPMap?, error: String? = nil) {
+        switch transfers.finish(task) {
+        case .discarded: return
+        case .aborted:
+            DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "\(api):fail abort")
+        case .completed:
+            if let error { DMPContainerApi.invokeFailure(callback: callback, param: result, errMsg: error) }
+            else { DMPContainerApi.invokeSuccess(callback: callback, param: result) }
+        }
     }
 
     /**
@@ -465,5 +568,80 @@ public class NetworkAPI: DMPContainerApi {
         let tasks = matchingKeys.compactMap { uploadTasks.removeValue(forKey: $0)?.request }
         uploadTaskLock.unlock()
         tasks.forEach { $0.cancel() }
+    }
+}
+
+/// Transfer registrations are owned by a single live container. Register before
+/// starting Alamofire so a cancellation racing with task creation is retained.
+final class NetworkTransferTasks: @unchecked Sendable {
+    final class Ticket: @unchecked Sendable {
+        fileprivate let id: String
+        fileprivate var request: Request?
+        fileprivate var aborted = false
+
+        fileprivate init(id: String) { self.id = id }
+    }
+
+    enum EndState { case completed, aborted, discarded }
+
+    private let lock = NSLock()
+    private var tasks: [String: Ticket] = [:]
+    private var disposed = false
+
+    func begin(_ id: String) -> Ticket? {
+        let ticket = Ticket(id: id)
+        let (accepted, previous) = lock.withLock { () -> (Bool, Request?) in
+            guard !disposed else { return (false, nil) }
+            let old = tasks.updateValue(ticket, forKey: id)
+            let request = old?.request
+            old?.request = nil
+            return (true, request)
+        }
+        previous?.cancel()
+        return accepted ? ticket : nil
+    }
+
+    func attach(_ request: Request?, to ticket: Ticket?) {
+        guard let request, let ticket else { return }
+        let cancel = lock.withLock {
+            guard tasks[ticket.id] === ticket else { return true }
+            ticket.request = request
+            return ticket.aborted
+        }
+        if cancel { request.cancel() }
+    }
+
+    func abort(_ id: String) {
+        let request = lock.withLock {
+            let ticket = tasks[id]
+            ticket?.aborted = true
+            return ticket?.request
+        }
+        request?.cancel()
+    }
+
+    func isActive(_ ticket: Ticket) -> Bool {
+        lock.withLock { tasks[ticket.id] === ticket && !ticket.aborted }
+    }
+
+    func finish(_ ticket: Ticket?) -> EndState {
+        guard let ticket else { return .completed }
+        return lock.withLock {
+            guard tasks[ticket.id] === ticket else { return .discarded }
+            tasks.removeValue(forKey: ticket.id)
+            ticket.request = nil
+            return ticket.aborted ? .aborted : .completed
+        }
+    }
+
+    func dispose() {
+        let requests = lock.withLock {
+            disposed = true
+            let requests = tasks.values.compactMap(\.request)
+            tasks.values.forEach { $0.request = nil }
+            tasks.removeAll()
+            return requests
+        }
+        requests.forEach { $0.cancel() }
     }
 }

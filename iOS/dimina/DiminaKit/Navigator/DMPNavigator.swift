@@ -543,13 +543,19 @@ public class DMPNavigator: NSObject {
     public func navigateTo(to path: String, query: [String: Any]? = nil, animated: Bool = true)
         async
     {
+        _ = await navigateTo(to: path, query: query, animated: animated, eventChannelId: nil)
+    }
+
+    @MainActor
+    func navigateTo(to path: String, query: [String: Any]?, animated: Bool = true, eventChannelId: String?) async -> Bool
+    {
         guard let navigationController = navigationController else {
             DMPLogger.debug("导航控制器未设置")
-            return
+            return false
         }
         guard isActiveNavigationOwner() else {
             DMPLogger.debug("navigateTo skipped: navigator is not the active owner")
-            return
+            return false
         }
         pageRouteOperationDepth += 1
         defer { pageRouteOperationDepth -= 1 }
@@ -557,7 +563,7 @@ public class DMPNavigator: NSObject {
         navigationController.view.endEditing(true)
         if isTabBarPage(path) {
             DMPLogger.debug("navigateTo failed: can not navigateTo a tabbar page: \(path)")
-            return
+            return false
         }
 
         dispatchPageHide(webViewId: app!.getCurrentWebViewId())
@@ -576,6 +582,7 @@ public class DMPNavigator: NSObject {
             webViewId: pageController.getWebView().getWebViewId(),
             fromWebViewId: app!.getCurrentWebViewId(), pagePath: path)
         pageRecord.query = query
+        pageRecord.eventChannelId = eventChannelId
         pageRecord.navStyle = app?.getBundleAppConfig()?.getPageConfig(pagePath: path)
         pageRecords.append(pageRecord)
 
@@ -586,12 +593,13 @@ public class DMPNavigator: NSObject {
         guard isActiveNavigationOwner() else {
             pageRecords.removeAll { $0 === pageRecord }
             pageController.destroy()
-            return
+            return false
         }
 
         navigationController.pushViewController(pageController, animated: animated)
 
         dispatchPageShow(webViewId: pageController.getWebView().getWebViewId())
+        return true
     }
 
     /// wx.navigateBack preserves the first mini-program page.

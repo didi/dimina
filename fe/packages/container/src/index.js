@@ -1,4 +1,4 @@
-import { createProxyRequestHandler } from './services/request.js'
+import { createProxyDownloadHandler, createProxyRequestHandler } from './services/request.js'
 import { createContainer, QueryRouter } from '@dimina/fe-container-sdk'
 import '@dimina/fe-container-sdk/style.css'
 import { AppList } from '@/pages/appList/appList'
@@ -50,11 +50,10 @@ window.onload = function () {
 	})
 
 	/**
-	 * SDK 不内置 wx.request 的网络请求实现（container-sdk 是通用运行时，不能假设宿主
-	 * 一定有本地代理这类基础设施）；本 demo 配套 fe/packages/server 的开发态 CORS 代理，
-	 * 在这里通过 registerApi 接上，行为与移除前完全一致。
+	 * Connect the demo host's CORS proxy to the container's network APIs.
 	 */
 	container.registerApi('request', createProxyRequestHandler('http://localhost:7788/proxy'))
+	container.registerApi('downloadFile', createProxyDownloadHandler('http://localhost:7788/proxy'))
 
 	const projects = createProjectStore()
 	let generatorNavigation

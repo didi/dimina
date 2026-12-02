@@ -1,3 +1,9 @@
+export const systemInfoFields = {
+	getWindowInfo: ['pixelRatio', 'screenWidth', 'screenHeight', 'windowWidth', 'windowHeight', 'statusBarHeight', 'safeArea', 'screenTop'],
+	getAppBaseInfo: ['SDKVersion', 'enableDebug', 'host', 'language', 'version', 'theme', 'fontSizeScaleFactor', 'fontSizeSetting'],
+	getDeviceInfo: ['abi', 'benchmarkLevel', 'brand', 'model', 'platform', 'system'],
+}
+
 class HostEnv {
 	constructor() {
 		this.listeners = new Set()

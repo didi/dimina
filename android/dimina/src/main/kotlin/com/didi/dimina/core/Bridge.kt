@@ -52,6 +52,9 @@ class Bridge(
     val options: BridgeOptions,
     var parent: DiminaActivity,
 ) {
+    @Volatile
+    internal var eventChannelId: String? = null
+
     private val tag = "Bridge"
     private val id: String = "bridge_${Utils.uuid()}"
     @Volatile
@@ -319,6 +322,7 @@ class Bridge(
 
                     "renderResourceLoadFailed" -> {
                         recordStartup("launch-failed", failure = "render-resources")
+                        transMsg.put("type", "resourceLoadFailed")
                         synchronized(this) {
                             renderResource = false
                             resourceLoadedForwarded = false
@@ -424,8 +428,13 @@ class Bridge(
         if (destroyed) {
             return
         }
+        val type = msg.optString("type")
+        if (type == "resourceLoaded" || type == "resourceLoadFailed") {
+            eventChannelId?.let { msg.getJSONObject("body").put("eventChannelId", it) }
+            eventChannelId = null
+        }
         options.jscore.postMessage(msg.toString())
-        if (msg.optString("type") == "resourceLoaded") {
+        if (type == "resourceLoaded") {
             pageVisibilityLedger.onResourceReady()
         }
     }
@@ -444,7 +453,7 @@ class Bridge(
     ) {
         parent.clearNativeComponents(this)
         val wasResourceLoaded = isResourceLoaded()
-        synchronized(this) {
+        val pendingEventChannelId = synchronized(this) {
             destroyed = true
             canvasChannel.close()
             serviceResource = false
@@ -452,12 +461,15 @@ class Bridge(
             resourceLoadedForwarded = false
             resourceLoadId = null
             pageVisibilityLedger.reset()
+            eventChannelId.also { eventChannelId = null }
         }
         MiniApp.getInstance().releaseBridgeLocationRequests(options.appId, this)
 
         // 发送页面卸载消息。退出小程序不是路由，页面不该收 onUnload——运行时紧接着整体销毁。
-        if (wasResourceLoaded && reason == PageStateTeardown.ROUTING) {
-            options.jscore.postMessage("pageUnload", mapOf("bridgeId" to id))
+        if ((wasResourceLoaded || pendingEventChannelId != null) && reason == PageStateTeardown.ROUTING) {
+            val body = JSONObject().put("bridgeId", id)
+            pendingEventChannelId?.let { body.put("eventChannelId", it) }
+            options.jscore.postMessage("pageUnload", body)
         }
 
         if (!keepHandler) {

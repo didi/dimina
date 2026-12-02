@@ -2,6 +2,7 @@ import { DMPMap } from '../Utils/DMPMap'
 import { DMPContainerBridgesModule } from './DMPContainerBridgesModule'
 import { DMPContainerBridgesModuleLocation } from './DMPContainerBridgesModule+Location'
 import { DMPBridgeCallback } from './DMPTSUtil'
+import { HTTP_NETWORK_TASK_API_NAMES } from './Network/DMPHttpApiNames'
 import { inputMethod } from '@kit.IMEKit';
 
 export class DMPContainerBridgesModuleMisc extends DMPContainerBridgesModule {
@@ -16,6 +17,7 @@ export class DMPContainerBridgesModuleMisc extends DMPContainerBridgesModule {
 
   canIUse(data: string, callback: DMPBridgeCallback) {
     const scheme: string = data
+    if (HTTP_NETWORK_TASK_API_NAMES.includes(scheme)) return true
     const moduleManager = this.app?.appModuleManager
     const exportModules = moduleManager?.exportModules
     let result = false

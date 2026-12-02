@@ -4,6 +4,7 @@ import { createSelectorQuery } from '../../api/core/wxml/selector-query'
 import message from '../../core/message'
 import runtime from '../../core/runtime'
 import { applyDataUpdates } from '../../core/data-update'
+import { emptyEventChannel } from '../../core/event-channel'
 import { invokeSafely, invokeSafelyAll } from '../../core/safe-callback'
 import { createUpdateCallback, enqueueUpdate } from '../../core/update-queue'
 import { isChildComponent, matchComponent, resolveComponentExport, syncUpdateChildrenProps } from '../../core/utils'
@@ -101,6 +102,10 @@ export class Page {
 	 */
 	createSelectorQuery() {
 		return createSelectorQuery().in(this)
+	}
+
+	getOpenerEventChannel() {
+		return this.opts.openerEventChannel ?? emptyEventChannel
 	}
 
 	/**

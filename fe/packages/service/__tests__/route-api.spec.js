@@ -37,5 +37,8 @@ it.each([
 
 	invoke({ url: '../item/index?q=a?b&count=0' })
 
-	expect(invokeAPI).toHaveBeenCalledWith(name, { url: 'pages/item/index?q=a?b&count=0' })
+	expect(invokeAPI).toHaveBeenCalledWith(name, {
+		url: 'pages/item/index?q=a?b&count=0',
+		...(name === 'navigateTo' && { eventChannelId: expect.any(String) }),
+	})
 })

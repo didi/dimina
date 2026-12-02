@@ -34,6 +34,7 @@ describe('request binary bridge', () => {
 			expect(result.data).toBeInstanceOf(ArrayBuffer)
 			expect([...new Uint8Array(result.data)]).toEqual(bytes)
 		}
+		expect(complete.mock.calls[0][0]).toBe(success.mock.calls[0][0])
 	})
 
 	it.each([

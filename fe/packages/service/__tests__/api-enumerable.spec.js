@@ -191,4 +191,10 @@ describe('globalApi enumerability contract', () => {
 			expect(Object.keys(globalApi)).not.toContain(name)
 		}
 	})
+
+	it('keeps the transport abort handler off wx', () => {
+		registerEnumerableApiNames(['abortNetworkTask'])
+		expect(globalApi.abortNetworkTask).toBeUndefined()
+		expect('abortNetworkTask' in globalApi).toBe(false)
+	})
 })

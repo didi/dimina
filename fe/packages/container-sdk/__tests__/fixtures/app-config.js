@@ -2,11 +2,11 @@
 // 页面配置 / 无 tabBar 分支）跑通，不代表真实编译产物的完整字段集合。
 export const ENTRY_PAGE_PATH = 'pages/index/index'
 
-export function createAppConfigResponse() {
+export function createAppConfigResponse(extraPages = []) {
 	return {
 		app: {
 			entryPagePath: ENTRY_PAGE_PATH,
-			pages: [ENTRY_PAGE_PATH],
+			pages: [ENTRY_PAGE_PATH, ...extraPages],
 			window: {},
 		},
 		modules: {

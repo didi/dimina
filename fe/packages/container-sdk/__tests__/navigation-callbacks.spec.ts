@@ -68,6 +68,26 @@ function callbackIds(app: MiniApp): unknown[] {
 }
 
 describe('MiniApp navigation callbacks', () => {
+	it.each(['navigateTo', 'redirectTo', 'reLaunch', 'switchTab'] as const)('rejects an undeclared %s route before touching the stack or page view', async (name) => {
+		const app = createApp()
+		const page = createBridge('pages/first')
+		app.navigator.pushPage(page)
+		app._isTabBarPage = vi.fn(() => name === 'switchTab')
+		app.createBridge = vi.fn().mockRejectedValue(new Error('must not load missing page'))
+
+		await app[name]({ url: '/pages/missing?ignored=yes', success: 'success-id', fail: 'fail-id', complete: 'complete-id' })
+		await vi.waitFor(() => expect(callbackIds(app)).toEqual(['fail-id', 'complete-id']))
+
+		const path = name === 'switchTab' ? 'pages/missing' : 'pages/missing?ignored=yes'
+		const args = { errMsg: `${name}:fail page "${path}" is not found` }
+		expect(app.jscore.postMessage).toHaveBeenCalledWith({ type: 'triggerCallback', body: { id: 'fail-id', args } })
+		expect(app.jscore.postMessage).toHaveBeenCalledWith({ type: 'triggerCallback', body: { id: 'complete-id', args } })
+		expect(app.navigator.getStack()).toEqual([page])
+		expect(app.createBridge).not.toHaveBeenCalled()
+		expect(app.updateTargetPageColorStyle).not.toHaveBeenCalled()
+		expect(page.destroy).not.toHaveBeenCalled()
+	})
+
 	it('keeps custom tabBar inside the page without falling back to the host tabBar', () => {
 		const app = createApp()
 		const tabBarEl = { style: {} as CSSStyleDeclaration, textContent: 'host tabBar' }

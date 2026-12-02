@@ -19,6 +19,8 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import okio.BufferedSink
 import okio.ForwardingSink
@@ -28,6 +30,9 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -44,6 +49,8 @@ class NetworkApi : BaseApiHandler() {
         private const val DOWNLOAD_FILE = "downloadFile"
         private const val UPLOAD = "uploadFile"
         private const val ABORT_UPLOAD = "uploadFileTaskAbort"
+        private const val ABORT_NETWORK_TASK = "abortNetworkTask"
+        private const val TASK_ID = "__diminaTaskId"
 
         // 单例 OkHttpClient
         private val client: OkHttpClient by lazy {
@@ -108,20 +115,41 @@ class NetworkApi : BaseApiHandler() {
             return builder.build()
         }
 
-        internal fun requestResult(response: okhttp3.Response, dataType: String, responseType: String): JSONObject =
+        private fun clientFor(params: JSONObject): OkHttpClient {
+            val timeout = params.optLong("timeout", 60_000).takeIf { it > 0 } ?: 60_000
+            return if (timeout == 60_000L) client else client.newBuilder()
+                .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+                .readTimeout(timeout, TimeUnit.MILLISECONDS)
+                .writeTimeout(timeout, TimeUnit.MILLISECONDS).build()
+        }
+
+        internal fun requestResult(
+            response: Response,
+            dataType: String,
+            responseType: String,
+            onChunk: ((ByteArray) -> Unit)? = null,
+        ): JSONObject =
             JSONObject().apply {
                 put("errMsg", "$REQUEST:ok")
                 put("statusCode", response.code)
-                val body = response.body
+                val collectedBytes = onChunk?.let { listener ->
+                    val collected = Buffer()
+                    val chunk = Buffer()
+                    val source = response.body.source()
+                    while (source.read(chunk, 8192) != -1L) {
+                        val data = chunk.readByteArray()
+                        listener(data)
+                        collected.write(data)
+                    }
+                    collected.readByteArray()
+                }
                 put("data", if (responseType.equals("arraybuffer", true)) {
-                    JSONObject().put("__diminaArrayBufferBase64",
-                        java.util.Base64.getEncoder().encodeToString(body.bytes()))
+                    encodeNetworkBytes(collectedBytes ?: response.body.bytes())
                 } else {
+                    val body = collectedBytes?.toResponseBody(response.body.contentType()) ?: response.body
                     parseResponseData(body.string(), dataType, responseType)
                 })
-                put("header", JSONObject().apply {
-                    response.headers.toMultimap().forEach { (key, values) -> put(key, values.joinToString(",")) }
-                })
+                put("header", networkHeaders(response))
                 put("cookies", JSONArray(response.headers.values("set-cookie")))
             }
 
@@ -135,20 +163,20 @@ class NetworkApi : BaseApiHandler() {
 
         internal fun performRequest(params: JSONObject, responseCallback: (String) -> Unit) {
             try {
-                val request = buildHttpRequest(params)
-                val timeout = params.optLong("timeout", 60000).takeIf { it > 0 } ?: 60000
-                val configuredClient = if (timeout == 60000L) client else client.newBuilder()
-                    .connectTimeout(timeout, TimeUnit.MILLISECONDS)
-                    .readTimeout(timeout, TimeUnit.MILLISECONDS)
-                    .writeTimeout(timeout, TimeUnit.MILLISECONDS).build()
-                configuredClient.newCall(request).execute().use { response ->
-                    deliverNetworkResult(params, requestResult(response,
-                        params.optString("dataType", "json"), params.optString("responseType", "text")),
-                        true, responseCallback)
-                }
+                val operation = NetworkOperation(REQUEST, params, clientFor(params).newCall(buildHttpRequest(params)), responseCallback)
+                runRequest(operation, params)
             } catch (error: Exception) {
                 deliverNetworkResult(params,
                     JSONObject().put("errMsg", "$REQUEST:fail ${error.message}"), false, responseCallback)
+            }
+        }
+
+        private fun runRequest(operation: NetworkOperation, params: JSONObject) {
+            operation.run { response ->
+                val chunkListener = if (params.optBoolean("enableChunked", false) && operation.hasEvents) operation::emitChunk else null
+                val result = requestResult(response, params.optString("dataType", "json"),
+                    params.optString("responseType", "text"), chunkListener)
+                operation.finish({ result })
             }
         }
 
@@ -177,9 +205,93 @@ class NetworkApi : BaseApiHandler() {
         }
     }
 
-    private val uploadCalls = ConcurrentHashMap<String, Call>()
+    private data class TaskKey(val appId: String, val id: String)
 
-    override val apiNames = setOf(REQUEST, DOWNLOAD_FILE, UPLOAD, ABORT_UPLOAD)
+    private val uploadCalls = ConcurrentHashMap<String, Call>()
+    private val operations = ConcurrentHashMap<TaskKey, NetworkOperation>()
+
+    override val apiNames = setOf(REQUEST, DOWNLOAD_FILE, UPLOAD, ABORT_UPLOAD, ABORT_NETWORK_TASK)
+
+    internal fun clearApp(appId: String) {
+        operations.forEach { (key, operation) ->
+            if (key.appId == appId && operations.remove(key, operation)) operation.dispose()
+        }
+    }
+
+    internal fun clearAll() {
+        operations.forEach { (key, operation) ->
+            if (operations.remove(key, operation)) operation.dispose()
+        }
+    }
+
+    internal fun abortNetworkTask(appId: String, taskId: String) {
+        if (taskId.isNotEmpty()) operations[TaskKey(appId, taskId)]?.abort()
+    }
+
+    internal fun startRequest(appId: String, params: JSONObject, responseCallback: (String) -> Unit) {
+        startOperation(appId, REQUEST, params, responseCallback, { buildHttpRequest(params) }) { operation ->
+            runRequest(operation, params)
+        }
+    }
+
+    private fun startOperation(
+        appId: String,
+        name: String,
+        params: JSONObject,
+        responseCallback: (String) -> Unit,
+        buildRequest: () -> Request,
+        execute: (NetworkOperation) -> Unit,
+    ) {
+        val taskId = params.optString(TASK_ID)
+        val key = TaskKey(appId, taskId.ifEmpty { UUID.randomUUID().toString() })
+        val operation = try {
+            NetworkOperation(name, params, clientFor(params).newCall(buildRequest()), responseCallback)
+        } catch (error: Exception) {
+            deliverNetworkResult(params, JSONObject().put("errMsg", "$name:fail ${error.message}"), false, responseCallback)
+            return
+        }
+        if (operations.putIfAbsent(key, operation) != null) {
+            deliverNetworkResult(params, JSONObject().put("errMsg", "$name:fail duplicate task"), false, responseCallback)
+            return
+        }
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                execute(operation)
+            } finally {
+                operations.remove(key, operation)
+            }
+        }
+    }
+
+    internal fun startDownload(
+        appId: String,
+        params: JSONObject,
+        responseCallback: (String) -> Unit,
+        destination: (Response) -> File,
+    ) {
+        val filePath = params.optString("filePath")
+        val tracked = params.optString(TASK_ID).isNotEmpty()
+        startOperation(appId, DOWNLOAD_FILE, params, responseCallback, {
+            val builder = Request.Builder().url(params.optString("url"))
+            params.optJSONObject("header")?.let { headers ->
+                headers.keys().forEach { key -> builder.addHeader(key, headers.optString(key)) }
+            }
+            builder.build()
+        }) { operation ->
+            operation.run { response ->
+                if (!tracked && !response.isSuccessful) throw IOException("HTTP ${response.code}")
+                val output = destination(response)
+                operation.saveDownload(response, output, if (tracked) MAX_DOWNLOAD_BYTES else null) {
+                    JSONObject().apply {
+                        if (filePath.isEmpty() || !tracked) put("tempFilePath", PathUtils.pathToVirtual(output))
+                        if (filePath.isNotEmpty() || !tracked) put("filePath", filePath)
+                        put("statusCode", response.code)
+                        put("errMsg", "$DOWNLOAD_FILE:ok")
+                    }
+                }
+            }
+        }
+    }
 
     override fun handleAction(
         activity: DiminaActivity,
@@ -198,7 +310,7 @@ class NetworkApi : BaseApiHandler() {
                     })
                 }
 
-                CoroutineScope(Dispatchers.IO).launch { performRequest(params, responseCallback) }
+                startRequest(appId, params, responseCallback)
 
                 NoneResult()
             }
@@ -212,77 +324,22 @@ class NetworkApi : BaseApiHandler() {
                     })
                 }
 
-                val header = params.optJSONObject("header")
-                val timeout = params.optInt("timeout", 60000)
                 val filePath = params.optString("filePath")
-
-                val adjustedClient = if (timeout != 60000) { // 如果超时时间不是默认值
-                    client.newBuilder()
-                        .connectTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
-                        .readTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
-                        .writeTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
-                        .build()
-                } else {
-                    client // 直接使用单例
-                }
-
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        val requestBuilder = Request.Builder()
-                            .url(url)
-
-                        // Set headers
-                        header?.let {
-                            header.keys().forEach { key ->
-                                requestBuilder.addHeader(key, header.optString(key))
-                            }
+                val tracked = params.optString(TASK_ID).isNotEmpty()
+                val context = activity.applicationContext
+                startDownload(appId, params, responseCallback) { response ->
+                    when {
+                        filePath.isEmpty() -> {
+                            val contentType = response.body.contentType()?.let { "${it.type}/${it.subtype}" }
+                            val extension = MimeTypeMap.getSingleton().getExtensionFromMimeType(contentType) ?: "tmp"
+                            File(PathUtils.appTempRoot(context, appId), "download_${UUID.randomUUID()}.$extension")
                         }
-                        val request = requestBuilder.build()
-                        val response = adjustedClient.newCall(request).execute()
-
-                        if (!response.isSuccessful) {
-                            deliverNetworkResult(params, JSONObject().apply {
-                                put("errMsg", "$DOWNLOAD_FILE:fail HTTP ${response.code}")
-                            }, false, responseCallback)
-                            return@launch
+                        tracked -> {
+                            val output = File(PathUtils.pathToReal(context, filePath, appId))
+                            require(!output.isDirectory) { "invalid filePath" }
+                            output
                         }
-
-                        val body = response.body
-                        if (body == null) {
-                            deliverNetworkResult(params, JSONObject().apply {
-                                put("errMsg", "$DOWNLOAD_FILE:fail empty response")
-                            }, false, responseCallback)
-                            return@launch
-                        }
-
-                        val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(body.contentType()?.toString()) ?: "tmp"
-                        val outFile = if (filePath.isNotEmpty()) {
-                            PathUtils.appTempFile(activity, appId, filePath)
-                        } else {
-                            File.createTempFile(
-                                "download_${System.currentTimeMillis()}",
-                                ".$ext",
-                                PathUtils.appTempRoot(activity, appId),
-                            )
-                        }
-
-                        outFile.outputStream().use { output ->
-                            body.byteStream().use { input ->
-                                input.copyTo(output)
-                            }
-                        }
-
-                        deliverNetworkResult(params, JSONObject().apply {
-                            put("tempFilePath", PathUtils.pathToVirtual(outFile))
-                            put("filePath", filePath)
-                            put("statusCode", response.code)
-                            put("errMsg", "$DOWNLOAD_FILE:ok")
-                        }, true, responseCallback)
-
-                    } catch (e: Exception) {
-                        deliverNetworkResult(params, JSONObject().apply {
-                            put("errMsg", "$DOWNLOAD_FILE:fail ${e.message}")
-                        }, false, responseCallback)
+                        else -> PathUtils.appTempFile(context, appId, filePath)
                     }
                 }
 
@@ -380,9 +437,145 @@ class NetworkApi : BaseApiHandler() {
                 NoneResult()
             }
 
+            ABORT_NETWORK_TASK -> {
+                abortNetworkTask(appId, params.optString(TASK_ID))
+                NoneResult()
+            }
+
             else ->
                 super.handleAction(activity, appId, apiName, params, responseCallback)
         }
+    }
+}
+
+private const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
+
+private fun encodeNetworkBytes(data: ByteArray): JSONObject =
+    JSONObject().put("__diminaArrayBufferBase64", Base64.getEncoder().encodeToString(data))
+
+private fun networkHeaders(response: Response): JSONObject = JSONObject().apply {
+    response.headers.toMultimap().forEach { (key, values) -> put(key, values.joinToString(",")) }
+}
+
+private class NetworkOperation(
+    private val name: String,
+    private val params: JSONObject,
+    private val call: Call,
+    private val responseCallback: (String) -> Unit,
+) {
+    private enum class State { RUNNING, ABORTED, FINISHED, DISPOSED }
+
+    private var state = State.RUNNING
+    private val eventCallback = params.optString("__diminaTaskEvent")
+    val hasEvents: Boolean get() = eventCallback.isNotEmpty()
+
+    fun abort() {
+        synchronized(this) {
+            if (state != State.RUNNING) return
+            state = State.ABORTED
+        }
+        call.cancel()
+    }
+
+    fun dispose() {
+        synchronized(this) {
+            if (state == State.FINISHED) return
+            state = State.DISPOSED
+        }
+        call.cancel()
+    }
+
+    fun run(receive: (Response) -> Unit) {
+        try {
+            call.execute().use { response ->
+                if (hasEvents) {
+                    emit(JSONObject().put("type", "headers").put("header", networkHeaders(response))
+                        .put("statusCode", response.code).put("cookies", JSONArray(response.headers.values("set-cookie"))))
+                }
+                receive(response)
+            }
+        } catch (error: Exception) {
+            finish({ throw error })
+        }
+    }
+
+    fun emitChunk(data: ByteArray) {
+        emit(JSONObject().put("type", "chunk").put("data", encodeNetworkBytes(data)))
+    }
+
+    private fun emit(payload: JSONObject) {
+        synchronized(this) {
+            if (state == State.RUNNING && hasEvents) {
+                responseCallback(ApiUtils.createCallbackResponse(eventCallback, payload))
+            }
+        }
+    }
+
+    fun saveDownload(response: Response, destination: File, limit: Long?, result: () -> JSONObject) {
+        val body = response.body
+        val expectedBytes = body.contentLength()
+        check(limit == null || expectedBytes <= limit) { "file too large" }
+        val staging = File.createTempFile(".download-", ".part", destination.parentFile)
+        try {
+            staging.outputStream().use { output ->
+                val input = body.byteStream()
+                val buffer = ByteArray(8192)
+                var written = 0L
+                var lastReported: Long = -1L
+                var lastPercent: Long = -1L
+                fun reportProgress(finished: Boolean) {
+                    if (!hasEvents) return
+                    val percent = when {
+                        finished -> 100L
+                        expectedBytes > 0 -> ((written * 100) / expectedBytes).coerceIn(0, 99)
+                        else -> 0L
+                    }
+                    if (percent == lastPercent && (expectedBytes > 0 || written - lastReported < 64 * 1024)) return
+                    lastReported = written
+                    lastPercent = percent
+                    val total = if (finished) written else expectedBytes.coerceAtLeast(0)
+                    emit(JSONObject().put("type", "progress").put("progress", percent)
+                        .put("totalBytesWritten", written).put("totalBytesExpectedToWrite", total))
+                }
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count == -1) break
+                    written += count
+                    check(limit == null || written <= limit) { "file too large" }
+                    output.write(buffer, 0, count)
+                    reportProgress(false)
+                }
+                reportProgress(true)
+            }
+            finish({
+                Files.move(staging.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                result()
+            }, { staging.delete() })
+        } finally {
+            staging.delete()
+        }
+    }
+
+    fun finish(result: () -> JSONObject, cleanup: () -> Unit = {}) {
+        val outcome = try {
+            synchronized(this) {
+                when (state) {
+                    State.RUNNING -> {
+                        state = State.FINISHED
+                        runCatching(result)
+                    }
+                    State.ABORTED -> {
+                        state = State.FINISHED
+                        Result.failure(IOException("abort"))
+                    }
+                    else -> return
+                }
+            }
+        } finally {
+            cleanup()
+        }
+        val payload = outcome.getOrElse { error -> JSONObject().put("errMsg", "$name:fail ${error.message ?: "network error"}") }
+        NetworkApi.deliverNetworkResult(params, payload, outcome.isSuccess, responseCallback)
     }
 }
 

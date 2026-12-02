@@ -754,6 +754,7 @@ public class DMPApp {
 
         let serviceToDestroy = service
         let containerToDestroy = container
+        containerToDestroy?.networkTransfers.dispose()
 
         // Invalidate the engine -> app generation before making any runtime
         // field nil. The app can still be strongly held by its caller while

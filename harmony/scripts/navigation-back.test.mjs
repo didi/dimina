@@ -20,6 +20,8 @@ function load(path, dependencies) {
   return module.exports
 }
 const { DMPMap } = load('Utils/DMPMap.ts', { '@kit.ArkTS': { ArrayList: class {} } })
+const dataTransformer = load('Utils/DataTransformer.ets', { './DMPMap': { DMPMap } })
+const { DMPBundleAppConfigNext } = load('Bundle/Model/DMPBundleAppConfigNext.ets', { '../../Utils/DMPMap': { DMPMap } })
 const log = { DMPLogger: { d() {}, i() {}, e() {} } }
 const base = load('Bridges/DMPContainerBridgesModule.ets', {
   '../Utils/DMPMap': { DMPMap }, '../Service/DMPSendableObjects': { AppData: class {} },
@@ -30,7 +32,7 @@ const { DMPContainerBridgesModuleNavigator } = load('Bridges/DMPContainerBridges
   './DMPContainerBridgesModule': base, '../Utils/DMPMap': { DMPMap },
   '../EventTrack/DMPLogger': log, '../EventTrack/Tags': { Tags: {} },
   '../DApp/config/DMPAppConfig': { DMPLaunchType: {} },
-  '../Bundle/Util/DMPFileManager': {}, '../Utils/DataTransformer': {},
+  '../Bundle/Util/DMPFileManager': {}, '../Utils/DataTransformer': dataTransformer,
   '../Service/DMPJavaScriptSourceURL': {},
 })
 function fixture(counts, action) {
@@ -96,6 +98,46 @@ test('a rejected native operation reports fail and complete', async () => {
   assert.equal(f.calls[0].result.get('errMsg'), 'navigateBack:fail router unavailable')
 })
 
+test('page routes reject unknown paths before dispatching to a navigator', () => {
+  const config = new DMPBundleAppConfigNext({ app: { pages: ['pages/home'] }, modules: {} })
+  const navigator = {}
+  const bridge = new DMPContainerBridgesModuleNavigator({
+    navigatorManager: { getCurNavigator: () => navigator },
+    bundleManager: { getJsAppModuleConfig: () => config },
+  })
+  for (const name of ['navigateTo', 'redirectTo', 'reLaunch', 'switchTab']) {
+    const calls = []
+    const url = '/pages/missing' + (name === 'switchTab' ? '' : '?a=1')
+    bridge[name](new DMPMap({ url }), (result, type) => calls.push([type, result.get('errMsg')]))
+    const error = `${name}:fail page "${url.slice(1)}" is not found`
+    assert.deepEqual(calls, [['fail', error], ['complete', error]])
+  }
+})
+
+test('navigateTo dispatches a declared subpackage page and keeps the channel out of its query', async () => {
+  const config = new DMPBundleAppConfigNext({
+    app: { pages: ['pages/home'], subPackages: [{ root: 'feature', pages: ['pages/detail'] }] }, modules: {},
+  })
+  assert.equal(config.getRootPackage('feature/pages/detail'), 'feature')
+  const bridge = new DMPContainerBridgesModuleNavigator({
+    navigatorManager: { getCurNavigator: () => ({ async navigateTo(params) {
+      assert.equal(params.get('pagePath'), 'feature/pages/detail')
+      assert.equal(params.get('eventChannelId'), 'channel')
+      assert.equal(params.get('query').get('a'), '1')
+      assert.equal(params.get('query').hasKey('eventChannelId'), false)
+    } }) },
+    bundleManager: { getJsAppModuleConfig: () => config },
+  })
+  const callbacks = []
+  await new Promise(resolve => {
+    bridge.navigateTo(new DMPMap({ url: '/feature/pages/detail?a=1', eventChannelId: 'channel' }), (_, type) => {
+      callbacks.push(type)
+      if (type === 'complete') resolve()
+    })
+  })
+  assert.deepEqual(callbacks, ['success', 'complete'])
+})
+
 function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
   const { DMPStack } = load('Utils/DMPStack.ets', {})
   const { DMPNavigator } = load('Navigator/DMPNavigator.ets', {
@@ -104,13 +146,14 @@ function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
     '../EventTrack/DMPLogger': log, '../EventTrack/Tags': { Tags: {} },
     '../DPages/DMPPageStyle': {}, '../Utils/DMPMap': { DMPMap },
     '../DPages/DMPPageLifecycle': { DMPPageLifecycle: class { onUnload() {} onShow() {} onHide() {} } },
-    '../Bridges/DMPTSUtil': { DMPBridgeCallbackType: {}, DMPTSUtil: {} },
+    '../Bridges/DMPTSUtil': { DMPBridgeCallbackType: { Success: 'success', Fail: 'fail', Complete: 'complete' }, DMPTSUtil: {} },
     '@kit.ArkUI': { promptAction: {} }, '../Utils/DMPStack': { DMPStack },
     './DRouter': { DRouter: { getInstance: () => ({ pop() { if (routerFailure) throw new Error('router unavailable') } }) } },
     '../DPages/DMPPage': {}, './DMPPageStateTeardown': {},
   })
   const app = {
     currentWebViewId: 2, container: { isNavigating: busy }, appConfig: { isKeepAlive: true },
+    bundleManager: { getJsAppModuleConfig: () => ({ getTabBarPagePaths: () => new Set() }) },
     navigatorManager: {
       isRetainedInBackground: false, popGlobalPageRecord() {}, popNavigator() {},
       notifyPopListener() {}, getActivePageRecord: () => ({ webViewId: 1 }),
@@ -121,6 +164,20 @@ function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
   navigator.stacks.push({ webViewId: 2, ownsRouterEntry: true })
   return navigator
 }
+test('real navigator keeps navigateTo pending until the package loads and rejects a failed load', async () => {
+  const navigator = nativeNavigatorFixture()
+  let loadCallback
+  navigator.loadSubPackage = (_, callback) => { loadCallback = callback }
+  navigator.openPage = () => assert.fail('attempted to open a page after a failed package load')
+  let settled = false
+  const navigating = navigator.navigateTo(1, new DMPMap({ pagePath: 'feature/pages/detail' }))
+  const markSettled = () => { settled = true }
+  navigating.then(markSettled, markSettled)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settled, false)
+  loadCallback(new DMPMap({ errMsg: 'package unavailable' }), 'fail')
+  await assert.rejects(navigating, /navigateTo:fail package unavailable/)
+})
 test('real navigator propagates a native router rejection to its API caller', async () => {
   const navigator = nativeNavigatorFixture({ routerFailure: true })
   await assert.rejects(navigator.navigateBack(1), /router unavailable/)

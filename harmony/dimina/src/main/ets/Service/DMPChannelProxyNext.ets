@@ -26,6 +26,10 @@ export class DMPChannelProxyNext {
     }
 
     if (target === 'service') {
+      if (type === 'serviceResourceLoaded' || type === 'renderResourceLoaded' || type === 'renderResourceLoadFailed') {
+        const eventChannelId = pageRecord?.params?.getString('eventChannelId')
+        if (eventChannelId) body.set('eventChannelId', eventChannelId)
+      }
       if (type === 'serviceResourceLoaded') {
         DMPRuntimeDiagnostics.launch('service-resources-ready', app.appConfig.appId, pageRecord?.pagePath, String(webViewId))
         // service 侧 App 实例此刻必定已存在，补发启动窗口期欠下的 appHide。渲染层可能还没就绪
@@ -75,6 +79,7 @@ export class DMPChannelProxyNext {
         }
       }
       if (type === 'renderResourceLoadFailed') {
+        transMsg.set('type', 'resourceLoadFailed')
         DMPRuntimeDiagnostics.launch('launch-failed', app.appConfig.appId, pageRecord?.pagePath, String(webViewId),
           undefined, 'render-resources')
       }

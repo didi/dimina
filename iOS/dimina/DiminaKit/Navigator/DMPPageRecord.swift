@@ -10,6 +10,7 @@ public class DMPPageRecord {
     var fromWebViewId: Int
     var pagePath: String
     var query: [String: Any]?
+    var eventChannelId: String?
     var navStyle: [String: Any]?
     /// Set by `wx.hideHomeButton()`; once true the home button stays hidden
     /// for this page instance regardless of the default visibility rule.

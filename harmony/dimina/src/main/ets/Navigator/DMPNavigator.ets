@@ -56,7 +56,6 @@ export class DMPNavigator {
 
   async navigateTo(stackId: number, params: DMPMap) {
     if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
-    this.app.container.isNavigating = true;
     DMPLogger.d(Tags.NAVIGATOR, 'navigateTo')
     const pagePath: string = params.get('pagePath')
 
@@ -66,22 +65,27 @@ export class DMPNavigator {
       const errorMsg = `navigateTo: fail can not navigateTo a tabbar page: ${pagePath}`
       DMPLogger.e(Tags.NAVIGATOR, errorMsg)
       promptAction.showToast({ message: errorMsg, duration: 2000, alignment: Alignment.Center })
-      this.app.container.isNavigating = false
       // 抛错，桥层 .catch 后调用 wx.navigateTo 的 fail 回调
       throw new Error(errorMsg)
     }
 
-    const callback: DMPBridgeCallback = (_: DMPMap, cbType: DMPBridgeCallbackType) => {
-      if (cbType == DMPBridgeCallbackType.Success) {
-        this.openPage(stackId, pagePath, params)
+    this.app.container.isNavigating = true
+    try {
+      await new Promise<void>((resolve, reject) => {
+        this.loadSubPackage(pagePath, (result: DMPMap, cbType: DMPBridgeCallbackType) => {
+          if (cbType === DMPBridgeCallbackType.Success) resolve()
+          else if (cbType === DMPBridgeCallbackType.Fail) {
+            reject(new Error(`navigateTo:fail ${result.getString('errMsg') || 'subpackage load failed'}`))
+          }
+        })
+      })
+      if (!this.openPage(stackId, pagePath, params)) {
+        throw new Error(`navigateTo:fail unable to open page ${pagePath}`)
       }
-      if (cbType == DMPBridgeCallbackType.Fail) {
-        promptAction.showToast({ message: '子包加载失败', duration: 1, alignment: Alignment.Center })
-      }
-      DMPLogger.d(Tags.NAVIGATOR, 'loadSubPackage callback result=' + cbType)
+    } catch (error) {
+      this.app.container.isNavigating = false
+      throw error as Error
     }
-    this.loadSubPackage(pagePath, callback)
-
   }
 
   async launch(stackId: number, launchConfig: DMPLaunchConfig) {

@@ -57,6 +57,51 @@ describe('mini program container navigation APIs', () => {
 		document.body.appendChild(mount)
 	})
 
+	it('forwards the navigation event channel only on destination resource readiness', async () => {
+		const detailPath = 'pages/detail/index'
+		installFetchMock([detailPath])
+		const container = createContainer({ mount, appTransitions: false })
+		const app = await container.openApp({ appId: 'route-channel-app', path: ENTRY_PAGE_PATH })
+		await markTopBridgeReady(app)
+		const worker = app.jscore.worker as unknown as FakeWorker
+		const initialReady = messagesOfType(worker, 'resourceLoaded')
+		expect(initialReady).toHaveLength(1)
+		expect(initialReady[0].body).not.toHaveProperty('eventChannelId')
+		worker.onmessage?.({ data: {
+			method: 'invoke', type: 'invokeAPI', target: 'container',
+			body: {
+				bridgeId: app.navigator.top!.id,
+				name: 'navigateTo',
+				params: { url: `/${detailPath}?a=1`, eventChannelId: 'test-channel', success: 'opened' },
+			},
+		} })
+		await vi.waitFor(() => expect(messagesOfType(worker, 'triggerCallback')).toContainEqual(expect.objectContaining({
+			body: expect.objectContaining({ id: 'opened' }),
+		})))
+		await markTopBridgeReady(app)
+		const ready = messagesOfType(worker, 'resourceLoaded')
+		expect(ready).toHaveLength(2)
+		expect(ready[1].body).toMatchObject({ bridgeId: app.navigator.top!.id, eventChannelId: 'test-channel' })
+		expect(app.navigator.top!.opts.query).toEqual({ a: '1' })
+		const detailLoad = messagesOfType(worker, 'loadResource').find(message =>
+			(message.body as { bridgeId: string }).bridgeId === app.navigator.top!.id)
+		expect(detailLoad).toBeDefined()
+		expect(detailLoad?.body).not.toHaveProperty('eventChannelId')
+
+		setAutoRuntimeReady(false)
+		try {
+			await app.navigateTo({ url: `/${detailPath}`, eventChannelId: 'canceled-channel' })
+			const canceled = app.navigator.top!.id
+			await app.navigateBack({})
+			expect(messagesOfType(worker, 'pageUnload')).toContainEqual({
+				type: 'pageUnload', body: { bridgeId: canceled, eventChannelId: 'canceled-channel' },
+			})
+		}
+		finally {
+			setAutoRuntimeReady(true)
+		}
+	}, 15000)
+
 	it('unloads multiple pages top-down and resumes only the active tab through the service bridge', async () => {
 		const { fetchMock } = installFetchMock()
 		const otherTabPath = 'pages/other/index'

@@ -11,6 +11,15 @@ data class AppConfig(
     val modules: Map<String, PageModule>
 )
 
+internal fun AppConfig.hasRoutePage(pagePath: String): Boolean {
+    if (pagePath.isEmpty()) return false
+    if (modules.containsKey(pagePath) || app.pages.any { it.trimStart('/') == pagePath }) return true
+    return app.subPackages.orEmpty().any { pkg ->
+        val root = pkg.root.trim('/')
+        root.isNotEmpty() && pkg.pages.any { page -> "$root/${page.trimStart('/')}" == pagePath }
+    }
+}
+
 @Serializable
 data class App(
     val entryPagePath: String? = null,

@@ -360,7 +360,17 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 | WXML          | createSelectorQuery              | ✓       | ✓   | ✓       | ✓   |
 |               | createIntersectionObserver       | ✓       | ✓   | ✓       | ✓   |
 | 网络          | request                          | ✓       | ✓   | ✓       | ✓   |
-|               | downloadFile                     | ✓       | ✓   | ✓       | ✗   |
+|               | downloadFile                     | ✓       | ✓   | ✓       | ✓   |
+| 网络 - 请求任务 | RequestTask.abort               | ✓       | ✓   | ✓       | ✓   |
+|               | RequestTask.onHeadersReceived     | ✓       | ✓   | ✓       | ✓   |
+|               | RequestTask.offHeadersReceived    | ✓       | ✓   | ✓       | ✓   |
+|               | RequestTask.onChunkReceived       | ✓       | ✓   | ✓       | ✓   |
+|               | RequestTask.offChunkReceived      | ✓       | ✓   | ✓       | ✓   |
+| 网络 - 下载任务 | DownloadTask.abort              | ✓       | ✓   | ✓       | ✓   |
+|               | DownloadTask.onHeadersReceived    | ✓       | ✓   | ✓       | ✓   |
+|               | DownloadTask.offHeadersReceived   | ✓       | ✓   | ✓       | ✓   |
+|               | DownloadTask.onProgressUpdate     | ✓       | ✓   | ✓       | ✓   |
+|               | DownloadTask.offProgressUpdate    | ✓       | ✓   | ✓       | ✓   |
 | 网络 - 上传   | uploadFile                       | ✓       | ✓   | ✓       | ✗   |
 |               | UploadTask.abort                 | ✓       | ✓   | ✓       | ✗   |
 |               | UploadTask.onProgressUpdate      | ✓       | ✓   | ✓       | ✗   |

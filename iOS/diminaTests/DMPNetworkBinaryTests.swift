@@ -28,9 +28,9 @@ struct DMPNetworkBinaryTests {
         }
     }
 
-    @Test
-    func emptyBodyIsStillAnArrayBuffer() async throws {
-        let server = try BinaryHTTPServer(status: 204, response: Data())
+    @Test(arguments: [200, 204])
+    func emptyBodyIsStillAnArrayBuffer(_ status: Int) async throws {
+        let server = try BinaryHTTPServer(status: status, response: Data())
         defer { server.stop() }
         let result = await invoke(["url": try await server.start().absoluteString, "responseType": "arraybuffer"])
         #expect(result.values.map(\.1) == [.success, .complete])
@@ -72,6 +72,143 @@ struct DMPNetworkBinaryTests {
         #expect(result.values.first?.0 === result.values.last?.0)
     }
 
+    @Test
+    func streamedHeadersArriveBeforeChunksAndPreserveBytes() async throws {
+        let server = try BinaryHTTPServer(status: 200, response: bytes, withholdBody: true)
+        defer { server.stop() }
+        let url = try await server.start()
+        let observed = TransferObservations()
+
+        let body: Data? = await withCheckedContinuation { continuation in
+            DMPNetwork.shared.request(url: url.absoluteString, method: .get, data: nil, header: nil,
+                                      timeout: 5, dataType: "text", headersReceived: { response in
+                observed.events.append("headers")
+                #expect(response.statusCode == 200)
+                server.releaseBody()
+            }, chunkReceived: { data in
+                observed.events.append("chunk")
+                observed.data.append(data)
+            }, success: { data, _, _, _ in
+                observed.events.append("success")
+                continuation.resume(returning: data)
+            }, fail: { error, _ in
+                Issue.record("\(error)")
+                continuation.resume(returning: nil)
+            })
+        }
+
+        #expect(observed.events.first == "headers")
+        #expect(observed.events.last == "success")
+        #expect(observed.data == bytes)
+        #expect(body == bytes)
+    }
+
+    @Test
+    func bridgeAbortProducesOneMatchingFailureAndComplete() async throws {
+        let server = try BinaryHTTPServer(status: 200, response: bytes, withholdBody: true)
+        defer { server.stop() }
+        let url = try await server.start()
+        _ = NetworkAPI()
+        let start = try #require(DMPContainerApi.getHandler(for: "request"))
+        let abort = try #require(DMPContainerApi.getHandler(for: "abortNetworkTask"))
+        let container = DMPContainer()
+        let owner = DMPBridgeEnv(appIndex: -1, appId: "http-task-regression", webViewId: 0, runtimeContainer: container)
+        let result: Results = await withCheckedContinuation { continuation in
+            let result = Results()
+            _ = start(DMPBridgeParam(value: ["url": url.absoluteString, "__diminaTaskId": "request", "timeout": 500]), owner) { data, type in
+                result.values.append((data, type))
+                if type == .complete && !result.completed {
+                    result.completed = true
+                    continuation.resume(returning: result)
+                }
+            }
+            let params = DMPBridgeParam(value: ["__diminaTaskId": "request"])
+            _ = abort(params, owner, nil)
+            _ = abort(params, owner, nil)
+        }
+        #expect(result.values.map(\.1) == [.fail, .complete])
+        #expect(result.values.map { $0.0.getString(key: "errMsg") } == ["request:fail abort", "request:fail abort"])
+    }
+
+    @Test(arguments: [false, true])
+    func downloadAtomicallyCommitsOrPreservesThePreviousFile(_ shouldAbort: Bool) async throws {
+        let server = try BinaryHTTPServer(status: 503, response: bytes, withholdBody: true)
+        defer { server.stop() }
+        let url = try await server.start()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let target = directory.appendingPathComponent("target")
+        let previous = Data("previous".utf8)
+        try previous.write(to: target)
+
+        let tasks = NetworkTransferTasks()
+        let ticket = try #require(tasks.begin("download"))
+        let observed = TransferObservations()
+        let outcome: String = await withCheckedContinuation { continuation in
+            let transfer = DMPNetwork.shared.downloadFile(url: url.absoluteString, header: nil, timeout: 5,
+                                                          filePath: target.path, headersReceived: { _ in
+                observed.events.append("headers")
+                #expect((try? Data(contentsOf: target)) == previous)
+                if shouldAbort { tasks.abort("download") }
+                else { server.releaseBody() }
+            }, progress: { percent, written, expected in
+                observed.events.append("progress")
+                observed.progress = [Int64(percent), written, expected]
+            }, success: { status in
+                continuation.resume(returning: "\(status)")
+            }, fail: { error in
+                continuation.resume(returning: error)
+            })
+            tasks.attach(transfer, to: ticket)
+        }
+
+        #expect(observed.events.first == "headers")
+        #expect(outcome == (shouldAbort ? "downloadFile:fail abort" : "503"))
+        #expect(try Data(contentsOf: target) == (shouldAbort ? previous : bytes))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["target"])
+        _ = tasks.finish(ticket)
+        if !shouldAbort { #expect(observed.progress == [100, Int64(bytes.count), Int64(bytes.count)]) }
+    }
+
+    @Test(arguments: [false, true])
+    func downloadWithNoContentLengthReportsFinalSize(_ empty: Bool) async throws {
+        let data = empty ? Data() : bytes
+        let server = try BinaryHTTPServer(status: 200, response: data, includeContentLength: false)
+        defer { server.stop() }
+        let url = try await server.start()
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: target) }
+
+        let observed = TransferObservations()
+        let status: Int? = await withCheckedContinuation { continuation in
+            DMPNetwork.shared.downloadFile(url: url.absoluteString, header: nil, timeout: 5,
+                                           filePath: target.path, headersReceived: { _ in
+                observed.events.append("headers")
+            }, progress: { percent, written, expected in
+                if percent < 100 { #expect(expected == 0) }
+                observed.progress = [Int64(percent), written, expected]
+            }, success: { status in
+                continuation.resume(returning: status)
+            }, fail: { error in
+                Issue.record("\(error)")
+                continuation.resume(returning: nil)
+            })
+        }
+
+        #expect(status == 200)
+        #expect(observed.events == ["headers"])
+        #expect(observed.progress == [100, Int64(data.count), Int64(data.count)])
+        #expect(try Data(contentsOf: target) == data)
+    }
+
+    private final class TransferObservations: @unchecked Sendable {
+        // Used on Alamofire's main callback queue.
+        var events: [String] = []
+        var progress: [Int64] = []
+        var data = Data()
+    }
+
     private final class Results {
         var values: [(DMPMap, DMPBridgeCallbackType)] = []
         var completed = false
@@ -105,8 +242,11 @@ private final class BinaryHTTPServer: @unchecked Sendable {
     private let lock = NSLock()
     private let status: Int
     private let response: Data
+    private let withholdBody: Bool
+    private let includeContentLength: Bool
     private var startup: CheckedContinuation<URL, Error>?
     private var received = Data()
+    private var heldConnection: NWConnection?
 
     var requestBody: Data {
         lock.lock()
@@ -114,9 +254,11 @@ private final class BinaryHTTPServer: @unchecked Sendable {
         return received
     }
 
-    init(status: Int, response: Data) throws {
+    init(status: Int, response: Data, withholdBody: Bool = false, includeContentLength: Bool = true) throws {
         self.status = status
         self.response = response
+        self.withholdBody = withholdBody
+        self.includeContentLength = includeContentLength
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: parameters, on: .any)
@@ -144,7 +286,21 @@ private final class BinaryHTTPServer: @unchecked Sendable {
         }
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        queue.async {
+            self.heldConnection?.cancel()
+            self.heldConnection = nil
+        }
+    }
+
+    func releaseBody() {
+        queue.async {
+            guard let connection = self.heldConnection else { return }
+            self.heldConnection = nil
+            connection.send(content: Data(self.response.dropFirst()), completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
 
     private func finishStartup(_ result: Result<URL, Error>) {
         lock.lock()
@@ -168,9 +324,16 @@ private final class BinaryHTTPServer: @unchecked Sendable {
                     lock.lock()
                     received = Data(request[end.upperBound..<end.upperBound + length])
                     lock.unlock()
-                    var packet = Data("HTTP/1.1 \(status) Result\r\nContent-Length: \(response.count)\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n".utf8)
-                    packet.append(response)
-                    connection.send(content: packet, completion: .contentProcessed { _ in connection.cancel() })
+                    let lengthHeader = includeContentLength ? "Content-Length: \(response.count)\r\n" : ""
+                    var packet = Data("HTTP/1.1 \(status) Result\r\n\(lengthHeader)Content-Type: application/octet-stream\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n".utf8)
+                    if withholdBody {
+                        packet.append(response.prefix(1))
+                        heldConnection = connection
+                        connection.send(content: packet, completion: .contentProcessed { _ in })
+                    } else {
+                        packet.append(response)
+                        connection.send(content: packet, completion: .contentProcessed { _ in connection.cancel() })
+                    }
                     return
                 }
             }

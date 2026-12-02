@@ -110,12 +110,16 @@ class RouteApi : BaseApiHandler() {
         if (!activity.isMiniProgramForeground()) {
             return ApiUtils.createErrorResponse(apiName, "mini program is in background")
         }
+        if (apiName == NAVIGATE_TO || apiName == REDIRECT_TO || apiName == RE_LAUNCH || apiName == SWITCH_TAB) {
+            val url = params.optString("url")
+            if (url.isEmpty()) return AsyncResult(JSONObject().put("errMsg", "$apiName:fail URL cannot be empty"))
+            if (!activity.hasRoutePageUrl(url)) {
+                return AsyncResult(JSONObject().put("errMsg", "$apiName:fail page \"${url.trimStart('/')}\" is not found"))
+            }
+        }
         return when (apiName) {
             NAVIGATE_TO -> {
                 val url = params.optString("url", "")
-                if (url.isEmpty()) {
-                    return ApiUtils.createErrorResponse(apiName, "URL cannot be empty")
-                }
                 if (activity.isTabBarPageUrl(url)) {
                     return ApiUtils.createErrorResponse(
                         apiName,
@@ -130,6 +134,7 @@ class RouteApi : BaseApiHandler() {
                         root = false,
                         path = url,
                     ),
+                    eventChannelId = params.optString("eventChannelId").ifEmpty { null },
                 )
                 AsyncResult(JSONObject().apply {
                     put("errMsg", "$NAVIGATE_TO:ok")
@@ -139,9 +144,6 @@ class RouteApi : BaseApiHandler() {
             // 关闭当前页面，跳转到应用内的某个页面
             REDIRECT_TO -> {
                 val url = params.optString("url", "")
-                if (url.isEmpty()) {
-                    return ApiUtils.createErrorResponse(apiName, "URL cannot be empty")
-                }
                 if (activity.isTabBarPageUrl(url)) {
                     return ApiUtils.createErrorResponse(
                         apiName,
@@ -162,9 +164,6 @@ class RouteApi : BaseApiHandler() {
             // 关闭所有页面，打开到应用内的某个页面
             RE_LAUNCH -> {
                 val url = params.optString("url", "")
-                if (url.isEmpty()) {
-                    return ApiUtils.createErrorResponse(apiName, "URL cannot be empty")
-                }
 
                 AsyncResult(
                     value = JSONObject().put("errMsg", "$RE_LAUNCH:ok"),
@@ -174,9 +173,6 @@ class RouteApi : BaseApiHandler() {
 
             SWITCH_TAB -> {
                 val url = params.optString("url", "")
-                if (url.isEmpty()) {
-                    return ApiUtils.createErrorResponse(apiName, "URL cannot be empty")
-                }
                 if (!activity.switchTab(url)) {
                     return ApiUtils.createErrorResponse(
                         apiName,

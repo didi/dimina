@@ -194,6 +194,10 @@ export class Bridge {
 				this.resourceLoadedForwarded = false
 				transMsg.type = 'resourceLoadFailed'
 			}
+			if (this.opts.eventChannelId && (transMsg.type === 'resourceLoaded' || transMsg.type === 'resourceLoadFailed')) {
+				transMsg.body.eventChannelId = this.opts.eventChannelId
+				delete this.opts.eventChannelId
+			}
 			this.jscore.postMessage(transMsg)
 			if (transMsg.type === 'resourceLoaded') {
 				this.#flushPageVisibility()
@@ -457,6 +461,8 @@ export class Bridge {
 	 */
 	destroy(reason: PageStateTeardown = 'routing'): void {
 		const wasResourceLoaded = this.isResourceLoaded()
+		const { eventChannelId } = this.opts
+		delete this.opts.eventChannelId
 		this.#rejectStartupReady(new Error('bridge was destroyed before startup became ready'))
 		this.webview?.disposeMessages?.()
 		this.destroyed = true
@@ -471,11 +477,12 @@ export class Bridge {
 		this.unsubscribeServicePublish?.()
 		this.unsubscribeServiceInvoke = null
 		this.unsubscribeServicePublish = null
-		if (wasResourceLoaded && reason === 'routing') {
+		if ((wasResourceLoaded || eventChannelId) && reason === 'routing') {
 			this.jscore.postMessage({
 				type: 'pageUnload',
 				body: {
 					bridgeId: this.id,
+					...(eventChannelId && { eventChannelId }),
 				},
 			})
 		}

@@ -259,6 +259,7 @@ export interface BridgeOptions {
 	runtimeType?: 'miniProgram' | 'game'
 	pagePath: string
 	query?: Record<string, string>
+	eventChannelId?: string
 	scene?: number
 	referrerInfo?: MiniProgramReferrerInfo
 	root?: string

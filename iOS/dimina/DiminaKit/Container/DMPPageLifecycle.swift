@@ -47,11 +47,17 @@ public class DMPPageLifecycle {
     }
     
     public func onUnload(webviewId: Int) {
+        onUnload(webviewId: webviewId, eventChannelId: nil)
+    }
+
+    func onUnload(webviewId: Int, eventChannelId: String?) {
+        var body: [String: Any] = ["bridgeId": webviewId]
+        if let eventChannelId {
+            body["eventChannelId"] = eventChannelId
+        }
         let msg = DMPMap([
             "type": "pageUnload",
-            "body": [
-                "bridgeId": webviewId
-            ]
+            "body": body
         ])
         DMPChannelProxy.containerToService(msg: msg, app: app)
     }

@@ -60,12 +60,24 @@ export class JSCore {
 		const namespaces = this.parent.getApiNamespaces?.() || []
 		// 已注册的 API 名字随 worker 启动配置传给 service 层，
 		// 使它们在 wx（globalApi Proxy）上可被 Object.keys 枚举。
-		const registeredApis = Object.keys(this.parent.apiRegistry ?? {})
+		const registry = this.parent.apiRegistry ?? {}
+		const registeredApis = Object.keys(registry)
+		const webApiCapabilities = new Set(getBrowserGeolocation() ? WEB_LOCATION_APIS : [])
+		for (const [name, task] of [['request', 'RequestTask'], ['downloadFile', 'DownloadTask']]) {
+			if (!Object.hasOwn(registry, name)) continue
+			const handler = registry[name]
+			if (typeof handler !== 'function') continue
+			webApiCapabilities.add(name)
+			if ('supportsNetworkTask' in handler && handler.supportsNetworkTask === true) {
+				webApiCapabilities.add(task)
+				webApiCapabilities.add('abortNetworkTask')
+			}
+		}
 		const workerName = JSON.stringify({
 			synchronousApiUrl: this.parent.parent?.synchronousApiUrl,
 			apiNamespaces: namespaces,
 			registeredApis,
-			webApiCapabilities: getBrowserGeolocation() ? WEB_LOCATION_APIS : [],
+			webApiCapabilities: [...webApiCapabilities],
 			virtualFilePrefix: this.parent.appInfo.virtualFilePrefix,
 		})
 		this.worker = new Worker(this.parent.parent?.runtimeAssets?.serviceWorkerUrl ?? serviceURL, { type: 'classic', name: workerName })

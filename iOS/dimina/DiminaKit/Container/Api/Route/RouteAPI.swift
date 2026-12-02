@@ -51,25 +51,27 @@ public class RouteAPI: DMPContainerApi {
         let pagePath = urlData["pagePath"] as! String
         let query = urlData["query"] as! [String: Any]
 
-        if app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true {
-            let errorMap = DMPMap()
-            errorMap.set("errMsg", "\(RouteAPI.NAVIGATE_TO):fail can not navigateTo a tabbar page: \(url)")
-            DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "can not navigateTo a tabbar page: \(url)")
-            return DMPAsyncResult()
-        }
-
+        let eventChannelId = param.get("eventChannelId") as? String
         Task { @MainActor in
             guard let navigator = RouteAPI.activeNavigator(
                 api: RouteAPI.NAVIGATE_TO,
                 app: app,
                 callback: callback
             ) else { return }
-            await navigator.navigateTo(to: pagePath, query: query)
-            guard navigator.isActiveNavigationOwner() else {
+            guard RouteAPI.validatePage(RouteAPI.NAVIGATE_TO, app: app, pagePath: pagePath, url: url, callback: callback)
+            else { return }
+            if app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true {
+                RouteAPI.invokeFailure(api: RouteAPI.NAVIGATE_TO, callback: callback,
+                                       reason: "can not navigateTo a tabbar page: \(url)")
+                return
+            }
+            let opened = await navigator.navigateTo(to: pagePath, query: query, eventChannelId: eventChannelId)
+            guard opened else {
                 RouteAPI.invokeFailure(
                     api: RouteAPI.NAVIGATE_TO,
                     callback: callback,
-                    reason: "source mini program is not currently presented"
+                    reason: navigator.isActiveNavigationOwner()
+                        ? "unable to open page \(pagePath)" : "source mini program is not currently presented"
                 )
                 return
             }
@@ -96,19 +98,19 @@ public class RouteAPI: DMPContainerApi {
         let pagePath = urlData["pagePath"] as! String
         let query = urlData["query"] as! [String: Any]
 
-        if app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true {
-            let errorMap = DMPMap()
-            errorMap.set("errMsg", "\(RouteAPI.REDIRECT_TO):fail can not redirectTo a tabbar page: \(url)")
-            DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "can not redirectTo a tabbar page: \(url)")
-            return DMPAsyncResult()
-        }
-
         Task { @MainActor in
             guard let navigator = RouteAPI.activeNavigator(
                 api: RouteAPI.REDIRECT_TO,
                 app: app,
                 callback: callback
             ) else { return }
+            guard RouteAPI.validatePage(RouteAPI.REDIRECT_TO, app: app, pagePath: pagePath, url: url, callback: callback)
+            else { return }
+            if app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true {
+                RouteAPI.invokeFailure(api: RouteAPI.REDIRECT_TO, callback: callback,
+                                       reason: "can not redirectTo a tabbar page: \(url)")
+                return
+            }
             await navigator.redirectTo(to: pagePath, query: query)
             guard navigator.isActiveNavigationOwner() else {
                 RouteAPI.invokeFailure(
@@ -175,6 +177,8 @@ public class RouteAPI: DMPContainerApi {
                 app: app,
                 callback: callback
             ) else { return }
+            guard RouteAPI.validatePage(RouteAPI.RE_LAUNCH, app: app, pagePath: pagePath, url: url, callback: callback)
+            else { return }
             await navigator.relaunch(to: pagePath, query: query)
             guard navigator.isActiveNavigationOwner() else {
                 RouteAPI.invokeFailure(
@@ -205,19 +209,19 @@ public class RouteAPI: DMPContainerApi {
         let pagePath = urlData["pagePath"] as! String
         let query = urlData["query"] as! [String: Any]
 
-        guard app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true else {
-            let errorMap = DMPMap()
-            errorMap.set("errMsg", "\(RouteAPI.SWITCH_TAB):fail can not switchTab to a non-tabbar page: \(url)")
-            DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "can not switchTab to a non-tabbar page: \(url)")
-            return DMPAsyncResult()
-        }
-
         Task { @MainActor in
             guard let navigator = RouteAPI.activeNavigator(
                 api: RouteAPI.SWITCH_TAB,
                 app: app,
                 callback: callback
             ) else { return }
+            guard RouteAPI.validatePage(RouteAPI.SWITCH_TAB, app: app, pagePath: pagePath, url: url, callback: callback)
+            else { return }
+            guard app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true else {
+                RouteAPI.invokeFailure(api: RouteAPI.SWITCH_TAB, callback: callback,
+                                       reason: "can not switchTab to a non-tabbar page: \(url)")
+                return
+            }
             let success = await navigator.switchTab(to: pagePath, query: query)
             if success {
                 let result = DMPMap()
@@ -534,6 +538,15 @@ public class RouteAPI: DMPContainerApi {
             return nil
         }
         return extraData
+    }
+
+    private static func validatePage(
+        _ api: String, app: DMPApp?, pagePath: String, url: String, callback: DMPBridgeCallback?
+    ) -> Bool {
+        if !pagePath.isEmpty, app?.getBundleAppConfig()?.isContainsPage(pagePath: pagePath) == true { return true }
+        let displayPath = url.drop(while: { $0 == "/" })
+        invokeFailure(api: api, callback: callback, reason: "page \"\(displayPath)\" is not found")
+        return false
     }
 
     static func invokeFailure(

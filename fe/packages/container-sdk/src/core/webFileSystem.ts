@@ -127,24 +127,40 @@ export async function saveWebFile(options: SaveWebFileOptions): Promise<string> 
 	}
 	const savedFilePath = options.filePath || defaultSavedFilePath(tempFilePath, resourceBaseUrl, virtualFilePrefix)
 	const pathSegments = userPathSegments(savedFilePath, virtualFilePrefix)
-	let directory = await appUserDirectory(appId)
+	const directory = await appUserDirectory(appId)
 	const blob = await sourceBlob(tempFilePath, resourceBaseUrl, virtualFilePrefix)
+	await writeUserFile(directory, pathSegments, blob)
+	return savedFilePath
+}
 
+export async function writeWebFileBlob(appId: string, filePath: string, blob: Blob, virtualFilePrefix: string, signal: AbortSignal): Promise<void> {
+	if (!appId) throw new Error('appId is required')
+	const pathSegments = userPathSegments(filePath, virtualFilePrefix)
+	return writeUserFile(await appUserDirectory(appId), pathSegments, blob, signal)
+}
+
+async function writeUserFile(parent: FileSystemDirectoryHandle, pathSegments: string[], blob: Blob, signal?: AbortSignal): Promise<void> {
+	let directory = parent
 	for (const segment of pathSegments.slice(0, -1)) {
 		directory = await directory.getDirectoryHandle(segment, { create: true })
 	}
+	if (signal?.aborted) throw new Error('abort')
 	const fileHandle = await directory.getFileHandle(pathSegments[pathSegments.length - 1], { create: true })
 	const writable = await fileHandle.createWritable()
+	let cancellation: Promise<void> | undefined
+	const abort = () => cancellation ??= writable.abort().catch(() => {})
+	signal?.addEventListener('abort', abort, { once: true })
 	try {
+		if (signal?.aborted) throw new Error('abort')
 		await writable.write(blob)
+		if (signal?.aborted) throw new Error('abort')
 		await writable.close()
 	}
 	catch (error) {
-		await writable.abort().catch(() => {})
+		await abort()
 		throw error
 	}
-
-	return savedFilePath
+	finally { signal?.removeEventListener('abort', abort) }
 }
 
 /** Read a saved user file from this mini program's OPFS namespace. */

@@ -1,7 +1,13 @@
 package com.didi.dimina.api.route
 
 import com.didi.dimina.api.ApiRegistry
+import com.didi.dimina.bean.App
+import com.didi.dimina.bean.AppConfig
+import com.didi.dimina.bean.PageModule
+import com.didi.dimina.bean.SubPackage
+import com.didi.dimina.bean.hasRoutePage
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -75,6 +81,20 @@ class RouteApiTest {
         assertEquals(1, navigationBackDelta(org.json.JSONObject().put("delta", -3)))
         assertEquals(2, navigationBackDelta(org.json.JSONObject().put("delta", 2.9)))
         assertEquals(3, navigationBackDelta(org.json.JSONObject().put("delta", 3)))
+    }
+
+    @Test
+    fun `page validity accepts declared routes without page modules and existing module-only routes`() {
+        val config = AppConfig(
+            App(pages = listOf("pages/home"), subPackages = listOf(SubPackage("feature", listOf("pages/detail")))),
+            mapOf("pages/legacy" to PageModule()),
+        )
+
+        assertTrue(config.hasRoutePage("pages/home"))
+        assertTrue(config.hasRoutePage("feature/pages/detail"))
+        assertTrue(config.hasRoutePage("pages/legacy"))
+        assertFalse(config.hasRoutePage("pages/detail"))
+        assertFalse(config.hasRoutePage("pages/missing"))
     }
 
     @Test

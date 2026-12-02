@@ -27,7 +27,7 @@ function jsonResponse(payload) {
  * - 其余请求（配置/页面等资源）一律返回最小可用的 app-config.json
  * 所有请求的 URL 都会被记录到返回的 calls 数组，用于断言请求前缀（resourceBaseUrl 贯通）。
  */
-export function installFetchMock() {
+export function installFetchMock(extraPages = []) {
 	const calls = []
 
 	const fetchMock = vi.fn((input) => {
@@ -38,7 +38,7 @@ export function installFetchMock() {
 			return jsonResponse([])
 		}
 
-		return jsonResponse(createAppConfigResponse())
+		return jsonResponse(createAppConfigResponse(extraPages))
 	})
 
 	globalThis.fetch = fetchMock

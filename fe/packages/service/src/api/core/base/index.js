@@ -4,6 +4,8 @@ import { invokeAPI } from '@/api/common'
 import { fileSystemManagerAPINames, VIRTUAL_FILE_PREFIX } from '@/api/core/file'
 import { updateManagerAPINames } from '@/api/core/base/update/api-names'
 import fonts from '@/core/font-face'
+import hostEnv from '@/core/host-env'
+import { matchesCapabilitySchema } from './capability-schemas'
 
 /**
  * 环境变量
@@ -17,6 +19,8 @@ export const env = {
 const builtInAPIs = new Set([
 	'canIUse',
 	'nextTick',
+	'Page.getOpenerEventChannel',
+	'Component.getOpenerEventChannel',
 	'startPullDownRefresh',
 	'stopPullDownRefresh',
 	'onError',
@@ -76,6 +80,9 @@ function webApiCapabilities() {
 }
 
 const supportedWebApis = webApiCapabilities()
+
+const snapshotApis = new Set(['getSystemInfoSync', 'getWindowInfo', 'getAppBaseInfo', 'getDeviceInfo'])
+const webContainerApis = new Set(['getSystemInfo', 'getSystemInfoAsync', 'getNetworkType', 'showToast', 'navigateTo', 'navigateBack', 'redirectTo', 'reLaunch', 'switchTab'])
 	
 /**
  * 判断小程序的API，回调，参数，组件等是否在当前版本可用。
@@ -84,14 +91,24 @@ const supportedWebApis = webApiCapabilities()
 export function canIUse(schema = '') {
 	// eslint-disable-next-line unicorn/prefer-type-error -- Both reference base libraries throw an Error subclass here.
 	if (typeof schema !== 'string') throw new Error('canIUse: schema should be a string')
-	if (!schema) return false
+	if (!schema || schema === 'abortNetworkTask') return false
+	const parts = schema.split('.')
+	if (parts.some(part => !part)) return false
+	const resolved = matchesCapabilitySchema(parts, {
+		available: isApiAvailable,
+		hasNetworkTask: (task, api) => isWebWorker ? supportedWebApis.has(task) : isApiAvailable(api) && isApiAvailable('abortNetworkTask'),
+		systemInfo: hostEnv.getSystemInfo(),
+	})
+	return resolved ?? isApiAvailable(schema)
+}
+
+function isApiAvailable(schema) {
 	if (schema === 'loadFontFace') return fonts.supported
 	if (schema === 'WXWebAssembly') return typeof globalThis.WXWebAssembly?.instantiate === 'function'
-	if (typeof schema === 'string' && schema.startsWith('WXWebAssembly.')) return typeof globalThis.WXWebAssembly?.[schema.slice(14)] === 'function'
+	if (schema.startsWith('WXWebAssembly.')) return typeof globalThis.WXWebAssembly?.[schema.slice(14)] === 'function'
 	if (isWebWorker && (schema === 'createVideoDecoder' || schema === 'VideoDecoder' || /^VideoDecoder\.(start|seek|stop|remove|getFrameData|on|off)$/.test(schema))) return supportsWebVideoDecoder()
-	if (builtInAPIs.has(schema) || supportedWebApis.has(schema)) {
-		return true
-	}
+	if (builtInAPIs.has(schema) || supportedWebApis.has(schema) || (isWebWorker && webContainerApis.has(schema))) return true
+	if (snapshotApis.has(schema) && hostEnv.getSystemInfo()) return true
 	try {
 		const nativeSchema = Object.hasOwn(nativeBackedFactorySchemas, schema)
 			? nativeBackedFactorySchemas[schema]

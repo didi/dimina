@@ -2,6 +2,7 @@ import './core/webassembly'
 import { callback, uuid } from '@dimina/common'
 import { navigateBack, navigateTo, redirectTo, reLaunch, switchTab } from './api/core/route'
 import env from './core/env'
+import { takeOpenerEventChannel } from './core/event-channel'
 import { emitGameTouch } from './core/game-events'
 import hostEnv from './core/host-env'
 import loader from './core/loader'
@@ -125,7 +126,8 @@ class Service {
 			})
 		})
 
-		this.message.on('resourceLoadFailed', ({ bridgeId, pagePath, errors = [] }) => {
+		this.message.on('resourceLoadFailed', ({ bridgeId, pagePath, eventChannelId, errors = [] }) => {
+			takeOpenerEventChannel(eventChannelId)
 			fonts.removePage(bridgeId)
 			console.error(`[service] resourceLoadFailed: bridgeId: ${bridgeId}, pagePath: ${pagePath}, errors: ${errors.join('; ')}`)
 		})
@@ -136,7 +138,7 @@ class Service {
 
 	onAppMsg() {
 		// 双线程资源就绪后创建首个页面实例
-		const startPage = (msg) => {
+		const startPage = (msg, openerEventChannel) => {
 			const { bridgeId, pagePath, query, resourceLoadId, stackId } = msg
 			if (runtime.isMiniGame()) {
 				return
@@ -159,6 +161,7 @@ class Service {
 				path: pagePath,
 				query,
 				stackId,
+				openerEventChannel,
 				deferInitialData: true,
 				deferPageLoad: true,
 			})
@@ -178,12 +181,13 @@ class Service {
 			page?.sendInitialData()
 		}
 		this.message.on('resourceLoaded', (msg) => {
+			const openerEventChannel = takeOpenerEventChannel(msg.eventChannelId)
 			const prepared = fonts.preparePage(msg.bridgeId)
 			const page = fonts.pages.get(msg.bridgeId)
 			if (prepared) prepared.then(() => {
-				if (fonts.pages.get(msg.bridgeId) === page) startPage(msg)
+				if (fonts.pages.get(msg.bridgeId) === page) startPage(msg, openerEventChannel)
 			})
-			else startPage(msg)
+			else startPage(msg, openerEventChannel)
 		})
 
 		this.message.on('appShow', (options) => {
@@ -239,6 +243,7 @@ class Service {
 		})
 
 		this.message.on('pageUnload', (msg) => {
+			takeOpenerEventChannel(msg.eventChannelId)
 			fonts.removePage(msg.bridgeId)
 			// 页面销毁时执行
 			runtime.pageUnload(msg)

@@ -48,7 +48,7 @@ describe('destroying a MiniApp while navigateTo() has an in-flight webview creat
 	let mount: HTMLElement
 
 	beforeEach(() => {
-		installFetchMock()
+		installFetchMock(['pages/detail/index'])
 		resetFakeWorker()
 		mount = document.createElement('div')
 		document.body.appendChild(mount)

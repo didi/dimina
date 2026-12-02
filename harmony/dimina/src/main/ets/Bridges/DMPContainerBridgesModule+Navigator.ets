@@ -74,12 +74,15 @@ export class DMPContainerBridgesModuleNavigator extends DMPContainerBridgesModul
   reLaunch(data: DMPMap, callback: DMPBridgeCallback) {
     DMPLogger.d("reLaunch", data.toStr())
     const navigator = this.app.navigatorManager.getCurNavigator()
-    if (navigator) {
-      let url: string = data.get('url')
-      let routerParam = DataTransformer.parse(url)
-      navigator.relaunchTo(routerParam)
+    if (!navigator) {
+      this.invokeFailureCallback(callback, null, 'reLaunch:fail no current navigator')
+      return
     }
-    this.invokeSuccessCallback(callback, null);
+    const routerParam = this.routeParams('reLaunch', data, callback)
+    if (!routerParam) return
+    navigator.relaunchTo(routerParam)
+      .then((): void => this.invokeSuccessCallback(callback, null))
+      .catch((error: Error): void => this.invokeFailureCallback(callback, null, `reLaunch:fail ${error.message}`))
   }
 
   navigateTo(data: DMPMap, callback: DMPBridgeCallback) {
@@ -89,8 +92,10 @@ export class DMPContainerBridgesModuleNavigator extends DMPContainerBridgesModul
       this.invokeFailureCallback(callback, null, 'navigateTo:fail no current navigator')
       return
     }
-    let url: string = data.get('url')
-    let routerParam = DataTransformer.parse(url)
+    const routerParam = this.routeParams('navigateTo', data, callback)
+    if (!routerParam) return
+    const eventChannelId = data.getString('eventChannelId')
+    if (eventChannelId) routerParam.set('eventChannelId', eventChannelId)
     navigator.navigateTo(routerParam)
       .then(() => {
         this.invokeSuccessCallback(callback, null)
@@ -108,8 +113,8 @@ export class DMPContainerBridgesModuleNavigator extends DMPContainerBridgesModul
       this.invokeFailureCallback(callback, null, 'redirectTo:fail no current navigator')
       return
     }
-    let url: string = data.get('url')
-    let routerParam = DataTransformer.parse(url)
+    const routerParam = this.routeParams('redirectTo', data, callback)
+    if (!routerParam) return
     navigator.redirectTo(routerParam)
       .then(() => {
         this.invokeSuccessCallback(callback, null)
@@ -156,8 +161,8 @@ export class DMPContainerBridgesModuleNavigator extends DMPContainerBridgesModul
       this.invokeFailureCallback(callback, null, 'switchTab:fail no current navigator')
       return
     }
-    let url: string = data.get('url')
-    let routerParam = DataTransformer.parse(url)
+    const routerParam = this.routeParams('switchTab', data, callback)
+    if (!routerParam) return
     navigator.switchTab(routerParam)
       .then(() => {
         this.invokeSuccessCallback(callback, null)
@@ -166,6 +171,19 @@ export class DMPContainerBridgesModuleNavigator extends DMPContainerBridgesModul
         // 错误信息源自 DMPNavigator.switchTab：目标不在 tabBar.list / 栈空 / event emit 失败
         this.invokeFailureCallback(callback, null, err?.message ?? 'switchTab:fail')
       })
+  }
+
+  private routeParams(name: string, data: DMPMap, callback: DMPBridgeCallback): DMPMap | undefined {
+    const url = data.getString('url')
+    if (!url) {
+      this.invokeFailureCallback(callback, null, `${name}:fail URL cannot be empty`)
+      return undefined
+    }
+    const params = DataTransformer.parse(url)
+    const pagePath = params.getString('pagePath')
+    if (pagePath && this.app.bundleManager.getJsAppModuleConfig()?.isContainsPage(pagePath)) return params
+    this.invokeFailureCallback(callback, null, `${name}:fail page "${url.replace(/^\/+/, '')}" is not found`)
+    return undefined
   }
 
   applyUpdate(data: DMPMap, callback: DMPBridgeCallback) {

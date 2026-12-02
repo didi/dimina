@@ -1,6 +1,8 @@
-import { createRequestResult, decodeRequestData } from './request-wire.js'
+import { createRequestResult, createResponseMetadata, decodeRequestData, STREAM_CONTENT_TYPE } from './request-wire.js'
 import http from 'node:http'
 import https from 'node:https'
+import { Transform } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { fileURLToPath } from 'node:url'
 
 import axios from 'axios'
@@ -16,8 +18,28 @@ import {
 
 const MAX_REQUEST_BODY_BYTES = 1024 * 1024
 const MAX_RESPONSE_BODY_BYTES = 10 * 1024 * 1024
+const MAX_DOWNLOAD_BODY_BYTES = 200 * 1024 * 1024
 const ALLOWED_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'DELETE', 'PATCH'])
 const ALLOWED_RESPONSE_TYPES = new Set(['json', 'text', 'arraybuffer'])
+
+function streamResponse(response, res, limit, signal) {
+	if (Number(response.headers?.['content-length']) > limit) {
+		response.data.destroy()
+		throw new Error('proxy response exceeds the size limit')
+	}
+	let total = 0
+	const limitBytes = new Transform({
+		transform(chunk, _encoding, done) {
+			total += chunk.byteLength
+			if (total > limit) done(new Error('proxy response exceeds the size limit'))
+			else done(null, chunk)
+		},
+	})
+	// A JSON line carries upstream metadata, followed by the unmodified bytes.
+	res.set({ 'Content-Type': STREAM_CONTENT_TYPE, 'Cache-Control': 'no-store' })
+	res.write(`${JSON.stringify(createResponseMetadata(response))}\n`)
+	return pipeline(response.data, limitBytes, res, { signal })
+}
 
 export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOWED_ORIGINS } = {}) {
 	const app = express()
@@ -34,6 +56,9 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 	const httpsAgent = new https.Agent({ lookup: safeLookup })
 
 	app.post('/proxy', async (req, res) => {
+		const controller = new AbortController()
+		const abortOnDisconnect = () => { if (!res.writableFinished) controller.abort() }
+		res.once('close', abortOnDisconnect)
 		try {
 			const {
 				url,
@@ -44,6 +69,7 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 				responseType = 'json',
 				dataType = 'json',
 				wireEnvelope = false,
+				streamEnvelope,
 			} = req.body ?? {}
 
 			const normalizedMethod = String(method).toUpperCase()
@@ -53,6 +79,7 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 			if (!ALLOWED_RESPONSE_TYPES.has(responseType)) {
 				return res.status(400).json({ error: 'Invalid response type' })
 			}
+			const streamed = streamEnvelope === 'request' || (streamEnvelope === 'download' && normalizedMethod === 'GET')
 
 			const target = await assertSafeTarget(url)
 			const parsedTimeout = Number.parseInt(timeout, 10)
@@ -64,13 +91,14 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 				method: normalizedMethod,
 				url: target.href,
 				timeout: boundedTimeout,
+				signal: controller.signal,
 				headers: {
 					'Content-Type': 'application/json',
 					...sanitizeRequestHeaders(header),
 				},
 				...(!['GET', 'HEAD'].includes(normalizedMethod) && { data: decodeRequestData(data) }),
 				...(normalizedMethod === 'GET' && data && { params: data }),
-				responseType: wireEnvelope ? 'arraybuffer' : responseType,
+				responseType: streamed ? 'stream' : wireEnvelope ? 'arraybuffer' : responseType,
 				validateStatus: () => true,
 				// Redirects must be validated independently; disabling them prevents
 				// a public endpoint from redirecting the proxy into a private network.
@@ -82,6 +110,11 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 				httpsAgent,
 			})
 
+			if (streamed) {
+				const maxBytes = streamEnvelope === 'download' ? MAX_DOWNLOAD_BODY_BYTES : MAX_RESPONSE_BODY_BYTES
+				await streamResponse(response, res, maxBytes, controller.signal)
+				return
+			}
 			if (wireEnvelope) {
 				return res.json(createRequestResult(response, dataType, responseType))
 			}
@@ -102,6 +135,8 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 			}
 		}
 		catch (error) {
+			if (res.destroyed || controller.signal.aborted) return
+			if (res.headersSent) { res.destroy(); return }
 			const statusCode = error.response?.status || (error.code === 'DIMINA_UNSAFE_TARGET' ? 403 : 500)
 			const errorMessage = error.response?.data?.message || error.message || 'Internal Server Error'
 
@@ -110,6 +145,9 @@ export function createProxyApp({ allowedOrigins = process.env.DIMINA_PROXY_ALLOW
 				status: statusCode,
 				timestamp: new Date().toISOString(),
 			})
+		}
+		finally {
+			res.removeListener('close', abortOnDisconnect)
 		}
 	})
 

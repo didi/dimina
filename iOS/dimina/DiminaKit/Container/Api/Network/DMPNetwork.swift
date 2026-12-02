@@ -18,6 +18,7 @@ class DMPNetwork {
     
     // Singleton instance for shared network operations
     static let shared = DMPNetwork()
+    private let downloadQueue = DispatchQueue(label: "dimina.network.download", qos: .utility)
     
     // Private initializer to prevent direct instantiation
     private init() {}
@@ -35,6 +36,7 @@ class DMPNetwork {
      * @param fail Callback for request failure
      * @param complete Callback for request completion
      */
+    @discardableResult
     func request(
         url: String,
         method: HTTPMethod,
@@ -42,9 +44,11 @@ class DMPNetwork {
         header: [String: String]?,
         timeout: TimeInterval,
         dataType: String,
+        headersReceived: (@Sendable (HTTPURLResponse) -> Void)? = nil,
+        chunkReceived: (@Sendable (Data) -> Void)? = nil,
         success: @escaping (Data?, Int, [String: String], [String]) -> Void,
         fail: @escaping (String, Int?) -> Void
-    ) {
+    ) -> Request? {
         // 默认为application/json
         var headers: HTTPHeaders = header.map { HTTPHeaders($0) } ?? []
         if headers["content-type"] == nil {
@@ -52,7 +56,11 @@ class DMPNetwork {
         }
         
         // 创建请求配置
-        var request = URLRequest(url: URL(string: url)!)
+        guard let parsedURL = URL(string: url) else {
+            fail("request:fail invalid url", nil)
+            return nil
+        }
+        var request = URLRequest(url: parsedURL)
         request.method = method
         request.headers = headers
         request.timeoutInterval = timeout
@@ -74,7 +82,7 @@ class DMPNetwork {
                         request.httpBody = jsonData
                     } catch {
                         fail("request:fail invalid JSON data", nil)
-                        return
+                        return nil
                     }
                 }
             } else if contentType.contains("application/x-www-form-urlencoded") {
@@ -89,35 +97,48 @@ class DMPNetwork {
             }
         }
         
-        // 使用Alamofire发送请求
-        AF.request(request)
-            .responseData { response in
-                switch response.result {
-                case .success(let data):
-                    // 提取响应头
-                    let responseHeaders = response.response?.allHeaderFields as? [String: String] ?? [:]
-                    
-                    // 提取Cookie（以字符串数组形式返回）
-                    var cookies: [String] = []
-                    if let cookieHeader = responseHeaders["Set-Cookie"] {
-                        cookies = cookieHeader.components(separatedBy: "; ")
-                    }
-                    
-                    // 正确获得状态码
-                    let statusCode = response.response?.statusCode ?? 200
-                    success(data, statusCode, responseHeaders, cookies)
-                    
-                case .failure(let error):
-                    // 错误处理，从AF.Error中获取错误码
-                    let statusCode = error.responseCode
-                    
-                    // 构建错误信息
-                    let errorMessage = "request:fail \(error.localizedDescription)"
-                    fail(errorMessage, statusCode)
-                }
-                
+        let complete: (Data, HTTPURLResponse?) -> Void = { data, response in
+            success(data, response?.statusCode ?? 200, Self.headers(response), Self.cookies(response))
+        }
+        func reportFailure(_ error: AFError) {
+            let message = error.isExplicitlyCancelledError ? "abort" : error.localizedDescription
+            fail("request:fail \(message)", error.responseCode)
+        }
 
+        if let chunkReceived {
+            let buffer = StreamBuffer()
+            let transfer = AF.streamRequest(request, shouldAutomaticallyResume: false)
+            if let headersReceived { transfer.onHTTPResponse(perform: headersReceived) }
+            return transfer.responseStream { stream in
+                switch stream.event {
+                case .stream(.success(let data)):
+                    buffer.data.append(data)
+                    chunkReceived(data)
+                case .complete(let result):
+                    if let error = result.error { reportFailure(error) }
+                    else { complete(buffer.data, result.response) }
+                }
+            }.resume()
+        }
+
+        let transfer = AF.request(request, shouldAutomaticallyResume: false)
+        if let headersReceived { transfer.onHTTPResponse(perform: headersReceived) }
+        return transfer.responseData(emptyResponseCodes: Set(100..<600)) { response in
+            switch response.result {
+            case .success(let data): complete(data, response.response)
+            case .failure(let error): reportFailure(error)
             }
+        }.resume()
+    }
+
+    static func headers(_ response: HTTPURLResponse?) -> [String: String] {
+        response?.allHeaderFields.reduce(into: [:]) { fields, entry in
+            fields[String(describing: entry.key)] = String(describing: entry.value)
+        } ?? [:]
+    }
+
+    static func cookies(_ response: HTTPURLResponse?) -> [String] {
+        response?.value(forHTTPHeaderField: "Set-Cookie")?.components(separatedBy: "; ") ?? []
     }
     
     /**
@@ -130,14 +151,21 @@ class DMPNetwork {
      * @param success Callback with the HTTP status code after saving the file
      * @param fail Callback for download failure
      */
+    @discardableResult
     func downloadFile(
         url: String,
         header: [String: String]?,
         timeout: TimeInterval,
         filePath: String,
+        headersReceived: (@Sendable (HTTPURLResponse) -> Void)? = nil,
+        progress: (@Sendable (Int, Int64, Int64) -> Void)? = nil,
         success: @escaping (Int) -> Void,
         fail: @escaping (String) -> Void
-    ) {
+    ) -> Request? {
+        if let headersReceived, let progress {
+            return streamDownload(url: url, header: header, timeout: timeout, filePath: filePath,
+                                  headersReceived: headersReceived, progress: progress, success: success, fail: fail)
+        }
         let destination: DownloadRequest.Destination = { _, _ in
             (URL(fileURLWithPath: filePath), [.createIntermediateDirectories, .removePreviousFile])
         }
@@ -146,7 +174,7 @@ class DMPNetwork {
         let headers: HTTPHeaders? = header.map { HTTPHeaders($0) }
         
         // 开始下载
-        AF.download(url, method: .get, headers: headers, requestModifier: { request in
+        return AF.download(url, method: .get, headers: headers, requestModifier: { request in
             request.timeoutInterval = timeout
         }, to: destination)
         .responseURL { response in
@@ -163,6 +191,120 @@ class DMPNetwork {
             }
             
 
+        }
+    }
+
+    private func streamDownload(
+        url: String,
+        header: [String: String]?,
+        timeout: TimeInterval,
+        filePath: String,
+        headersReceived: @escaping @Sendable (HTTPURLResponse) -> Void,
+        progress: @escaping @Sendable (Int, Int64, Int64) -> Void,
+        success: @escaping (Int) -> Void,
+        fail: @escaping (String) -> Void
+    ) -> Request? {
+        guard let parsedURL = URL(string: url) else {
+            fail("downloadFile:fail invalid url")
+            return nil
+        }
+        let sink: DownloadSink
+        do {
+            sink = try DownloadSink(destination: URL(fileURLWithPath: filePath))
+        } catch {
+            fail("downloadFile:fail \(error.localizedDescription)")
+            return nil
+        }
+        var request = URLRequest(url: parsedURL, timeoutInterval: timeout)
+        request.headers = header.map { HTTPHeaders($0) } ?? []
+        return AF.streamRequest(request, shouldAutomaticallyResume: false)
+            .onHTTPResponse(on: downloadQueue) { response in
+                sink.expected = max(0, response.expectedContentLength)
+                DispatchQueue.main.async { headersReceived(response) }
+            }
+            .responseStream(on: downloadQueue) { stream in
+                switch stream.event {
+                case .stream(.success(let data)):
+                    guard sink.failure == nil else { return }
+                    do {
+                        try sink.write(data)
+                        let (written, expected) = (sink.written, sink.expected)
+                        let percent = expected > 0 ? Int(min(Double(written) / Double(expected) * 100, 100)) : 0
+                        DispatchQueue.main.async { progress(percent, written, expected) }
+                    } catch {
+                        sink.failure = error
+                        stream.cancel()
+                    }
+                case .complete(let result):
+                    do {
+                        if let error = sink.failure ?? result.error { throw error }
+                        try sink.commit()
+                        let (written, expected) = (sink.written, sink.expected)
+                        DispatchQueue.main.async {
+                            if expected == 0 { progress(100, written, written) }
+                            success(result.response?.statusCode ?? 200)
+                        }
+                    } catch {
+                        sink.discard()
+                        let message = (error as? AFError)?.isExplicitlyCancelledError == true ? "abort" : error.localizedDescription
+                        DispatchQueue.main.async { fail("downloadFile:fail \(message)") }
+                    }
+                }
+            }.resume()
+    }
+
+    // Alamofire delivers request stream callbacks serially on its main callback queue.
+    private final class StreamBuffer: @unchecked Sendable {
+        var data = Data()
+    }
+
+    // Accessed by the serial download queue after initialization.
+    private final class DownloadSink: @unchecked Sendable {
+        private static let sizeLimit: Int64 = 200 * 1024 * 1024
+        private let destination: URL
+        private let temporary: URL
+        private let file: FileHandle
+        private(set) var written: Int64 = 0
+        var expected: Int64 = 0
+        var failure: Error?
+
+        init(destination: URL) throws {
+            self.destination = destination
+            let directory = destination.deletingLastPathComponent()
+            temporary = directory.appendingPathComponent(".download-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            guard FileManager.default.createFile(atPath: temporary.path, contents: nil) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            do {
+                file = try FileHandle(forWritingTo: temporary)
+            } catch {
+                try? FileManager.default.removeItem(at: temporary)
+                throw error
+            }
+        }
+
+        func write(_ data: Data) throws {
+            guard written + Int64(data.count) <= Self.sizeLimit else {
+                throw CocoaError(.fileWriteOutOfSpace, userInfo: [NSLocalizedDescriptionKey: "file exceeds 200 MB"])
+            }
+            try file.write(contentsOf: data)
+            written += Int64(data.count)
+        }
+
+        func commit() throws {
+            try file.close()
+            let files = FileManager.default
+            if files.fileExists(atPath: destination.path) {
+                _ = try files.replaceItemAt(destination, withItemAt: temporary)
+            } else {
+                try files.moveItem(at: temporary, to: destination)
+            }
+        }
+
+        func discard() {
+            try? file.close()
+            try? FileManager.default.removeItem(at: temporary)
         }
     }
     

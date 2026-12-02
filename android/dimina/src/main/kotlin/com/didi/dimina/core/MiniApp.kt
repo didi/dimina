@@ -109,6 +109,7 @@ class MiniApp private constructor() {
     private val videoDecoderApi = VideoDecoderApi()
     private val localNetworkApi = LocalNetworkApi()
     private val deviceNetworkApi = com.didi.dimina.api.device.NetworkApi()
+    private val httpNetworkApi = com.didi.dimina.api.network.NetworkApi()
     private val locationApi = LocationApi()
     private val fileApi = FileApi()
     private val updateCheckRegistry = UpdateCheckRegistry()
@@ -141,7 +142,9 @@ class MiniApp private constructor() {
      *
      * @param miniProgram The MiniProgram to open
      */
-    fun openApp(context: Activity, miniProgram: MiniProgram) {
+    fun openApp(context: Activity, miniProgram: MiniProgram) = openApp(context, miniProgram, null)
+
+    internal fun openApp(context: Activity, miniProgram: MiniProgram, eventChannelId: String?) {
         val appId = miniProgram.appId
         if (miniProgram.root) RuntimeDiagnostics.launch("launch-start", appId, miniProgram.path)
         var createdRuntimeForLaunch = false
@@ -151,7 +154,7 @@ class MiniApp private constructor() {
             val alreadyRunning = isRunning(appId)
             getOrCreateJsCore(appId, context)
             createdRuntimeForLaunch = !alreadyRunning
-            DiminaActivity.openMiniProgram(context, miniProgram)
+            DiminaActivity.openMiniProgram(context, miniProgram, eventChannelId)
         } catch (error: Exception) {
             if (miniProgram.root) {
                 RuntimeDiagnostics.launch("launch-failed", appId, miniProgram.path, failure = "host-launch")
@@ -353,7 +356,7 @@ class MiniApp private constructor() {
         NativeComponentApi().registerWith(apiRegistry)
 
         // network
-        com.didi.dimina.api.network.NetworkApi().registerWith(apiRegistry)
+        httpNetworkApi.registerWith(apiRegistry)
         localNetworkApi.registerWith(apiRegistry)
         com.didi.dimina.api.network.WebSocketApi().registerWith(apiRegistry)
 
@@ -586,6 +589,7 @@ class MiniApp private constructor() {
         bluetoothApi.clearApp(appId)
         localNetworkApi.clearApp(appId)
         deviceNetworkApi.clearApp(appId)
+        httpNetworkApi.clearApp(appId)
         locationApi.clearApp(appId)
         fileApi.clearApp(appId)
         videoDecoderApi.clearApp(appId)
@@ -618,6 +622,7 @@ class MiniApp private constructor() {
         // Also discard owner state with no live runtime; clear() installed each runtime's barrier.
         com.didi.dimina.api.network.WebSocketManager.shared.disposeAllAsync()
         deviceNetworkApi.clearAll()
+        httpNetworkApi.clearAll()
         locationApi.clearAll()
         fileApi.clearAll()
 
@@ -633,6 +638,7 @@ class MiniApp private constructor() {
     fun destroy() {
         fileApi.clearAll()
         videoDecoderApi.clearAll()
+        httpNetworkApi.clearAll()
         // Clear API resources
         apiRegistry.clear()
     }

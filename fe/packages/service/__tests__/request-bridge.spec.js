@@ -54,7 +54,8 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 		})
 		request(options)
 		const params = hostParams()
-		expect(params.url).toBe('https://example.com/bill?existing=a%2Cb&transType=20%2C30&list=%E7%94%B2&list=a%2Bb')
+		const list = method === 'GET' ? 'list=%5B%22%E7%94%B2%22%2C%22a%2Bb%22%5D' : 'list=%E7%94%B2&list=a%2Bb'
+		expect(params.url).toBe(`https://example.com/bill?existing=a%2Cb&transType=20%2C30&${list}`)
 		expect(params.method).toBe(method)
 		expect(params).not.toHaveProperty('data')
 		expect(params.header).toEqual(options.header)

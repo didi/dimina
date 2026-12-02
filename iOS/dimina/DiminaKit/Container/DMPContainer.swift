@@ -20,6 +20,7 @@ public class DMPContainer {
     private weak var app: DMPApp?
     private var loadStatusMap: [Int: ResourceLoadType] = [:]
     var isNavigating: Bool = false
+    let networkTransfers = NetworkTransferTasks()
 
     /// 宿主注册的第三方扩展模块，key = moduleName
     var extModules: [String: DMPExtModuleHandler] = [:]
@@ -58,6 +59,7 @@ public class DMPContainer {
     /// host-registered extension modules available for the next launch.
     func resetForReload() {
         clearExtSubscriptions()
+        networkTransfers.dispose()
         loadStatusMap.removeAll()
         isNavigating = false
     }

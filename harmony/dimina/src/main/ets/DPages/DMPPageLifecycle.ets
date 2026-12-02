@@ -49,11 +49,12 @@ export class DMPPageLifecycle implements DMPPageLifecycleLike {
   }
 
   onUnload(webviewId: number) {
+    const body = new DMPMap({ bridgeId: webviewId })
+    const eventChannelId = this.app.navigatorManager.getPageRecordById(webviewId)?.params?.getString('eventChannelId')
+    if (eventChannelId) body.set('eventChannelId', eventChannelId)
     const msg: DMPMap = new DMPMap({
       type: 'pageUnload',
-      body: {
-        bridgeId: webviewId
-      }
+      body
     })
     DMPChannelProxyNext.ContainerToService(msg, this.app.appIndex)
   }

@@ -211,4 +211,18 @@ describe('Web FileSystemManager.saveFile', () => {
 		})
 		expect(globalThis.fetch).not.toHaveBeenCalled()
 	})
+
+	it('stores downloaded bytes directly in the selected app-private path without refetching', async () => {
+		const app = new MiniApp({ appId: 'wx-download', pagePath: 'pages/index/index', virtualFilePrefix: 'host-file://' })
+		const filePath = 'host-file://usr/downloads/result.bin'
+		const bytes = new Blob([Uint8Array.of(0, 128, 255)])
+		const signal = new AbortController().signal
+		await expect(app.saveNetworkDownload(bytes as unknown as globalThis.Blob, filePath, signal)).resolves.toEqual({ filePath })
+		const writable = root.directories.get('dimina-file-system')
+			?.directories.get('wx-download')?.directories.get('usr')?.directories.get('downloads')
+			?.files.get('result.bin')?.writable
+		expect(writable?.closed).toBe(true)
+        expect(Array.from(await writable!.writes[0].bytes())).toEqual([0, 128, 255])
+		expect(globalThis.fetch).not.toHaveBeenCalled()
+	})
 })

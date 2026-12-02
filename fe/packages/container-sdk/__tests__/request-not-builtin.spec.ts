@@ -105,4 +105,26 @@ describe('MiniApp.request 不再是内置实现', () => {
 		expect(handler).toHaveBeenCalledWith({ url: 'https://example.com' }, undefined)
 		expect(fetchSpy).not.toHaveBeenCalled()
 	}, 10000)
+
+	it('advertises event and abort capabilities only for opted-in handlers and cancels the matching app task', async () => {
+		const container = createContainer({ mount })
+		container.registerApi('request', Object.assign(vi.fn(), { supportsNetworkTask: true }))
+		container.registerApi('downloadFile', vi.fn())
+		const workerIndex = FakeWorker.instances.length
+		const miniApp = await container.openApp({ appId: 'wx-tracked-tasks', path: 'pages/index/index' })
+		const worker = await waitForWorker(workerIndex)
+		const configuration = JSON.parse(worker.options.name)
+		expect(configuration.webApiCapabilities).toEqual(expect.arrayContaining(['request', 'downloadFile', 'RequestTask', 'abortNetworkTask']))
+		expect(configuration.webApiCapabilities).not.toContain('DownloadTask')
+
+		const first = new AbortController(), second = new AbortController()
+		miniApp.trackNetworkTask('first', first)
+		const untrack = miniApp.trackNetworkTask('second', second)
+		miniApp.invokeApi('abortNetworkTask', { __diminaTaskId: 'first' })
+		expect(first.signal.aborted).toBe(true)
+		expect(second.signal.aborted).toBe(false)
+		untrack?.()
+		miniApp.invokeApi('abortNetworkTask', { __diminaTaskId: 'second' })
+		expect(second.signal.aborted).toBe(false)
+	})
 })

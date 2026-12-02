@@ -11,6 +11,7 @@ export class DMPWorkerModuleManager extends DMPModuleManager {
   exportModules: Map<string, DMPExportModule>;
   app: WorkerAppData;
   private fileModule: DMPContainerBridgesModuleFile;
+  private httpModule: DMPContainerBridgesModuleHttp;
   private videoDecoderModule: DMPContainerBridgesModuleVideoDecoder;
 
   constructor(app: WorkerAppData) {
@@ -19,7 +20,8 @@ export class DMPWorkerModuleManager extends DMPModuleManager {
     this.exportModules = new Map();
     const module = new DMPExportModule('DMPContainerBridgesModule', 'DMPContainerBridgesModule')
     this.exportModules['DMPContainerBridgesModule'] = module
-    this.registerModule(new DMPContainerBridgesModuleHttp(app))
+    this.httpModule = new DMPContainerBridgesModuleHttp(app)
+    this.registerModule(this.httpModule)
     this.registerModule(new DMPContainerBridgesModuleStorage(app))
     this.fileModule = new DMPContainerBridgesModuleFile(app)
     this.registerModule(this.fileModule)
@@ -29,6 +31,7 @@ export class DMPWorkerModuleManager extends DMPModuleManager {
   }
 
   dispose(): void {
+    this.httpModule.dispose()
     this.fileModule.dispose()
     this.videoDecoderModule.dispose()
   }

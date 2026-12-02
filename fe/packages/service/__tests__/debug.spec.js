@@ -67,11 +67,12 @@ it('instruments the public request API before callbacks enter the bridge', async
 	debug.installDebug(); page.id = 'a'; handlers.resourceLoaded({ bridgeId: 'a' })
 	const { request } = await import('../src/api/core/network/request')
 	const { invokeAPI } = await import('../src/api/common')
+	const { callback } = await import('@dimina/common')
 	request({ url: '/public' })
 	const [name, options] = invokeAPI.mock.lastCall
 	expect(name).toBe('request')
-	expect(options.success).toBeTypeOf('function')
-	options.success({ statusCode: 200, data: 'ok' })
+	expect(options.success).toBeTypeOf('string')
+	callback.invoke(options.success, { statusCode: 200, data: 'ok' })
 	expect(send.mock.lastCall[0].body.detail.value).toMatchObject({ url: '/public', readyState: 4, response: 'ok' })
 })
 

@@ -1,26 +1,16 @@
 import { debugRequest } from '../../../../core/debug'
-import { invokeAPI } from '@/api/common'
+import { startNetworkTask } from '../task'
 import { ARRAY_BUFFER_BASE64_KEY, base64ToArrayBuffer, encodeSocketMessage } from '../socket/shared'
 
 function prepareBinaryRequest(options) {
 	if (!options || typeof options !== 'object') return options
 	const data = encodeSocketMessage(options.data)
-	const binaryResponse = options.responseType?.toLowerCase() === 'arraybuffer'
-	if (data === options.data && !binaryResponse) return options
-	const result = { ...options, ...(data !== options.data ? { data } : {}) }
-	if (binaryResponse) {
-		for (const name of ['success', 'complete']) {
-			if (typeof options[name] !== 'function') continue
-			result[name] = (response) => {
-				const value = response?.data
-				const decoded = value && typeof value[ARRAY_BUFFER_BASE64_KEY] === 'string'
-					? { ...response, data: base64ToArrayBuffer(value[ARRAY_BUFFER_BASE64_KEY]) }
-					: response
-				options[name](decoded)
-			}
-		}
-	}
-	return result
+	return data === options.data ? options : { ...options, data }
+}
+
+function decodeBinaryResponse(response) {
+	const encoded = response?.data?.[ARRAY_BUFFER_BASE64_KEY]
+	return typeof encoded === 'string' ? { ...response, data: base64ToArrayBuffer(encoded) } : response
 }
 
 function normalizeQuery(options) {
@@ -30,9 +20,12 @@ function normalizeQuery(options) {
 		|| Object.prototype.toString.call(options.data) !== '[object Object]') return options
 
 	// Normalize once before the bridge so every host receives the same URL and no body.
-	// Arrays use repeated keys; nullish fields and array items are omitted.
 	const pairs = []
 	for (const [key, value] of Object.entries(options.data)) {
+		if (method === 'GET' && value !== null && typeof value === 'object') {
+			pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(JSON.stringify(value))}`)
+			continue
+		}
 		for (const item of Array.isArray(value) ? value : [value]) {
 			if (item !== null && item !== undefined) {
 				pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(item))}`)
@@ -76,5 +69,7 @@ function serializeFormData(options) {
  * @param {*} opts
  */
 export function request(opts) {
-	return invokeAPI('request', prepareBinaryRequest(debugRequest(serializeFormData(normalizeQuery(opts)))))
+	const options = prepareBinaryRequest(debugRequest(serializeFormData(normalizeQuery(opts))))
+	const decodeResponse = options?.responseType?.toLowerCase() === 'arraybuffer' ? decodeBinaryResponse : undefined
+	return startNetworkTask('request', options, decodeResponse)
 }

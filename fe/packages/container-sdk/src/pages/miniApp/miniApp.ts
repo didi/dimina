@@ -11,7 +11,7 @@ import { Bridge } from '../../core/bridge.js'
 import { JSCore } from '../../core/jscore.js'
 import { WebSocketManager } from '../../core/webSocketManager.js'
 import { getBrowserGeolocation, WebLocation } from '../../core/webLocation.js'
-import { readWebCompressedFile, readWebFile, readWebFileData, saveWebFile } from '../../core/webFileSystem.js'
+import { readWebCompressedFile, readWebFile, readWebFileData, saveWebFile, writeWebFileBlob } from '../../core/webFileSystem.js'
 import { DEFAULT_VIRTUAL_FILE_PREFIX, resolveStorageAdapter } from '../../config.js'
 import { mergePageConfig, queryPath, readFile, sleep, uuid } from '../../utils/util.js'
 import { Navigator } from './navigator.js'
@@ -111,7 +111,7 @@ interface TabBarConfig {
 interface AppConfigApp {
 	entryPagePath: string
 	pages: string[]
-	subPackages?: Array<{ root: string }>
+	subPackages?: Array<{ root: string, pages?: string[] }>
 	runtimeType?: 'miniProgram' | 'game'
 	window?: AppWindowConfig
 	tabBar?: TabBarConfig
@@ -170,6 +170,7 @@ interface ShowActionSheetOptions {
 
 interface NavigateOptions extends ApiCallbackOptions {
 	url: string
+	eventChannelId?: string
 }
 
 interface SetNavigationBarTitleOptions extends ApiCallbackOptions {
@@ -295,6 +296,7 @@ export class MiniApp {
 	apiRegistry: Record<string, (this: MiniApp, params?: unknown, callerBridge?: Bridge) => void>
 	webSocketManager: WebSocketManager
 	private webLocation: WebLocation
+	private readonly networkTasks = new Map<string, AbortController>()
 	/** 维护第三方扩展的持续订阅，key: `${module}_${event}`，value: unsubscribe 函数 */
 	_extSubscriptions: Map<string, (() => void) | null>
 	_windowResizeHandlers: Set<() => void>
@@ -417,6 +419,19 @@ export class MiniApp {
 	 */
 	_isTabBarPage(pagePath?: string | null): boolean {
 		return this.tabBarPaths.includes(this._normalizePagePath(pagePath))
+	}
+
+	private validateRoutePage(name: string, url: string, pagePath: string, onFail?: ApiCallback, onComplete?: ApiCallback): boolean {
+		const config = this.appConfig
+		if (config && pagePath && (Object.hasOwn(config.modules, pagePath)
+			|| config.app.pages?.some(page => this._normalizePagePath(page) === pagePath)
+			|| config.app.subPackages?.some(pkg => {
+				const root = pkg.root?.replace(/^\/+|\/+$/g, '')
+				return root && pkg.pages?.some(page => `${root}/${this._normalizePagePath(page)}` === pagePath)
+			}))) return true
+		onFail?.({ errMsg: `${name}:fail page "${url.replace(/^\/+/, '')}" is not found` })
+		onComplete?.()
+		return false
 	}
 
 	getCurrentPagePath(): string {
@@ -1144,6 +1159,7 @@ export class MiniApp {
 			runtimeType: this.runtimeType,
 			pagePath,
 			query,
+			eventChannelId: opts.eventChannelId,
 			scene,
 			referrerInfo: opts.referrerInfo ?? this.appInfo.referrerInfo,
 			pages,
@@ -1330,7 +1346,7 @@ export class MiniApp {
 	}
 
 	async navigateTo(opts: NavigateOptions): Promise<void> {
-		const { url, success, fail, complete } = opts
+		const { url, success, fail, complete, eventChannelId } = opts
 		const { query, pagePath } = queryPath(url)
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
 
@@ -1347,6 +1363,7 @@ export class MiniApp {
 			onComplete?.()
 			return
 		}
+		if (!this.validateRoutePage('navigateTo', url, pagePath, onFail, onComplete)) return
 		this.webviewAnimaEnd = false
 
 		// 失败回滚的快照必须在任何可能的变更之前拍下，不能事后假设 this.color
@@ -1363,6 +1380,7 @@ export class MiniApp {
 			const bridge = await this.createBridge({
 				pagePath,
 				query,
+				eventChannelId,
 				scene: this.appInfo.scene,
 				jscore: this.jscore,
 				isRoot: false,
@@ -1439,6 +1457,7 @@ export class MiniApp {
 	reLaunch(opts: NavigateOptions): void {
 		const { url, success, fail, complete } = opts
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
+		const { query, pagePath } = queryPath(url)
 
 		// 防抖处理
 		if (!this.webviewAnimaEnd) {
@@ -1446,12 +1465,10 @@ export class MiniApp {
 			onComplete?.()
 			return
 		}
+		if (!this.validateRoutePage('reLaunch', url, pagePath, onFail, onComplete)) return
 		this.webviewAnimaEnd = false
 
-		const { query, pagePath } = queryPath(url)
-
 		try {
-			// 检查页面路径是否存在
 			const pageConfig = this.appConfig!.modules[pagePath]
 			// 合并页面配置
 			const mergeConfig = mergePageConfig(this.appConfig!.app, pageConfig)
@@ -1574,6 +1591,7 @@ export class MiniApp {
 			onComplete?.()
 			return
 		}
+		if (!this.validateRoutePage('redirectTo', url, pagePath, onFail, onComplete)) return
 		this.webviewAnimaEnd = false
 
 		try {
@@ -1716,19 +1734,18 @@ export class MiniApp {
 	 */
 	async switchTab(opts: NavigateOptions): Promise<void> {
 		const { url, success, fail, complete } = opts
-		const { query, pagePath } = queryPath(url)
+		const { pagePath } = queryPath(url)
 		const targetPath = this._normalizePagePath(pagePath)
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
-
-		if (!this._isTabBarPage(targetPath)) {
-			onFail?.({ errMsg: `switchTab:fail not a tabBar page: ${targetPath}` })
-			onComplete?.()
-			return
-		}
-
 		// 防抖处理：避免与 navigateTo / navigateBack 动画并发
 		if (!this.webviewAnimaEnd) {
 			onFail?.({ errMsg: 'switchTab:fail busy' })
+			onComplete?.()
+			return
+		}
+		if (!this.validateRoutePage('switchTab', targetPath, targetPath, onFail, onComplete)) return
+		if (!this._isTabBarPage(targetPath)) {
+			onFail?.({ errMsg: `switchTab:fail not a tabBar page: ${targetPath}` })
 			onComplete?.()
 			return
 		}
@@ -1765,7 +1782,7 @@ export class MiniApp {
 			if (!targetBridge) {
 				targetBridge = await this.createBridge({
 					pagePath: targetPath,
-					query,
+					query: {},
 					scene: this.appInfo.scene,
 					jscore: this.jscore,
 					isRoot: true,
@@ -2487,6 +2504,8 @@ export class MiniApp {
 		this._destroyAbortController.abort()
 		this.webSocketManager.destroy()
 		this.webLocation.destroy()
+		for (const controller of this.networkTasks.values()) controller.abort()
+		this.networkTasks.clear()
 
 		let extUnsubscribeError: unknown
 		for (const unsubscribe of this._extSubscriptions.values()) {
@@ -2559,6 +2578,35 @@ export class MiniApp {
 			// eslint-disable-next-line no-throw-literal
 			throw extUnsubscribeError
 		}
+	}
+
+	/** Associate a registered host handler's transport with its service task. */
+	trackNetworkTask(taskId: unknown, controller: AbortController): (() => void) | undefined {
+		if (typeof taskId !== 'string' || !(controller instanceof AbortController)) return
+		if (this._destroyed) { controller.abort(); return }
+		this.networkTasks.get(taskId)?.abort()
+		this.networkTasks.set(taskId, controller)
+		return () => {
+			if (this.networkTasks.get(taskId) === controller) this.networkTasks.delete(taskId)
+		}
+	}
+
+	abortNetworkTask({ __diminaTaskId }: { __diminaTaskId?: string } = {}): void {
+		if (!__diminaTaskId) return
+		const controller = this.networkTasks.get(__diminaTaskId)
+		this.networkTasks.delete(__diminaTaskId)
+		controller?.abort()
+	}
+
+	async saveNetworkDownload(blob: Blob, filePath: string | undefined, signal: AbortSignal): Promise<{ filePath: string } | { tempFilePath: string }> {
+		if (signal.aborted || this._destroyed) throw new Error('abort')
+		if (filePath !== undefined) {
+			await writeWebFileBlob(this.appId, filePath, blob, this.appInfo.virtualFilePrefix, signal)
+			return { filePath }
+		}
+		const tempFilePath = URL.createObjectURL(blob)
+		this._tempObjectUrls.add(tempFilePath)
+		return { tempFilePath }
 	}
 
 	connectSocket(opts: ApiParams = {}): void {

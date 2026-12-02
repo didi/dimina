@@ -43,7 +43,7 @@ describe('destroying a MiniApp while navigateBack() is still awaiting its transi
 	let mount: HTMLElement
 
 	beforeEach(() => {
-		installFetchMock()
+		installFetchMock(['pages/detail/index'])
 		resetFakeWorker()
 		mount = document.createElement('div')
 		document.body.appendChild(mount)

@@ -7,6 +7,7 @@ import { invokeAPI } from '../../api/common'
 import message from '../../core/message'
 import runtime from '../../core/runtime'
 import { applyDataUpdates, invokeDataObservers, invokePropertyChanges } from '../../core/data-update'
+import { emptyEventChannel } from '../../core/event-channel'
 import { invokeSafely, invokeSafelyAll } from '../../core/safe-callback'
 import { beginUpdateBatch, createUpdateCallback, endUpdateBatch, enqueueUpdate } from '../../core/update-queue'
 import { deepEqual, isChildComponent, matchComponent, resolveComponentExport, resolveEventBinding, syncUpdateChildrenProps } from '../../core/utils'
@@ -525,6 +526,11 @@ export class Component {
 	 */
 	createSelectorQuery() {
 		return createSelectorQuery().in(this)
+	}
+
+	getOpenerEventChannel() {
+		if (this.__isComponent__) return runtime.getPageInstance(this.bridgeId)?.getOpenerEventChannel() ?? emptyEventChannel
+		return this.opts.openerEventChannel ?? emptyEventChannel
 	}
 
 	/**

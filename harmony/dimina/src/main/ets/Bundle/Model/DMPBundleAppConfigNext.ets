@@ -87,14 +87,21 @@ export class DMPBundleAppConfigNext {
   }
 
   public getRootPackage(pagePath: string): string {
-    return this.moduleMaps.get(pagePath)?.root ?? "main";
+    return this.moduleMaps.get(pagePath)?.root ?? this.getDeclaredSubpackageRoot(pagePath) ?? "main";
   }
 
   public isContainsPage(pagePath: string): boolean {
-    if (this.moduleMaps.get(pagePath)) {
-      return true;
+    if (!pagePath) return false;
+    if (this.moduleMaps.has(pagePath) || this.pages?.some(page => page.replace(/^\/+/, '') === pagePath)) return true;
+    return this.getDeclaredSubpackageRoot(pagePath) !== undefined;
+  }
+
+  private getDeclaredSubpackageRoot(pagePath: string): string | undefined {
+    for (const pkg of this.subPackages ?? []) {
+      const root = pkg.root?.replace(/^\/+|\/+$/g, '');
+      if (root && pkg.pages?.some(page => `${root}/${page.replace(/^\/+/, '')}` === pagePath)) return root;
     }
-    return false;
+    return undefined;
   }
 
   public getModuleConfig(pagePath: string): ModuleConfig | undefined | null {

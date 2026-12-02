@@ -194,7 +194,7 @@ class Runtime {
 	 * @param {*} opts
 	 */
 	createInstance(opts) {
-		const { bridgeId, moduleId, path, query, eventAttr, pageId, parentId, ownerId, properties, propertyNames, targetInfo, stackId, isCustomTabBar = false, deferInitialData = false, deferPageLoad = false } = opts
+		const { bridgeId, moduleId, path, query, eventAttr, pageId, parentId, ownerId, properties, propertyNames, targetInfo, stackId, openerEventChannel, isCustomTabBar = false, deferInitialData = false, deferPageLoad = false } = opts
 
 		const module = loader.getModuleByPath(path)
 		if (!module) {
@@ -213,6 +213,7 @@ class Runtime {
 				path,
 				isCustomTabBar,
 				query,
+				openerEventChannel,
 				eventAttr,
 				pageId,
 				parentId,
@@ -239,6 +240,7 @@ class Runtime {
 				moduleId,
 				path,
 				query,
+				openerEventChannel,
 			})
 			this.instances[bridgeId][moduleId] = page
 			router.push(page, stackId)

@@ -56,6 +56,10 @@ class DMPChannelProxy {
                     transMsg.set("body", body.toDictionary())
 
                     Task { @MainActor in
+                        if let eventChannelId = app.getNavigator()?.pageRecord(webViewId: webViewId)?.eventChannelId {
+                            body.set("eventChannelId", eventChannelId)
+                            transMsg.set("body", body.toDictionary())
+                        }
                         await app.service?.postMessage(data: transMsg)
                     }
                     DMPLogger.debug(
@@ -68,11 +72,17 @@ class DMPChannelProxy {
                 }
             } else {
                 if type == "renderResourceLoadFailed" {
+                    transMsg.set("type", "resourceLoadFailed")
                     DMPRuntimeDiagnostics.shared.launch("launch-failed", appId: app.getAppId(),
                         pagePath: webview?.getPagePath(), bridgeId: String(webViewId), failure: "render-resources")
                 }
                 DMPLogger.debug("🔴🔴🔴 DMPChannelProxy.postMessage")
                 Task { @MainActor in
+                    if type == "renderResourceLoadFailed",
+                       let eventChannelId = app.getNavigator()?.pageRecord(webViewId: webViewId)?.eventChannelId {
+                        body.set("eventChannelId", eventChannelId)
+                        transMsg.set("body", body.toDictionary())
+                    }
                     await app.service?.postMessage(data: transMsg)
                 }
             }

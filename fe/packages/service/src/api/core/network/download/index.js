@@ -1,4 +1,4 @@
-import { invokeAPI } from '@/api/common'
+import { startNetworkTask } from '../task'
 
 /**
  * 下载文件资源到本地
@@ -6,5 +6,5 @@ import { invokeAPI } from '@/api/common'
  * @param {*} opts
  */
 export function downloadFile(opts) {
-	return invokeAPI('downloadFile', opts)
+	return startNetworkTask('downloadFile', opts)
 }

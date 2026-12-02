@@ -20,6 +20,7 @@
 ## 基础 API
 
 - `canIUse()` 在省略参数、传入 `undefined` 或空字符串时返回 `false`。其余非字符串参数会同步抛错。扩展和平台能力由相应宿主申报。
+- `canIUse()` 支持查询组件及属性值、API 参数、回调字段和嵌套返回字段，例如 `text.selectable`、`request.object.method.GET` 和 `getSystemInfoSync.return.safeArea.left`。查询结果取决于运行时已实现的属性和当前宿主能力。未实现的字段和属性值不会因顶层组件或 API 存在而被当作可用。
 - `wx.nextTick()` 通过应用错误事件上报回调的同步异常，并继续执行当前批次。回调中新注册的任务排入下一批。
 - 同步系统信息 API 返回独立快照，包括 `safeArea` 和 `host` 等嵌套字段。修改返回值只影响本次取得的快照。
 
@@ -55,9 +56,15 @@ Web 的实际可用空间还受宿主存储适配器及浏览器容量限制，�
 
 `request` 的表单对象在进入宿主前完成 `application/x-www-form-urlencoded` 编码。字符串和二进制请求体按原内容发送。递归 `FileSystemManager.stat` 和 `statSync` 将宿主文件统计统一转换为微信的 `Stats` 或路径数组。
 
-Web 的 request 仍由宿主注册；仓库示例处理器与代理承接相同的响应类型。宿主自定义 request 时应保持上述返回契约。
+GET 请求中的数组和对象各自作为一个 JSON 编码的查询值发送。已有查询串和 URL 片段会保留，HEAD 和 DELETE 继续按原有方式处理查询值。
+
+`request` 和 `downloadFile` 同步返回任务对象。任务支持取消、响应头事件和监听移除。`request` 设置 `enableChunked: true` 后可接收 `ArrayBuffer` 数据块，`downloadFile` 提供写入字节和进度。取消走 `fail` 和 `complete`，已取消的下载保留目标路径中原有的文件。
+
+Web 的请求和下载处理器由宿主注册。仓库示例的代理处理器支持任务事件和取消。自定义处理器实现同一任务协议后，可通过 `supportsNetworkTask` 声明传输能力。HarmonyOS 的响应头事件在系统返回状态码时包含 `statusCode`，请求完成时始终返回实际状态码。
 
 `switchTab` 在调用宿主前去掉 URL 查询串。`redirectTo` 可以重新打开当前路径的非 tab 页面。
+
+`navigateTo` 成功返回此次导航的 `eventChannel`，目标页可以在 `onLoad` 中调用 `getOpenerEventChannel()`，两端可用 `on`、`once`、`off` 和 `emit` 通信。监听注册前发出的事件会暂存。`navigateTo`、`redirectTo`、`switchTab` 和 `reLaunch` 会在修改页面栈前校验目标是否为已声明页面。
 
 `navigateBack` 按小程序隔离页面栈。Web 将 `delta` 归一为至少 1 的整数，超出栈深时回到根页。页面从栈顶到目标依次卸载，只有目标页会显示。原生导航确认接受返回后再裁减记录、派发生命周期和返回成功。Android 提前移除待销毁记录，Harmony 跨已存在的 navigator 返回，iOS 保留 API 专用根页保护及 `delta` 类型归一化。
 
@@ -98,4 +105,4 @@ node --test harmony/scripts/request-query.test.mjs \
 
 本文说明明确列出的行为。设备权限、系统面板、蓝牙、相机、定位、支付登录和媒体能力还受宿主接入及系统策略影响。未列出的 WXS 边界输入、未实现组件、私有扩展和其他渲染引擎行为，不属于本文的能力保证。
 
-当前兼容性差异包括 `navigateTo` 的 `EventChannel` 和不存在页面的校验、`RequestTask` 与 `DownloadTask` 的取消和事件，以及 `canIUse` 的组件和参数级能力。GET 复合查询值沿用 Dimina 已发布的行为。
+能力查询使用 Dimina 的实现和当前宿主状态。需要宿主接入的能力，请以实际配置下的查询结果为准。
