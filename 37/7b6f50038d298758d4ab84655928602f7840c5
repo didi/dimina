@@ -1,0 +1,77 @@
+fe/packages/service/src/api/common/index.js
+  fd97c7a2bc16e63b 1,12,27
+fe/packages/service/src/api/core/file/index.js
+  fd97c7a2bc16e63b 137-139,155,178-189,192,195,198,528,536
+iOS/dimina/DiminaKit/Container/Api/Network/DMPNetwork.swift
+  fd97c7a2bc16e63b 63-64
+iOS/diminaTests/DMPNetworkBinaryTests.swift
+  fd97c7a2bc16e63b 41-54
+fe/packages/service/__tests__/request-bridge.spec.js
+  fd97c7a2bc16e63b 114-130
+shared/jssdk/config.json
+  fd97c7a2bc16e63b 2-3
+fe/packages/service/__tests__/set-data-batch.spec.js
+  fd97c7a2bc16e63b 104,122,136-256
+examples/miniprogram/air-battle/README.md
+  fd97c7a2bc16e63b 3
+fe/packages/service/src/api/core/route/index.js
+  fd97c7a2bc16e63b 11-12,32
+fe/packages/container-sdk/__tests__/navigation-callbacks.spec.ts
+  fd97c7a2bc16e63b 16,128-156,164-168
+fe/packages/service/__tests__/base-api-contract.spec.js
+  fd97c7a2bc16e63b 1-67
+fe/packages/service/src/api/core/network/request/index.js
+  fd97c7a2bc16e63b 56-72,79
+fe/packages/compiler/src/common/compatibility-reference.js
+  fd97c7a2bc16e63b 274
+fe/packages/container-sdk/__tests__/mini-program-navigation.spec.ts
+  fd97c7a2bc16e63b 4,60-107
+fe/packages/service/src/api/core/base/index.js
+  fd97c7a2bc16e63b 18,84-87
+fe/packages/service/src/api/core/ui/custom-component/index.js
+  fd97c7a2bc16e63b 2,12-13,23-24
+fe/packages/service/src/core/data-update.js
+  fd97c7a2bc16e63b 202-216,241-246,254
+fe/packages/compiler/docs/npm-support.md
+  fd97c7a2bc16e63b 24
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  fd97c7a2bc16e63b 1630,1633,1647-1649,1651,1664,1666-1669
+docs/Runtime-Behavior-Review.md
+  fd97c7a2bc16e63b 20-25,30-31,56-57,60-62,100-101
+fe/packages/compiler/README.md
+  fd97c7a2bc16e63b 198
+fe/packages/service/src/instance/component/component.js
+  fd97c7a2bc16e63b 285-307,593-594,596-599
+fe/packages/service/__tests__/file-api.spec.js
+  fd97c7a2bc16e63b 189,192-218
+fe/packages/service/__tests__/system-info.spec.js
+  fd97c7a2bc16e63b 62,81-96
+fe/packages/service/__tests__/route-api.spec.js
+  fd97c7a2bc16e63b 1-41
+docs/API-Reference.md
+  fd97c7a2bc16e63b 279
+fe/packages/service/__tests__/request-binary.spec.js
+  fd97c7a2bc16e63b 52-59
+docs/FileSystemManager.md
+  fd97c7a2bc16e63b 65,78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "377b6f50038d298758d4ab84655928602f7840c5",
+  "prompts": {
+    "fd97c7a2bc16e63b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235e1-1e0c-73f1-bb3a-d98f0f4ba70f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 3448,
+      "total_deletions": 3022,
+      "accepted_lines": 2112,
+      "overriden_lines": 0
+    }
+  }
+}
