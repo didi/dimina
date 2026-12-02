@@ -1,131 +1,81 @@
-name: Build and Upload Android APK to Version-Matched Release
+name: Build and Upload Android APK
 
-# 触发条件：推送到 main 分支或手动触发
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'android/**'
-  workflow_dispatch: # 允许手动触发
+  workflow_call:
+    inputs:
+      release_tag:
+        description: 'Existing release tag (e.g., v1.2.0)'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing release tag to upload an APK for'
+        required: true
+        type: string
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write
+    concurrency:
+      group: android-apk-${{ inputs.release_tag }}
+      cancel-in-progress: false
     steps:
-      # 1. 检出代码
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      # 2. 提取版本号
-      - name: Extract versionName
-        id: version
-        run: |
-          cd android
-          VERSION_NAME=$(grep "DIMINA_VERSION" gradle.properties | cut -d'=' -f2 | tr -d ' ')
-          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
-          echo "Extracted versionName: $VERSION_NAME"
-
-      # 3. 在准备构建环境前检查目标 Release 是否已有 APK
-      - name: Check if Release exists and has APK
-        id: check_release
-        run: |
-          TAG_NAME="v${{ env.VERSION_NAME }}"
-          RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG_NAME")
-          if echo "$RESPONSE" | grep -q '"id":'; then
-            echo "Release $TAG_NAME exists"
-            echo "release_exists=true" >> $GITHUB_ENV
-
-            ASSETS_URL=$(echo "$RESPONSE" | jq -r '.assets_url')
-            if [ "$ASSETS_URL" != "null" ]; then
-              ASSETS_RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" "$ASSETS_URL")
-              APK_COUNT=$(echo "$ASSETS_RESPONSE" | jq '[.[] | select(.name | endswith(".apk"))] | length')
-              if [ "$APK_COUNT" -gt 0 ]; then
-                echo "Release already has $APK_COUNT APK file(s), skipping build and upload"
-                echo "has_apk=true" >> $GITHUB_ENV
-              else
-                echo "Release has no APK files"
-                echo "has_apk=false" >> $GITHUB_ENV
-              fi
-            else
-              echo "has_apk=false" >> $GITHUB_ENV
-            fi
-          else
-            echo "Release $TAG_NAME does not exist"
-            echo "release_exists=false" >> $GITHUB_ENV
-            echo "has_apk=false" >> $GITHUB_ENV
-          fi
+      - name: Check Release for an uploaded APK
+        id: release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          : "${RELEASE_TAG:?Release tag is required}"
+          has_apk=$(gh release view --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq 'any(.assets[]; .state == "uploaded" and .size > 0 and (.name | endswith(".apk")))' \
+            -- "$RELEASE_TAG")
+          echo "has_apk=$has_apk" >> "$GITHUB_OUTPUT"
+          if [[ "$has_apk" == true ]]; then
+            echo "Release $RELEASE_TAG already has an APK."
+          fi
 
-      # 4. 设置 JDK 环境（Release 已有 APK 时无需准备构建环境）
+      - name: Checkout release tag
+        if: steps.release.outputs.has_apk == 'false'
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          persist-credentials: false
+
       - name: Set up JDK 17
-        if: env.has_apk == 'false'
+        if: steps.release.outputs.has_apk == 'false'
         uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
 
-      # 5. 安装 Android SDK
       - name: Setup Android SDK
-        if: env.has_apk == 'false'
+        if: steps.release.outputs.has_apk == 'false'
         uses: android-actions/setup-android@v4
         with:
           # Avoid the legacy 'tools' package included in the action's defaults.
           packages: 'platform-tools'
 
-      # 6. 进入 android 目录并设置 Gradle 可执行权限
-      - name: Set up Android build environment
-        if: env.has_apk == 'false'
-        run: |
-          cd android
-          chmod +x ./gradlew
-
-      # 7. 构建 Debug APK 并重命名为时间戳
       - name: Build Debug APK with Timestamp
-        if: env.has_apk == 'false'
+        if: steps.release.outputs.has_apk == 'false'
+        id: apk
+        working-directory: android
         run: |
-          cd android
+          chmod +x ./gradlew
           ./gradlew assembleDebug
-          # Set timezone to Beijing (UTC+8) for the timestamp
-          export TZ='Asia/Shanghai'
-          TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
-          cp app/build/outputs/apk/debug/app-debug.apk app/build/outputs/apk/debug/app-debug-${TIMESTAMP}.apk
-          echo "APK_PATH=android/app/build/outputs/apk/debug/app-debug-${TIMESTAMP}.apk" >> $GITHUB_ENV
+          timestamp=$(TZ=Asia/Shanghai date +'%Y%m%d_%H%M%S')
+          apk="app/build/outputs/apk/debug/app-debug-${timestamp}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$apk"
+          test -s "$apk"
+          echo "path=$GITHUB_WORKSPACE/android/$apk" >> "$GITHUB_OUTPUT"
 
-      # 8. 上传 APK 到现有 Release（仅当 Release 存在且没有 APK 时）
-      - name: Upload APK to Existing Release
-        if: env.release_exists == 'true' && env.has_apk == 'false'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VERSION_NAME }}
-          files: ${{ env.APK_PATH }}
+      - name: Upload APK to Release
+        if: steps.release.outputs.has_apk == 'false'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # 9. 删除 Release 中的旧 APK（保留最新上传的）
-      - name: Clean up old APKs from Release
-        if: env.release_exists == 'true' && env.has_apk == 'false'
-        run: |
-          TAG_NAME="v${{ env.VERSION_NAME }}"
-          # 获取 release 中的 assets
-          RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG_NAME")
-          
-          # 提取 assets 信息
-          ASSETS_URL=$(echo "$RESPONSE" | jq -r '.assets_url')
-          
-          # 获取所有 assets 并删除旧的 .apk 文件（保留最新的）
-          if [ "$ASSETS_URL" != "null" ]; then
-            # 获取所有 APK 资产，按创建时间排序（最新的在前）
-            ASSETS_RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" "$ASSETS_URL")
-            echo "$ASSETS_RESPONSE" | jq -r 'sort_by(.created_at) | reverse | .[] | select(.name | endswith(".apk")) | .id' | tail -n +2 | while read -r asset_id; do
-              if [ -n "$asset_id" ]; then
-                echo "Deleting old APK asset ID: $asset_id"
-                curl -s -X DELETE -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-                  "https://api.github.com/repos/${{ github.repository }}/releases/assets/$asset_id"
-              fi
-            done
-          fi
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          APK_PATH: ${{ steps.apk.outputs.path }}
+        run: gh release upload --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" "$APK_PATH"

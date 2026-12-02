@@ -57,25 +57,53 @@ jobs:
       DESKTOP_CARGO_BOOTSTRAP_TOKEN: ${{ secrets.DESKTOP_CARGO_BOOTSTRAP_TOKEN }}
 
   changelog:
-    if: github.event_name == 'push' || !inputs.skip_changelog
+    name: Prepare GitHub Release
     needs: native-dependency-versions
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        if: '!inputs.skip_changelog'
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: refs/tags/${{ env.RELEASE_TAG }}
 
       - uses: actions/setup-node@v6
+        if: '!inputs.skip_changelog'
         with:
           node-version-file: fe/.nvmrc
 
       - name: Generate Changelog
-        run: npx changelogithub
+        if: '!inputs.skip_changelog'
+        run: npx changelogithub --to "$RELEASE_TAG"
         env:
           GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
+
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" > /dev/null; then
+            prerelease=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then
+              prerelease=(--prerelease)
+            fi
+            # Another release job can create the same Release concurrently.
+            gh release create --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "$RELEASE_TAG" --notes '' "${prerelease[@]}" -- "$RELEASE_TAG" ||
+              gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG"
+          fi
+
+  android-apk:
+    needs: changelog
+    permissions:
+      contents: write
+    uses: ./.github/workflows/android-build.yml
+    with:
+      release_tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
   swift-package:
     if: always()
