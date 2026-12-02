@@ -1,0 +1,23 @@
+fe/packages/container-sdk/package.json
+  fd97c7a2bc16e63b 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2f2cb3bef5ce931cb99d2b4b40ac99530efb1c40",
+  "prompts": {
+    "fd97c7a2bc16e63b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235e1-1e0c-73f1-bb3a-d98f0f4ba70f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 4,
+      "total_deletions": 4,
+      "accepted_lines": 4211,
+      "overriden_lines": 0
+    }
+  }
+}
