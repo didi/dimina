@@ -77,24 +77,40 @@ jobs:
           node-version-file: fe/.nvmrc
 
       - name: Generate Changelog
+        id: notes
         if: '!inputs.skip_changelog'
-        run: npx changelogithub --to "$RELEASE_TAG"
+        run: npx changelogithub --to "$RELEASE_TAG" --output "$RUNNER_TEMP/release-notes.md"
         env:
           GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
 
-      - name: Ensure GitHub Release exists
+      - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANGELOG_OUTCOME: ${{ steps.notes.outcome }}
         run: |
+          prerelease=false
+          notes=(--notes '')
+          if [[ "$CHANGELOG_OUTCOME" == success ]]; then
+            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+            # Match changelogithub's stable-tag detection when publishing its notes.
+            if [[ ! "$RELEASE_TAG" =~ ^[^.]*([.][0-9.]*|[0-9])$ ]]; then
+              prerelease=true
+            fi
+          elif [[ "$RELEASE_TAG" == *-* ]]; then
+            prerelease=true
+          fi
+          release_flags=(--repo "$GITHUB_REPOSITORY" --verify-tag --title "$RELEASE_TAG" --prerelease="$prerelease")
+
           if ! gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" > /dev/null; then
-            prerelease=()
-            if [[ "$RELEASE_TAG" == *-* ]]; then
-              prerelease=(--prerelease)
+            if gh release create "${release_flags[@]}" "${notes[@]}" -- "$RELEASE_TAG"; then
+              exit 0
             fi
             # Another release job can create the same Release concurrently.
-            gh release create --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --title "$RELEASE_TAG" --notes '' "${prerelease[@]}" -- "$RELEASE_TAG" ||
-              gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG"
+            gh release view --repo "$GITHUB_REPOSITORY" -- "$RELEASE_TAG" > /dev/null
+          fi
+
+          if [[ "$CHANGELOG_OUTCOME" == success ]]; then
+            gh release edit "${release_flags[@]}" --draft=false "${notes[@]}" -- "$RELEASE_TAG"
           fi
 
   android-apk:
