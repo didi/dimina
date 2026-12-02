@@ -81,6 +81,19 @@ describe('map provider lifecycle', () => {
 		await expect(session.invoke('getScale', {})).resolves.toEqual({ scale: 16 })
 		session.destroy()
 	})
+	it('defaults each ground overlay update independently and preserves explicit zero and false', async () => {
+		const { session, adapter } = fixture()
+		const bounds = { southwest: { latitude: 0, longitude: 0 }, northeast: { latitude: 1, longitude: 2 } }
+		const image = { id: 0, src: '/app/main/static/map.png', bounds }
+		const style = { visible: false, opacity: 0, zIndex: 0 }
+		await session.invoke('addGroundOverlay', { ...image, ...style })
+		await session.invoke('updateGroundOverlay', { ...image, id: '0' })
+		expect(adapter.invoke.mock.calls).toEqual([
+			['addGroundOverlay', { ...image, ...style }],
+			['updateGroundOverlay', { ...image, visible: true, opacity: 1, zIndex: 1 }],
+		])
+		session.destroy()
+	})
 	it('erases or grays a route by segment and preserves it across unrelated map updates', async () => {
 		const { session, adapter } = fixture()
 		const start = { latitude: 0, longitude: 0 }

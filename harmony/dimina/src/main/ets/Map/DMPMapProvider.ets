@@ -189,8 +189,10 @@ async function loadMapImage(app: DMPApp, source: string): Promise<ArrayBuffer> {
   if (!source.startsWith(DMPVirtualFileConfig.getPrefix()) && /^[a-z][a-z\d+.-]*:/i.test(source)) {
     throw new Error('unsupported map image URL')
   }
-  const root = app.bundleManager.getCurrentJSAppDir()
-  const path = DMPFilePathResolver.resolve(source.replace(/^\/+/, ''), app.appConfig.appId, root)
+  const appId = app.appConfig.appId
+  const localPath = source.split(/[?#]/, 1)[0].replace(/^\/+/, '')
+  const packagePath = localPath.startsWith(`${appId}/main/static/`) ? localPath.slice(appId.length + 1) : localPath
+  const path = DMPFilePathResolver.resolve(packagePath, appId, app.bundleManager.getCurrentJSAppDir())
   const file = await fs.open(path, fs.OpenMode.READ_ONLY)
   try {
     const stat = await fs.stat(file.fd)

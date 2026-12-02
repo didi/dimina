@@ -104,8 +104,12 @@ export function createMapSession({ element, props, emit, bridgeId, config = glob
 					erasures = next
 				})
 			}
-			if (command === 'addGroundOverlay' || command === 'updateGroundOverlay' || command === 'removeGroundOverlay') {
+			if (command === 'removeGroundOverlay') {
 				params = { ...params, id: groundOverlayId(params.id) }
+			}
+			else if (command === 'addGroundOverlay' || command === 'updateGroundOverlay') {
+				const { visible = true, opacity = 1, zIndex = 1 } = params
+				params = { ...params, id: groundOverlayId(params.id), visible, opacity, zIndex }
 			}
 			const invoke = instance => instance.invoke(command, params)
 			if (command === 'openMapApp') {

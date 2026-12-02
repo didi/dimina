@@ -32,7 +32,7 @@ internal class LocationApi : BaseApiHandler() {
         responseCallback: (String) -> Unit,
     ): APIResult {
         activity.runOnUiThread {
-            val reply = Reply(apiName, params, responseCallback)
+            val reply = Reply(activity, apiName, params, responseCallback)
             if (activity.isFinishing || activity.isDestroyed) {
                 reply.fail("no active page")
                 return@runOnUiThread
@@ -44,10 +44,9 @@ internal class LocationApi : BaseApiHandler() {
                     "getLocation", "getFuzzyLocation" -> get(activity, app, params, reply, apiName == "getFuzzyLocation")
                     "startLocationUpdate" -> start(activity, app, coordinateType(params), reply)
                     "stopLocationUpdate" -> {
-                        app.pendingStart?.fail("cancel")
-                        app.pendingStart = null
                         stopStream(app)
                         app.stream = null
+                        cancelPendingStart(app, "cancel")
                         reply.success()
                     }
                     "onLocationChange", "onLocationChangeError" -> {
@@ -74,12 +73,18 @@ internal class LocationApi : BaseApiHandler() {
         val app = apps[appId] ?: return
         if (!foreground) {
             stopStream(app)
-            app.pendingStart?.fail("app is in background")
-            app.pendingStart = null
+            cancelPendingStart(app, "app is in background")
             app.oneShots.toList().forEach { it.fail("app is in background") }
         } else if (app.stream != null && app.observation == null) {
             runCatching { observeStream(context.applicationContext, app) }.onFailure { streamError(app, it.message) }
         }
+    }
+
+    @MainThread
+    fun releaseActivity(appId: String, activity: DiminaActivity) {
+        val app = apps[appId] ?: return
+        if (app.pendingStart?.activity === activity) cancelPendingStart(app, "cancel")
+        app.oneShots.filter { it.activity === activity }.forEach { it.fail("cancel") }
     }
 
     @MainThread
@@ -191,6 +196,12 @@ internal class LocationApi : BaseApiHandler() {
         oldObservation?.cancel?.let { runCatching(it::run) }
     }
 
+    private fun cancelPendingStart(app: AppLocation, message: String) {
+        val pending = app.pendingStart ?: return
+        app.pendingStart = null
+        pending.fail(message)
+    }
+
     private fun observeStream(context: Context, app: AppLocation) {
         val stream = requireNotNull(app.stream)
         check(context.hasApproximateLocation() || context.hasPreciseLocation()) { "location permission denied" }
@@ -261,6 +272,7 @@ internal class LocationApi : BaseApiHandler() {
     }
 
     private inner class OneShot(private val app: AppLocation, private val reply: Reply) {
+        val activity get() = reply.activity
         val active get() = this in app.oneShots
         var timeout: Runnable? = null
         var cancel: Runnable? = null
@@ -276,7 +288,12 @@ internal class LocationApi : BaseApiHandler() {
         }
     }
 
-    private class Reply(val name: String, val params: JSONObject, val deliver: (String) -> Unit) {
+    private class Reply(
+        val activity: DiminaActivity,
+        val name: String,
+        val params: JSONObject,
+        val deliver: (String) -> Unit,
+    ) {
         fun success(data: JSONObject = JSONObject()) {
             data.put("errMsg", "$name:ok")
             ApiUtils.invokeSuccess(params, data, deliver)

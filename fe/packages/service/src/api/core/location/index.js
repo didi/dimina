@@ -1,20 +1,26 @@
+import { isWebWorker } from '@dimina/common'
 import { invokeAPI } from '@/api/common'
 import { createNativeEvent } from '../network/socket/shared'
 
 const locationChangeEvent = createNativeEvent('onLocationChange', 'offLocationChange')
 const locationErrorEvent = createNativeEvent('onLocationChangeError', 'offLocationChangeError')
 
+function locationOptions(options, defaultType = 'wgs84') {
+	const type = options?.type
+	return { ...options, type: type === 'wgs84' || type === 'gcj02' ? type : defaultType }
+}
+
 /**
  * 获取当前的地理位置、速度。
  * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.getLocation.html
  */
 export function getLocation(opts) {
-	return invokeAPI('getLocation', opts)
+	return invokeAPI('getLocation', locationOptions(opts))
 }
 
 /** 获取经过系统模糊授权的地理位置。 */
 export function getFuzzyLocation(opts) {
-	return invokeAPI('getFuzzyLocation', opts)
+	return invokeAPI('getFuzzyLocation', locationOptions(opts))
 }
 
 /**
@@ -30,7 +36,8 @@ export function chooseLocation(opts) {
  * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.startLocationUpdate.html
  */
 export function startLocationUpdate(opts) {
-	return invokeAPI('startLocationUpdate', opts)
+	// Browsers only expose WGS-84. Native hosts can provide the WeChat GCJ-02 default.
+	return invokeAPI('startLocationUpdate', locationOptions(opts, isWebWorker ? 'wgs84' : 'gcj02'))
 }
 
 /**

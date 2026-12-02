@@ -54,6 +54,7 @@ export class WebLocation {
 	private watch?: Watch
 	private options?: WebLocationOptions
 	private pending: LocationCompletion[] = []
+	private readonly pendingGets = new Set<LocationCompletion>()
 	private changeId?: unknown
 	private errorId?: unknown
 
@@ -93,17 +94,24 @@ export class WebLocation {
 	}
 
 	get(options: WebLocationOptions, complete: LocationCompletion): void {
+		if (!this.presented || this.document.hidden || this.disposed) {
+			return complete(failure('getLocation', 'app is in background'))
+		}
 		const error = this.availabilityError(options)
 		if (error) return complete(failure('getLocation', error))
+		const settle: LocationCompletion = (...args) => {
+			if (this.pendingGets.delete(settle)) complete(...args)
+		}
+		this.pendingGets.add(settle)
 		try {
 			this.geolocation()!.getCurrentPosition(position => {
-				if (!this.disposed) complete(undefined, positionResult(position, options.altitude === true))
+				settle(undefined, positionResult(position, options.altitude === true))
 			}, error => {
-				if (!this.disposed) complete(failure('getLocation', error))
+				settle(failure('getLocation', error))
 			}, positionOptions(options))
 		}
 		catch (error) {
-			complete(failure('getLocation', error))
+			settle(failure('getLocation', error))
 		}
 	}
 
@@ -126,6 +134,9 @@ export class WebLocation {
 
 	setPresented(presented: boolean): void {
 		this.presented = presented
+		if (!presented) {
+			for (const settle of this.pendingGets) settle(failure('getLocation', 'app is in background'))
+		}
 		this.syncWatch()
 	}
 
@@ -141,6 +152,7 @@ export class WebLocation {
 
 	destroy(): void {
 		this.disposed = true
+		this.pendingGets.clear()
 		this.pending = []
 		this.stop()
 		this.changeId = undefined

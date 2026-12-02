@@ -1055,6 +1055,11 @@ class DiminaActivity : ComponentActivity() {
         return bridge
     }
 
+    internal fun isInteractivePageWebView(source: WebView): Boolean =
+        !pageResourcesReleased && !isFinishing && !isDestroyed && isMiniProgramForeground() &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            getActiveBridge()?.options?.webview === source
+
     private fun getWebViewForBridge(sourceBridge: Bridge?): WebView? {
         if (sourceBridge != null) {
             tabPageStates.values.firstOrNull { it.bridge === sourceBridge }?.webView?.let {
@@ -1599,6 +1604,7 @@ class DiminaActivity : ComponentActivity() {
     private fun releasePageResources(reason: PageStateTeardown) {
         if (pageResourcesReleased || !isMiniProgramInitialized) return
         pageResourcesReleased = true
+        miniApp.releaseActivityLocationRequests(miniProgram.appId, this)
         locationPicker.close()
         locationViewer.dismiss()
 

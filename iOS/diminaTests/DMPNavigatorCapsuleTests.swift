@@ -52,6 +52,29 @@ final class DMPNavigatorCapsuleTests: XCTestCase {
         XCTAssertThrowsError(try DMPMapAppRequest(["destination": "Test", "latitude": true, "longitude": 0]))
     }
 
+    func testLocationCallsStayBoundToTheRuntimeThatReceivedThem() {
+        let appId = "location-runtime-\(UUID().uuidString)"
+        let app = DMPAppManager.sharedInstance().newAppWithConfig(appConfig: DMPAppConfig(appName: "Location", appId: appId))
+        defer { app.destroy() }
+
+        let oldContainer = DMPContainer(app: app)
+        app.container = oldContainer
+        let oldOwner = DMPBridgeEnv(appIndex: app.getAppIndex(), appId: appId, webViewId: 0, runtimeContainer: oldContainer)
+        XCTAssertTrue(LocationAPI.owningApp(for: oldOwner) === app)
+        XCTAssertNotNil(app.locationSession(create: true))
+
+        app.notifyRuntimeTeardownHide()
+        XCTAssertNil(LocationAPI.owningApp(for: oldOwner))
+        XCTAssertNil(app.locationSession(create: false))
+
+        let newContainer = DMPContainer(app: app)
+        app.container = newContainer
+        let newOwner = DMPBridgeEnv(appIndex: app.getAppIndex(), appId: appId, webViewId: 0, runtimeContainer: newContainer)
+        XCTAssertNil(LocationAPI.owningApp(for: oldOwner))
+        XCTAssertTrue(LocationAPI.owningApp(for: newOwner) === app)
+        XCTAssertNotNil(LocationAPI.owningApp(for: newOwner)?.locationSession(create: true))
+    }
+
     private final class NavigationDidShowObserver: NSObject, UINavigationControllerDelegate {
         var onDidShow: ((UIViewController) -> Void)?
         func navigationController(_ navigationController: UINavigationController,

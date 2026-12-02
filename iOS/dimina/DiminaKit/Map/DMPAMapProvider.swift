@@ -64,6 +64,7 @@ import AMapFoundationKit
         let complete: (Result<[String: Any], Error>) -> Void
     }
     private var pendingLocationRequests: [LocationRequest] = []
+    private var pickerLocationTimeout: Task<Void, Never>?
     var view: UIView { map }
     init(events: DMPMapEvents) {
         self.events = events
@@ -376,7 +377,8 @@ import AMapFoundationKit
         guard UIApplication.shared.applicationState != .background else { return }
         if locationAuthorized { showUserLocation(); return }
         guard locationManager.authorizationStatus == .notDetermined else { failLocation("Location permission denied"); return }
-        guard Bundle.main.object(forInfoDictionaryKey: "NSLocationWhenInUseUsageDescription") != nil else {
+        guard let usage = Bundle.main.object(forInfoDictionaryKey: "NSLocationWhenInUseUsageDescription") as? String,
+              !usage.isEmpty else {
             failLocation("NSLocationWhenInUseUsageDescription is required"); return
         }
         locationManager.requestWhenInUseAuthorization()
@@ -388,17 +390,34 @@ import AMapFoundationKit
     }
     func mapView(_ mapView: MAMapView!, didUpdate userLocation: MAUserLocation!, updatingLocation: Bool) {
         guard !destroyed, updatingLocation, let userLocation else { return }
-        applyLocationMarker()
-        let requests = pendingLocationRequests
-        pendingLocationRequests.removeAll()
-        if requests.contains(where: \.movesCamera) { map.setCenter(userLocation.coordinate, animated: false) }
-        for request in requests {
-            request.complete(.success(request.movesCamera ? [:] : coordinate(userLocation.coordinate)))
+        let position = userLocation.coordinate
+        if pickerLocationTimeout != nil {
+            guard let location = userLocation.location, location.horizontalAccuracy >= 0,
+                  CLLocationCoordinate2DIsValid(position) else { return }
         }
+        applyLocationMarker()
+        let requests = takePendingLocationRequests()
+        if requests.contains(where: \.movesCamera) { map.setCenter(position, animated: false) }
         if !wantsLocation { map.showsUserLocation = false }
+        for request in requests {
+            request.complete(.success(request.movesCamera ? [:] : coordinate(position)))
+        }
+    }
+
+    func mapView(_ mapView: MAMapView!, didFailToLocateUserWithError error: Error!) {
+        guard !destroyed, wantsLocation || !pendingLocationRequests.isEmpty else { return }
+        if pickerLocationTimeout != nil, (error as? CLError)?.code == .locationUnknown { return }
+        failLocation("Location failed")
     }
 
     private func showUserLocation() {
+        if pickerLocationTimeout == nil, pendingLocationRequests.contains(where: { !$0.movesCamera }) {
+            pickerLocationTimeout = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled else { return }
+                self?.failLocation("Location request timed out")
+            }
+        }
         if !map.showsUserLocation {
             needsLocationMarkerUpdate = needsLocationMarkerUpdate || locationMarkerImage != nil
             map.showsUserLocation = true
@@ -415,10 +434,18 @@ import AMapFoundationKit
         map.update(representation)
     }
     private func failLocation(_ message: String) {
-        let requests = pendingLocationRequests
-        pendingLocationRequests.removeAll()
+        let requests = takePendingLocationRequests()
+        if !wantsLocation { map.showsUserLocation = false }
         requests.forEach { $0.complete(.failure(DMPMapError(message))) }
         events.error(message)
+    }
+
+    private func takePendingLocationRequests() -> [LocationRequest] {
+        pickerLocationTimeout?.cancel()
+        pickerLocationTimeout = nil
+        let requests = pendingLocationRequests
+        pendingLocationRequests.removeAll()
+        return requests
     }
     func mapInitComplete(_ mapView: MAMapView!) { if !destroyed { events.ready() } }
     func mapView(_ mapView: MAMapView!, didSingleTappedAt coordinate: CLLocationCoordinate2D) { events.event("tap", self.coordinate(coordinate)) }
@@ -453,7 +480,6 @@ import AMapFoundationKit
         if let id = markers.first(where: { $0.value === view.annotation })?.key { events.event(type, ["markerId": id]) }
         else if anonymousMarkers.contains(where: { $0 === view.annotation }) { events.event(type, [:]) }
     }
-    func mapView(_ mapView: MAMapView!, didFailToLocateUserWithError error: Error!) { failLocation("Location failed") }
     func destroy() {
         guard !destroyed else { return }
         destroyed = true
@@ -461,7 +487,7 @@ import AMapFoundationKit
         displayLink?.invalidate(); displayLink = nil
         overlayStyles.removeAll(); geometry.removeAll(); arcs.removeAll(); groundOverlays.removeAll(); rotations.removeAll()
         map.removeOverlays(map.overlays)
-        pendingLocationRequests.removeAll()
+        _ = takePendingLocationRequests()
         NotificationCenter.default.removeObserver(self)
         locationManager.delegate = nil
         map.showsUserLocation = false

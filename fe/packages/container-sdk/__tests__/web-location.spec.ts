@@ -18,6 +18,7 @@ function fixture() {
 
 it('gets WGS-84 coordinates and does not report them as GCJ-02', () => {
 	const { location, geolocation } = fixture()
+	location.setPresented(true)
 	const settle = vi.fn()
 	location.get({}, settle)
 	expect(settle).toHaveBeenCalledWith(undefined, { latitude: 0, longitude: 0, accuracy: 15, horizontalAccuracy: 15, verticalAccuracy: -1, speed: -1 })
@@ -28,12 +29,40 @@ it('gets WGS-84 coordinates and does not report them as GCJ-02', () => {
 
 it('returns altitude only when requested and available', () => {
 	const { location, position } = fixture()
+	location.setPresented(true)
 	Object.defineProperty(position.coords, 'altitude', { value: 123 })
 	const settle = vi.fn()
 	location.get({}, settle)
 	expect(settle.mock.lastCall?.[1]).not.toHaveProperty('altitude')
 	location.get({ altitude: true }, settle)
 	expect(settle.mock.lastCall?.[1]).toHaveProperty('altitude', 123)
+})
+
+it('rejects a one-shot request from a hidden mini program without requesting browser permission', () => {
+	const { location, geolocation } = fixture()
+	location.setPresented(true)
+	location.setPresented(false)
+	const settle = vi.fn()
+	location.get({}, settle)
+	expect(settle).toHaveBeenCalledWith({ errMsg: 'getLocation:fail app is in background' })
+	expect(geolocation.getCurrentPosition).not.toHaveBeenCalled()
+})
+
+it('settles an in-flight one-shot request when the mini program hides and ignores its late result', () => {
+	const { location, geolocation, position } = fixture()
+	vi.mocked(geolocation.getCurrentPosition).mockImplementationOnce(() => {})
+	location.setPresented(true)
+	const settle = vi.fn()
+	location.get({}, settle)
+	const [deliver] = vi.mocked(geolocation.getCurrentPosition).mock.calls[0]
+	location.setPresented(false)
+	expect(settle).toHaveBeenCalledWith({ errMsg: 'getLocation:fail app is in background' })
+	location.setPresented(true)
+	deliver(position)
+	expect(settle).toHaveBeenCalledOnce()
+	location.get({}, settle)
+	expect(settle).toHaveBeenCalledTimes(2)
+	expect(settle.mock.lastCall?.[1]).toHaveProperty('latitude', 0)
 })
 
 it('pauses foreground watches, discards late fixes, resumes, and clears them on stop', () => {

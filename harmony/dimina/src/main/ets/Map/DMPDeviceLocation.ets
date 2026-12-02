@@ -150,7 +150,7 @@ export class DMPDeviceLocation {
     coordinates.set('accuracy', accuracy)
     coordinates.set('horizontalAccuracy', accuracy)
     coordinates.set('verticalAccuracy', 0)
-    coordinates.set('altitude', includeAltitude && Number.isFinite(location.altitude) ? location.altitude : 0)
+    if (includeAltitude) coordinates.set('altitude', Number.isFinite(location.altitude) ? location.altitude : 0)
     coordinates.set('speed', Number.isFinite(location.speed) ? location.speed : -1)
     return coordinates
   }

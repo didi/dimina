@@ -549,6 +549,11 @@ class MiniApp private constructor() {
         locationApi.setForeground(appId, context, foreground)
     }
 
+    @androidx.annotation.MainThread
+    internal fun releaseActivityLocationRequests(appId: String, activity: DiminaActivity) {
+        locationApi.releaseActivity(appId, activity)
+    }
+
     /**
      * Clears all API resources and callbacks for a specific MiniProgram
      *

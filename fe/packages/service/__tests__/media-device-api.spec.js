@@ -20,7 +20,15 @@ import {
 import { setKeepScreenOn } from '../src/api/core/device/screen/index.js'
 import { authorize } from '../src/api/core/open-api/authorize/index.js'
 import { getSetting, openSetting } from '../src/api/core/open-api/setting/index.js'
-import { offLocationChange, offLocationChangeError, onLocationChange, onLocationChangeError } from '../src/api/core/location/index.js'
+import {
+	getFuzzyLocation,
+	getLocation,
+	offLocationChange,
+	offLocationChangeError,
+	onLocationChange,
+	onLocationChangeError,
+	startLocationUpdate,
+} from '../src/api/core/location/index.js'
 
 describe('media and device api adapters', () => {
 	beforeEach(() => {
@@ -45,6 +53,20 @@ describe('media and device api adapters', () => {
 	])('forwards %s to the native bridge', (api, name, options) => {
 		api(options)
 		expect(invokeAPI).toHaveBeenCalledWith(name, options)
+	})
+
+	it.each([
+		[getLocation, 'getLocation', undefined, 'wgs84'],
+		[getLocation, 'getLocation', 'unsupported', 'wgs84'],
+		[getLocation, 'getLocation', 'gcj02', 'gcj02'],
+		[getFuzzyLocation, 'getFuzzyLocation', undefined, 'wgs84'],
+		[startLocationUpdate, 'startLocationUpdate', undefined, 'gcj02'],
+		[startLocationUpdate, 'startLocationUpdate', 'unsupported', 'gcj02'],
+		[startLocationUpdate, 'startLocationUpdate', 'wgs84', 'wgs84'],
+	])('normalizes native coordinate options, case %#', (api, name, type, expectedType) => {
+		const options = Object.freeze({ type, success: vi.fn() })
+		api(options)
+		expect(invokeAPI).toHaveBeenCalledWith(name, { ...options, type: expectedType })
 	})
 
 	it('shares one native network subscription across listeners', () => {

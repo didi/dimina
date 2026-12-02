@@ -276,6 +276,19 @@ public class DMPFileUtil {
         return confinedPath(rootPath: resourceDirectory, relativePath: relativePath)
     }
 
+    static func mapImagePath(from source: String, appId: String) -> String? {
+        if URLComponents(string: source)?.scheme != nil {
+            return appAccessiblePath(from: source, appId: appId)
+        }
+        let path = String(source.prefix { $0 != "?" && $0 != "#" })
+        guard !path.hasPrefix("//") else { return nil }
+        if let resolved = appAccessiblePath(from: path, appId: appId) { return resolved }
+        guard path.hasPrefix("/"),
+              let packaged = appAccessiblePath(from: String(path.dropFirst()), appId: appId),
+              FileManager.default.fileExists(atPath: packaged) else { return nil }
+        return packaged
+    }
+
     /// Resolve a native-component media source without allowing it to escape
     /// the current mini program's package or user/temp directories.
     public static func appAccessiblePath(from rawPath: String, appId: String) -> String? {

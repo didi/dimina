@@ -3,6 +3,7 @@ package com.didi.dimina.api.location
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
@@ -16,6 +17,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.didi.dimina.Dimina
 import com.didi.dimina.api.ui.LoadingTestActivity
 import com.didi.dimina.bean.MiniProgram
+import com.didi.dimina.core.Bridge
+import com.didi.dimina.core.CanvasBinaryChannel
+import com.didi.dimina.core.JsCore
 import com.didi.dimina.core.MiniApp
 import com.didi.dimina.map.LocationCoordinate
 import com.didi.dimina.map.LocationPickerProvider
@@ -30,6 +34,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -159,19 +164,14 @@ class ChooseLocationDeviceTest {
                       success: r => locationResults.push(r.errMsg),
                       complete: r => locationResults.push(r.errMsg)
                     });
-                    wx.getLocation({type: 'invalid'}).catch(r => locationResults.push(r.errMsg));
-                    wx.getFuzzyLocation({type: 'invalid'}).catch(r => locationResults.push(r.errMsg));
-                    wx.startLocationUpdate({type: 'invalid'}).catch(r => locationResults.push(r.errMsg));
                     wx.stopLocationUpdate({}).then(r => locationResults.push(r.errMsg));
                     """.trimIndent(),
                 )
-                await("the native location calls did not settle") { core.evaluate("locationResults.length === 6").toString() == "true" }
+                await("the native location calls did not settle") { core.evaluate("locationResults.length === 3").toString() == "true" }
                 val outcomes = JSONArray(core.evaluate("JSON.stringify(locationResults)").toString())
                 assertEquals(2, (0 until outcomes.length()).count { outcomes.getString(it) == "openLocation:ok" })
-                assertEquals(setOf(
-                    "openLocation:ok", "getLocation:fail invalid location type", "getFuzzyLocation:fail invalid location type",
-                    "startLocationUpdate:fail invalid location type", "stopLocationUpdate:ok",
-                ), (0 until outcomes.length()).map(outcomes::getString).toSet())
+                assertEquals(setOf("openLocation:ok", "stopLocationUpdate:ok"),
+                    (0 until outcomes.length()).map(outcomes::getString).toSet())
                 instrumentation.runOnMainSync {
                     val props = checkNotNull(map.props)
                     assertEquals(0.0, props.getDouble("latitude"), 0.0)
@@ -191,6 +191,162 @@ class ChooseLocationDeviceTest {
                 zip.delete()
             }
             await("presented map was not destroyed") { map.destroyed.get() }
+        }
+    }
+
+    @Test
+    fun releasingPermissionOwnerSettlesOnlyItsPendingLocationCalls() {
+        assumeTrue("Location permission must be ungranted for this test",
+            foregroundLocationPermissions.none { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
+        withRoutingFixture { runtime, core, fixtureId ->
+            val root = awaitPage(runtime, core, fixtureId, ROOT)
+            core.evaluate("wx.navigateTo({url: '/$DETAIL'})")
+            val detail = awaitPage(runtime, core, fixtureId, DETAIL)
+            val results = mutableListOf<Pair<String, String>>()
+            instrumentation.runOnMainSync {
+                fun invoke(name: String, key: String) {
+                    val params = JSONObject().put("fail", "$key-fail").put("complete", "$key-complete")
+                    runtime.invokeAPI(fixtureId, detail.parent, name, params) { response ->
+                        val payload = JSONObject(response).getJSONObject("body")
+                        results += payload.getString("id") to payload.getJSONObject("args").getString("errMsg")
+                    }
+                }
+
+                invoke("startLocationUpdate", "start")
+                invoke("getLocation", "get")
+                runtime.releaseActivityLocationRequests(fixtureId, root.parent)
+                assertTrue(results.isEmpty())
+
+                runtime.releaseActivityLocationRequests(fixtureId, detail.parent)
+                runtime.releaseActivityLocationRequests(fixtureId, detail.parent)
+                assertEquals(listOf(
+                    "start-fail" to "startLocationUpdate:fail cancel",
+                    "start-complete" to "startLocationUpdate:fail cancel",
+                    "get-fail" to "getLocation:fail cancel",
+                    "get-complete" to "getLocation:fail cancel",
+                ), results)
+
+                invoke("startLocationUpdate", "retry")
+                assertEquals(4, results.size)
+                runtime.invokeAPI(fixtureId, detail.parent, "stopLocationUpdate", JSONObject()) {}
+                assertEquals("retry-fail" to "startLocationUpdate:fail cancel", results[4])
+                assertTrue(detail.parent.navigateBack())
+            }
+        }
+    }
+
+    @Test
+    fun externalMapNavigationChecksTheOwningPageRatherThanClipping() = withRoutingFixture { runtime, core, fixtureId ->
+        val root = awaitPage(runtime, core, fixtureId, ROOT)
+        evaluateRender(root, """
+            globalThis.nativeMapResults = {};
+            const original = DiminaRenderBridge.onMessage.bind(DiminaRenderBridge);
+            DiminaRenderBridge.onMessage = result => {
+              if (result.type === "mapResult") nativeMapResults[result.body.requestId] = result.body.data.errMsg || "ok";
+              return original(result);
+            };
+        """.trimIndent())
+        sendMapCommand(root, "mapMount", "mount", hidden = true)
+        awaitMapResult(root, "mount", "\"ok\"")
+
+        // Invalid coordinates show that a request reached the launcher without opening an external app.
+        sendMapCommand(root, "mapContext", "clipped")
+        awaitMapResult(root, "clipped", "\"Invalid destination coordinates\"")
+        sendMapCommand(root, "mapUpdate", "visible", hidden = false)
+        awaitMapResult(root, "visible", "\"ok\"")
+
+        core.evaluate("wx.switchTab({url: '/$OTHER_TAB'})")
+        awaitPage(runtime, core, fixtureId, OTHER_TAB)
+        sendMapCommand(root, "mapContext", "hiddenTab")
+        awaitMapResult(root, "hiddenTab", "\"No active map to open a map application\"")
+
+        core.evaluate("wx.switchTab({url: '/$ROOT'})")
+        awaitPage(runtime, core, fixtureId, ROOT)
+        sendMapCommand(root, "mapContext", "activeAgain")
+        awaitMapResult(root, "activeAgain", "\"Invalid destination coordinates\"")
+
+        core.evaluate("wx.navigateTo({url: '/$DETAIL'})")
+        awaitPage(runtime, core, fixtureId, DETAIL)
+        sendMapCommand(root, "mapContext", "coveredPage")
+        awaitMapResult(root, "coveredPage", "\"No active map to open a map application\"")
+    }
+
+    private fun withRoutingFixture(test: (MiniApp, JsCore, String) -> Unit) {
+        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().build())
+        val fixtureId = "$appId-routing"
+        val zip = File(context.cacheDir, "$fixtureId.zip")
+        writeFixture(zip, fixtureId, listOf(ROOT, OTHER_TAB, DETAIL))
+        val installed = CountDownLatch(1)
+        var installResult: Result<JSONObject>? = null
+        sdk.installMiniProgram(fixtureId, zip.path) { installResult = it; installed.countDown() }
+        assertTrue(installed.await(15, TimeUnit.SECONDS))
+        checkNotNull(installResult).getOrThrow()
+        ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
+            scenario.onActivity { host ->
+                MapProviders.register("test-location-viewer", TestLocationViewer())
+                sdk.startMiniProgram(host, MiniProgram(fixtureId, name = "Location Routing Test", path = ROOT))
+            }
+            try {
+                val runtime = MiniApp.getInstance()
+                await("test page did not load") {
+                    runtime.peekJsCore(fixtureId)?.evaluate("globalThis.pickerReady")?.toString() == "true"
+                }
+                test(runtime, checkNotNull(runtime.peekJsCore(fixtureId)), fixtureId)
+            } finally {
+                instrumentation.runOnMainSync {
+                    MapProviders.register("test-map-without-picker", MapOnlyProvider)
+                    sdk.destroyAllMiniPrograms()
+                }
+                zip.delete()
+            }
+        }
+    }
+
+    private fun awaitPage(runtime: MiniApp, core: JsCore, fixtureId: String, path: String): Bridge {
+        var bridge: Bridge? = null
+        await("test page $path was not interactive") {
+            instrumentation.runOnMainSync {
+                bridge = runtime.getBridgeList(fixtureId).firstOrNull {
+                    it.options.pathInfo.pagePath == path && it.parent.isInteractivePageWebView(it.options.webview)
+                }
+            }
+            bridge != null && core.evaluate("getCurrentPages().some(page => page.route === '$path')").toString() == "true"
+        }
+        return checkNotNull(bridge)
+    }
+
+    private fun sendMapCommand(bridge: Bridge, apiName: String, requestId: String, hidden: Boolean? = null) {
+        val params = JSONObject().put("id", "test-map").put("type", "native/map").put("requestId", requestId)
+        if (hidden == null) {
+            params.put("command", "openMapApp")
+        } else {
+            params.put("hidden", hidden).put("rect", JSONObject()
+                .put("left", 0).put("top", 0).put("width", 100).put("height", 100))
+        }
+        instrumentation.runOnMainSync {
+            bridge.parent.runWithBridgeContext(bridge) {
+                assertTrue(bridge.parent.handleNativeComponentAction(apiName, params))
+            }
+        }
+    }
+
+    private fun evaluateRender(bridge: Bridge, script: String): String? {
+        var result: String? = null
+        val received = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            val webView = bridge.options.webview
+            val complete: (String?) -> Unit = { value -> result = value; received.countDown() }
+            if (!CanvasBinaryChannel.postMessage(webView, script, complete)) {
+                webView.evaluateJavascript(script, complete)
+            }
+        }
+        assertTrue(received.await(5, TimeUnit.SECONDS))
+        return result
+    }
+
+    private fun awaitMapResult(bridge: Bridge, requestId: String, result: String) {
+        await("Expected $requestId to report $result") {
+            evaluateRender(bridge, "globalThis.nativeMapResults?.[${JSONObject.quote(requestId)}]") == result
         }
     }
 
@@ -257,28 +413,39 @@ class ChooseLocationDeviceTest {
         assertTrue(message, condition())
     }
 
-    private fun writeFixture(zip: File) {
-        val files = mapOf(
-            "config.json" to """{"appId":"$appId","versionCode":1,"versionName":"1","path":"pages/index/index"}""",
-            "main/app-config.json" to """{"app":{"pages":["pages/index/index"],"window":{}},"modules":{"pages/index/index":{}}}""",
-            "main/logic.js" to """
-                modDefine("app", function(){App({})});
-                modDefine("pages/index/index", function(){
-                  globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};
-                  Page({onReady(){globalThis.pickerReady=true}});
-                });
-            """.trimIndent(),
-            "main/pages_index_index.js" to """
-                modDefine("pages/index/index", function(){Module({
-                  path:"pages/index/index", id:"picker-test", usingComponents:{},
+    private fun writeFixture(zip: File, fixtureId: String = appId, pages: List<String> = listOf(ROOT)) {
+        val configuration = JSONObject().put("pages", JSONArray(pages)).put("window", JSONObject())
+        if (OTHER_TAB in pages) {
+            val tabs = listOf(ROOT, OTHER_TAB).map { JSONObject().put("pagePath", it).put("text", it) }
+            configuration.put("tabBar", JSONObject().put("list", JSONArray(tabs)))
+        }
+        val files = mutableMapOf(
+            "config.json" to """{"appId":"$fixtureId","versionCode":1,"versionName":"1","path":"$ROOT"}""",
+            "main/app-config.json" to JSONObject().put("app", configuration)
+                .put("modules", JSONObject(pages.associateWith { JSONObject() })).toString(),
+            "main/logic.js" to buildString {
+                appendLine("modDefine(\"app\", function(){App({})});")
+                for (page in pages) appendLine("""
+                    modDefine("$page", function(){
+                      globalThis.__extraInfo={path:"$page",usingComponents:{}};
+                      Page({onReady(){globalThis.pickerReady=true}});
+                    });
+                """.trimIndent())
+            },
+            "main/app.css" to "",
+        )
+        for (page in pages) {
+            val basename = page.replace('/', '_')
+            files["main/$basename.js"] = """
+                modDefine("$page", function(){Module({
+                  path:"$page", id:"$basename", usingComponents:{},
                   render:()=>_createBlock(_resolveComponent("dd-view"),{},{
                     default:_withCtx(()=>[_createTextVNode("Location Picker Test")]), _:1
                   })
                 })});
-            """.trimIndent(),
-            "main/app.css" to "",
-            "main/pages_index_index.css" to "",
-        )
+            """.trimIndent()
+            files["main/$basename.css"] = ""
+        }
         ZipOutputStream(zip.outputStream()).use { output ->
             files.forEach { (path, contents) ->
                 output.putNextEntry(ZipEntry(path))
@@ -290,5 +457,11 @@ class ChooseLocationDeviceTest {
             try { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) } finally { bitmap.recycle() }
             output.closeEntry()
         }
+    }
+
+    private companion object {
+        const val ROOT = "pages/index/index"
+        const val OTHER_TAB = "pages/other/other"
+        const val DETAIL = "pages/detail/detail"
     }
 }

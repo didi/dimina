@@ -328,6 +328,7 @@ export class DMPApp {
     } else {
       this._visibilityLedger.markRuntimeReplaced()
     }
+    this.setLocationForeground(this._visibilityLedger.isVisible)
     const deferredLaunchConfigs = this._deferredLaunchConfigs.splice(0)
     deferredLaunchConfigs.forEach((launchConfig: DMPLaunchConfig): void => {
       this.launchWhenRuntimeReady(launchConfig)
@@ -621,6 +622,7 @@ export class DMPApp {
   /** Reveal only this mini program and update App.onShow/GetEnterOptionsSync data. */
   public notifyMiniProgramShow(scene: DMPScene, referrerInfo?: DMPMap) {
     DMPAppManager.sharedInstance().retentionVisibility(this, true)
+    this.setLocationForeground(true)
     const wasVisible = this._visibilityLedger.isVisible
     if (!this._visibilityLedger.request(true, this._hostEntryPending)) {
       return
@@ -670,7 +672,6 @@ export class DMPApp {
   }
 
   private dispatchAppShow(scene: DMPScene, referrerInfo?: DMPMap, showPage: boolean = true) {
-    this.setLocationForeground(true)
     const record = this.navigatorManager.getActivePageRecord()
     const bridgeId = record?.webViewId ?? -1
     const body = new DMPMap({

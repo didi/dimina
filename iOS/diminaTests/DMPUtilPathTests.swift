@@ -163,4 +163,33 @@ final class DMPUtilPathTests: XCTestCase {
         XCTAssertNil(DMPFileUtil.appAccessiblePath(from: "file://example.com/private/video.mp4", appId: appId))
         XCTAssertNil(DMPFileUtil.appAccessiblePath(from: "../other-app/video.mp4", appId: appId))
     }
+
+    func testMapImagePathResolvesPackagedImagesAndKeepsFileBoundaries() throws {
+        let appId = "map-image-path-\(UUID().uuidString)"
+        let otherAppId = "other-\(appId)"
+        XCTAssertTrue(DMPSandboxManager.initBundleDirectoryForApp(appId: appId))
+        XCTAssertTrue(DMPSandboxManager.initBundleDirectoryForApp(appId: otherAppId))
+        let package = URL(fileURLWithPath: DMPSandboxManager.appBundlePath(appId))
+        let otherPackage = URL(fileURLWithPath: DMPSandboxManager.appBundlePath(otherAppId))
+        defer {
+            DMPFileUtil.removeItem(at: package.path)
+            DMPFileUtil.removeItem(at: otherPackage.path)
+        }
+        let pin = package.appendingPathComponent("main/assets/pin.png")
+        try FileManager.default.createDirectory(at: pin.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: pin)
+        let otherPin = otherPackage.appendingPathComponent("private.png")
+        try Data().write(to: otherPin)
+        let outsideLink = pin.deletingLastPathComponent().appendingPathComponent("outside.png")
+        try FileManager.default.createSymbolicLink(at: outsideLink, withDestinationURL: otherPin)
+
+        for source in ["/\(appId)/main/assets/pin.png?v=1#pin", "/assets/pin.png?dark", "assets/pin.png#pin"] {
+            XCTAssertEqual(DMPFileUtil.mapImagePath(from: source, appId: appId), pin.path)
+        }
+        XCTAssertEqual(DMPFileUtil.mapImagePath(from: pin.absoluteString, appId: appId), pin.path)
+        XCTAssertNil(DMPFileUtil.mapImagePath(from: otherPin.absoluteString, appId: appId))
+        XCTAssertNil(DMPFileUtil.mapImagePath(from: otherPin.path, appId: appId))
+        XCTAssertNil(DMPFileUtil.mapImagePath(from: "/assets/outside.png", appId: appId))
+        XCTAssertNil(DMPFileUtil.mapImagePath(from: "/../\(otherAppId)/private.png", appId: appId))
+    }
 }

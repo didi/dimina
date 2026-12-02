@@ -241,7 +241,7 @@ struct DMPMapAppRequest {
         guard completion != nil, !isLaunching else { return }
         isLaunching = true
         sheet = nil
-        guard let navigator = DMPAppManager.sharedInstance().getApp(appIndex: owner.appIndex)?.getNavigator(),
+        guard let navigator = LocationAPI.owningApp(for: owner)?.getNavigator(),
               navigator.isActiveNavigationOwner(),
               navigator.getTopPageRecord()?.webViewId == owner.webViewId,
               let sourceView, Self.hasActiveWindow(sourceView) else {

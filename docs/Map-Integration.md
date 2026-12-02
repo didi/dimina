@@ -208,7 +208,7 @@ MapContext 使用 GCJ-02 坐标。屏幕坐标以地图左上角为原点，单�
 | translateMarker | `markerId, destination, duration, rotate, autoRotate, moveWithRotate`；支持 `animationEnd` |
 | moveAlong | `markerId, path, duration, autoRotate, precision`；path 至少包含两个点 |
 | addArc / removeArc | `id, start, end, pass/angle, width, color` / `id` |
-| addGroundOverlay / updateGroundOverlay / removeGroundOverlay | 图片图层使用 `id, src, bounds`，可设置 `opacity, visible, zIndex`。更新时保留未传入的可选样式 |
+| addGroundOverlay / updateGroundOverlay / removeGroundOverlay | 新增和更新均接收 `id, src, bounds`，每次调用省略的样式字段分别使用 `opacity = 1`、`visible = true`、`zIndex = 1`。移除只传 `id` |
 | eraseLines | 按 `polyline` 的 `id` 和线段索引 `index` 从起点擦除或置灰到 `point` |
 | setLocMarkerIcon | `iconPath` 设置定位标记图标。省略或传空字符串恢复默认标记 |
 
@@ -271,11 +271,15 @@ HarmonyOS 使用系统导航选择面板，面板决定可用应用及其顺序�
 
 ## 定位与查看位置
 
-`wx.getLocation` 与 `wx.startLocationUpdate` 默认使用系统提供的 WGS-84 坐标。Android、iOS 和 HarmonyOS 的 GCJ-02 坐标转换使用支持转换的地图 provider。Web 内置定位使用浏览器 Geolocation，需要安全上下文和用户授权，坐标系为 WGS-84。
+`wx.getLocation` 和 `wx.getFuzzyLocation` 默认使用 WGS-84。移动端 `wx.startLocationUpdate` 默认使用 GCJ-02，可以传入 `type: 'wgs84'` 取得系统坐标。Android、iOS 和 HarmonyOS 通过支持坐标转换的地图 provider 取得 GCJ-02。Web 内置定位使用浏览器 Geolocation，需要安全上下文和用户授权，使用 WGS-84 作为默认坐标系。
+
+`wx.getLocation` 在小程序前台发起，传入 `altitude: true` 时返回可取得的海拔值。请求期间小程序被隐藏时，在途定位结果失效。
 
 `wx.onLocationChange` 和 `wx.onLocationChangeError` 可在启动前注册，配套的 `off` 可移除指定函数或清除该类监听。小程序离开前台时暂停持续定位，返回前台时恢复。`wx.stopLocationUpdate` 停止获取位置，监听可用于后续启动。
 
 `wx.getFuzzyLocation` 仅在系统授予模糊定位时返回位置。`wx.openLocation` 使用配置的移动端地图 provider 查看给定 GCJ-02 坐标，可传入 `name`、`address` 和 `scale`。查看指定位置无需系统定位权限。
+
+单次定位的坐标默认值、海拔字段和图层样式对照了微信开发者工具 `2.02.2609250` 的内置基础库 `2.25.3` 与本机缓存的 `3.18.2`。移动端持续定位的坐标默认值按 `3.18.2` 对齐。微信基础库还有单次定位缓存和小程序权限声明检查，Dimina 的取样和授权由宿主定位能力管理。
 
 `wx.choosePoi` 的分级 POI 列表和 `wx.startLocationUpdateBackground` 的后台定位仍待接入。后者需要目标宿主配置后台位置授权与相应系统能力。
 

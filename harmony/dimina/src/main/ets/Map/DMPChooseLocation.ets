@@ -99,6 +99,9 @@ export class DMPChooseLocation {
         alignment: DialogAlignment.Center,
         autoCancel: false,
         isModal: true,
+        onWillDismiss: (action: DismissDialogAction) => {
+          if (action.reason === DismissReason.PRESS_BACK) this.cancel()
+        },
         onDidAppear: () => this.dialogOpened(),
         onDidDisappear: () => {
           this.opened = false
@@ -184,7 +187,10 @@ export class DMPChooseLocation {
     if (!content || !this.opened || this.closeRequested) return
     this.closeRequested = true
     try {
-      this.uiContext.getPromptAction().closeCustomDialog(content).catch(() => this.release())
+      // Navigation can interrupt the exit animation and skip onDidDisappear.
+      this.uiContext.getPromptAction().closeCustomDialog(content)
+        .then(() => this.release())
+        .catch(() => this.release())
     } catch (_) {
       this.release()
     }

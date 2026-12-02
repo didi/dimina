@@ -69,9 +69,9 @@ internal object AndroidLocationSource {
         try {
             for (provider in providers) LocationManagerCompat.requestLocationUpdates(manager, provider, request, executor, listener)
         } catch (error: Exception) {
-            manager.removeUpdates(listener)
+            LocationManagerCompat.removeUpdates(manager, listener)
             throw error
         }
-        return Runnable { manager.removeUpdates(listener) }
+        return Runnable { LocationManagerCompat.removeUpdates(manager, listener) }
     }
 }

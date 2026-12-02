@@ -36,7 +36,10 @@ extension LocationAPI {
                             let location = try result.get()
                             let coordinate = try convert(location.coordinate)
                             var payload: [String: Any] = ["latitude": coordinate.latitude, "longitude": coordinate.longitude]
-                            if !reducedAccuracy { payload = DeviceLocationSession.payload(location, coordinate: coordinate) }
+                            if !reducedAccuracy {
+                                payload = DeviceLocationSession.payload(location, coordinate: coordinate)
+                                if !altitude { payload.removeValue(forKey: "altitude") }
+                            }
                             success(name, callback: callback, payload: payload)
                         } catch {
                             failure(name, callback: callback, error: error)
@@ -72,7 +75,11 @@ extension LocationAPI {
 
     private static let stopLocationUpdate: DMPBridgeMethodHandler = { _, owner, callback in
         DispatchQueue.main.async {
-            session(for: owner, create: false)?.stop()
+            guard let app = owningApp(for: owner) else {
+                failure("stopLocationUpdate", callback: callback, error: DMPMapError("mini program is not available"))
+                return
+            }
+            app.locationSession(create: false)?.stop()
             success("stopLocationUpdate", callback: callback)
         }
         return DMPAsyncResult()
@@ -105,7 +112,7 @@ extension LocationAPI {
     }
 
     @MainActor private static func session(for owner: DMPBridgeEnv, create: Bool = true) -> DeviceLocationSession? {
-        DMPAppManager.sharedInstance().getApp(appIndex: owner.appIndex)?.locationSession(create: create)
+        owningApp(for: owner)?.locationSession(create: create)
     }
 
     @MainActor private static func converter(for value: Any?) throws -> DeviceLocationSession.Converter {

@@ -212,7 +212,9 @@ class NativeComponentHost(
             val command = params.optString("command")
             val args = params.optJSONObject("args") ?: JSONObject()
             if (command == "openMapApp") {
-                check(mounted && presented && !released) { "No active map to open a map application" }
+                check(mounted && !released && activity.isInteractivePageWebView(webView)) {
+                    "No active map to open a map application"
+                }
                 MapAppNavigation.open(activity, args)
                 mapResult(params, Result.success(JSONObject()))
                 return

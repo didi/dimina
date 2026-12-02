@@ -6,8 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import androidx.annotation.MainThread
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
 import org.json.JSONObject
 import java.net.URLEncoder
 
@@ -17,11 +15,6 @@ internal object MapAppNavigation {
     @MainThread
     fun open(activity: Activity, args: JSONObject) {
         val destination = MapAppDestination.parse(args)
-        val lifecycle = (activity as? LifecycleOwner)?.lifecycle
-        check(!activity.isFinishing && !activity.isDestroyed &&
-            (lifecycle == null || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
-            "No active page to open a map application"
-        }
         val source = activity.applicationInfo.loadLabel(activity.packageManager).toString()
             .ifBlank { activity.packageName }
         val available = destination.routes(source, activity.packageName, activity.tencentUriKey()).filter { route ->

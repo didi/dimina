@@ -37,6 +37,7 @@ public class DMPApp {
     private(set) var isLaunching = false
     private var isDestroyed = false
     @MainActor private var nativeLocationSession: DeviceLocationSession?
+    @MainActor private weak var retiringLocationContainer: DMPContainer?
 
     // App 级可见性账本。微信里 App.onShow/onHide 严格交替，同一个状态不会重复派发；
     // 而跨小程序打开的目标在启动窗口里还没有 service，此刻到达的系统前后台事件直接
@@ -604,6 +605,8 @@ public class DMPApp {
     /// 投递目标，`appRuntimeReady` 一并归假，避免这段窗口里的事件发给正在销毁的引擎。
     @MainActor
     func notifyRuntimeTeardownHide() {
+        // The old container can still receive calls while the service drains its hide handlers.
+        retiringLocationContainer = container
         clearLocationSession()
         guard appRuntimeReady else { return }
         appRuntimeReady = false
@@ -641,6 +644,11 @@ public class DMPApp {
         notifyAppShow(scene: options.scene, referrerInfo: options.referrerInfo)
         guard webViewId > 0 else { return }
         navigator?.dispatchPageShow(webViewId: webViewId)
+    }
+
+    @MainActor
+    func acceptsLocationCalls(from source: DMPContainer) -> Bool {
+        !isDestroyed && container === source && retiringLocationContainer !== source
     }
 
     @MainActor

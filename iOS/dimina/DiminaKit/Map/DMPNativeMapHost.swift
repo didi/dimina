@@ -108,7 +108,8 @@ import WebKit
                 complete(.failure(DMPMapError("mini program is not available")))
                 return
             }
-            let owner = DMPBridgeEnv(appIndex: app.getAppIndex(), appId: app.getAppId(), webViewId: webViewId)
+            let owner = DMPBridgeEnv(appIndex: app.getAppIndex(), appId: app.getAppId(), webViewId: webViewId,
+                                     runtimeContainer: app.container)
             DMPMapAppLauncher.open(args, owner: owner, mapID: id, mapView: instance.view, completion: complete)
             return
         case "addGroundOverlay", "updateGroundOverlay": source = args["src"] as? String
@@ -150,7 +151,7 @@ import WebKit
             }
             imageTasks[id, default: [:]][requestId] = task
             task.resume()
-        } else if let path = DMPFileUtil.appAccessiblePath(from: source, appId: appId) {
+        } else if let path = DMPFileUtil.mapImagePath(from: source, appId: appId) {
             deliver(UIImage(contentsOfFile: path))
         } else {
             deliver(nil)

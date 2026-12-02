@@ -46,8 +46,15 @@ enum LocationAPI {
 
     @MainActor static var isPickerPresented: Bool { DMPLocationPickerController.isPresented }
 
+    @MainActor static func owningApp(for owner: DMPBridgeEnv) -> DMPApp? {
+        guard let container = owner.runtimeContainer,
+              let app = DMPAppManager.sharedInstance().getApp(appIndex: owner.appIndex),
+              app.acceptsLocationCalls(from: container) else { return nil }
+        return app
+    }
+
     @MainActor static func activePresenter(owner: DMPBridgeEnv) -> UIViewController? {
-        guard let navigator = DMPAppManager.sharedInstance().getApp(appIndex: owner.appIndex)?.getNavigator(),
+        guard let navigator = owningApp(for: owner)?.getNavigator(),
               navigator.isActiveNavigationOwner(),
               owner.webViewId <= 0 || navigator.getTopPageRecord()?.webViewId == owner.webViewId,
               let presenter = navigator.navigationController?.topMostViewController(),

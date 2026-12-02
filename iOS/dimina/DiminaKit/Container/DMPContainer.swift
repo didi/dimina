@@ -163,7 +163,8 @@ public class DMPContainer {
         let env = DMPBridgeEnv(
             appIndex: self.app?.getAppIndex() ?? 0,
             appId: self.app?.getAppId() ?? "",
-            webViewId: webViewId
+            webViewId: webViewId,
+            runtimeContainer: self
         )
 
         // 1. 精确命中已注册的标准 API

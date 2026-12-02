@@ -18,11 +18,13 @@ public class DMPBridgeEnv {
     let appIndex: Int
     let appId: String
     let webViewId: Int
+    private(set) weak var runtimeContainer: DMPContainer?
 
-    init(appIndex: Int, appId: String, webViewId: Int) {
+    init(appIndex: Int, appId: String, webViewId: Int, runtimeContainer: DMPContainer? = nil) {
         self.appIndex = appIndex
         self.appId = appId
         self.webViewId = webViewId
+        self.runtimeContainer = runtimeContainer
     }
 }
 
