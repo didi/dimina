@@ -36,7 +36,7 @@ export function chooseLocation(opts) {
  * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.startLocationUpdate.html
  */
 export function startLocationUpdate(opts) {
-	// Browsers only expose WGS-84. Native hosts can provide the WeChat GCJ-02 default.
+	// The browser geolocation API returns WGS-84 coordinates.
 	return invokeAPI('startLocationUpdate', locationOptions(opts, isWebWorker ? 'wgs84' : 'gcj02'))
 }
 
