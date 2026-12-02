@@ -1,0 +1,38 @@
+docs/Map-Integration.md
+  fd97c7a2bc16e63b 282
+fe/packages/service/src/api/core/location/index.js
+  de5911a4c2aa622a 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "66100d198e49edea123d1280059d54c0082303c2",
+  "prompts": {
+    "de5911a4c2aa622a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235b3-bbd1-7aa1-b88b-d6866d5b4ea2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 2,
+      "accepted_lines": 1213,
+      "overriden_lines": 0
+    },
+    "fd97c7a2bc16e63b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235e1-1e0c-73f1-bb3a-d98f0f4ba70f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 1,
+      "accepted_lines": 1,
+      "overriden_lines": 0
+    }
+  }
+}
