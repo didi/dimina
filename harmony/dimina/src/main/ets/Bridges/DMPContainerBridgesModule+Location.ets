@@ -133,7 +133,7 @@ export class DMPContainerBridgesModuleLocation extends DMPContainerBridgesModule
 
     try {
       if (this.disposed || !this.foreground) throw new Error('no active page')
-      const convert = DMPDeviceLocation.converter(data)
+      const convert = DMPDeviceLocation.converter(data, true)
       await this.device.authorize()
       if (this.pendingStart !== callback || this.disposed) return
       if (!this.foreground) throw new Error('mini program is in background')
@@ -228,12 +228,12 @@ export class DMPContainerBridgesModuleLocation extends DMPContainerBridgesModule
   }
 
   cancelForPage(pageId: number): void {
-    if (this.pageId === pageId) this.picker?.cancel()
+    if (this.pageId === pageId) this.picker?.cancelForTeardown()
   }
 
   dispose(): void {
     this.disposed = true
-    this.picker?.cancel()
+    this.picker?.cancelForTeardown()
     this.pendingStart = undefined
     this.updatesRequested = false
     this.suspendUpdates()

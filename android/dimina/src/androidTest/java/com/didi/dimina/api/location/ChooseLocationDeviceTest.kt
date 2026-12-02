@@ -195,44 +195,58 @@ class ChooseLocationDeviceTest {
     }
 
     @Test
-    fun releasingPermissionOwnerSettlesOnlyItsPendingLocationCalls() {
+    fun redirectAndBackCancelPendingLocationCallsForTheRemovedPage() {
         assumeTrue("Location permission must be ungranted for this test",
             foregroundLocationPermissions.none { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED })
         withRoutingFixture { runtime, core, fixtureId ->
-            val root = awaitPage(runtime, core, fixtureId, ROOT)
+            awaitPage(runtime, core, fixtureId, ROOT)
             core.evaluate("wx.navigateTo({url: '/$DETAIL'})")
             val detail = awaitPage(runtime, core, fixtureId, DETAIL)
-            val results = mutableListOf<Pair<String, String>>()
-            instrumentation.runOnMainSync {
-                fun invoke(name: String, key: String) {
-                    val params = JSONObject().put("fail", "$key-fail").put("complete", "$key-complete")
-                    runtime.invokeAPI(fixtureId, detail.parent, name, params) { response ->
-                        val payload = JSONObject(response).getJSONObject("body")
-                        results += payload.getString("id") to payload.getJSONObject("args").getString("errMsg")
-                    }
-                }
-
-                invoke("startLocationUpdate", "start")
-                invoke("getLocation", "get")
-                runtime.releaseActivityLocationRequests(fixtureId, root.parent)
-                assertTrue(results.isEmpty())
-
-                runtime.releaseActivityLocationRequests(fixtureId, detail.parent)
-                runtime.releaseActivityLocationRequests(fixtureId, detail.parent)
-                assertEquals(listOf(
-                    "start-fail" to "startLocationUpdate:fail cancel",
-                    "start-complete" to "startLocationUpdate:fail cancel",
-                    "get-fail" to "getLocation:fail cancel",
-                    "get-complete" to "getLocation:fail cancel",
-                ), results)
-
-                invoke("startLocationUpdate", "retry")
-                assertEquals(4, results.size)
-                runtime.invokeAPI(fixtureId, detail.parent, "stopLocationUpdate", JSONObject()) {}
-                assertEquals("retry-fail" to "startLocationUpdate:fail cancel", results[4])
-                assertTrue(detail.parent.navigateBack())
+            core.evaluate("""
+                globalThis.locationResults = [];
+                globalThis.requestLocationForRoute = stage => {
+                  const result = (name, kind) => value => locationResults.push([stage, name, kind, value.errMsg]);
+                  for (const name of ['startLocationUpdate', 'getLocation']) {
+                    wx[name]({success: result(name, 'success'), fail: result(name, 'fail'), complete: result(name, 'complete')});
+                  }
+                };
+                requestLocationForRoute('redirect');
+                wx.redirectTo({url: '/$REPLACEMENT'});
+            """.trimIndent())
+            await("redirected page did not load") {
+                core.evaluate("getCurrentPages().slice(-1)[0]?.route === '$REPLACEMENT'").toString() == "true"
             }
+            instrumentation.runOnMainSync {
+                assertTrue(runtime.getBridgeList(fixtureId).any {
+                    it.parent === detail.parent && it.options.pathInfo.pagePath == REPLACEMENT
+                })
+            }
+            assertLocationCanceled(core, "redirect")
+
+            core.evaluate("requestLocationForRoute('back'); wx.navigateBack();")
+            await("navigateBack did not return to the root page") {
+                core.evaluate("getCurrentPages().slice(-1)[0]?.route === '$ROOT'").toString() == "true"
+            }
+            assertLocationCanceled(core, "back")
         }
+    }
+
+    private fun assertLocationCanceled(core: JsCore, stage: String) {
+        val results = "locationResults.filter(result => result[0] === ${JSONObject.quote(stage)})"
+        await("$stage did not settle both pending location calls") {
+            core.evaluate("$results.length >= 4").toString() == "true"
+        }
+        val values = JSONArray(core.evaluate("JSON.stringify($results)").toString())
+        val callbacks = (0 until values.length()).map { index ->
+            val value = values.getJSONArray(index)
+            Triple(value.getString(1), value.getString(2), value.getString(3))
+        }
+        assertEquals(listOf(
+            Triple("startLocationUpdate", "fail", "startLocationUpdate:fail cancel"),
+            Triple("startLocationUpdate", "complete", "startLocationUpdate:fail cancel"),
+            Triple("getLocation", "fail", "getLocation:fail cancel"),
+            Triple("getLocation", "complete", "getLocation:fail cancel"),
+        ), callbacks)
     }
 
     @Test
@@ -275,7 +289,7 @@ class ChooseLocationDeviceTest {
         val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().build())
         val fixtureId = "$appId-routing"
         val zip = File(context.cacheDir, "$fixtureId.zip")
-        writeFixture(zip, fixtureId, listOf(ROOT, OTHER_TAB, DETAIL))
+        writeFixture(zip, fixtureId, listOf(ROOT, OTHER_TAB, DETAIL, REPLACEMENT))
         val installed = CountDownLatch(1)
         var installResult: Result<JSONObject>? = null
         sdk.installMiniProgram(fixtureId, zip.path) { installResult = it; installed.countDown() }
@@ -463,5 +477,6 @@ class ChooseLocationDeviceTest {
         const val ROOT = "pages/index/index"
         const val OTHER_TAB = "pages/other/other"
         const val DETAIL = "pages/detail/detail"
+        const val REPLACEMENT = "pages/replacement/replacement"
     }
 }

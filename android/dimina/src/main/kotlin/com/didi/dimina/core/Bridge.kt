@@ -43,6 +43,8 @@ enum class PageStateTeardown {
     EXIT,
 }
 
+internal data class BridgeCallContext(val bridge: Bridge, val resourceLoadId: String?)
+
 /**
  * Author: Doslin
  */
@@ -61,7 +63,8 @@ class Bridge(
     @Volatile
     private var destroyed: Boolean = false
     @Volatile
-    private var resourceLoadId: String? = null
+    internal var resourceLoadId: String? = null
+        private set
 
     private fun recordStartup(phase: String, loadId: String? = resourceLoadId, failure: String? = null) {
         RuntimeDiagnostics.launch(phase, options.appId, options.pathInfo.pagePath, id, loadId, failure)
@@ -248,6 +251,7 @@ class Bridge(
     private fun canvasBinaryReady(): Boolean = options.jscore.isCanvasBinaryReady(id)
 
     private fun messageInvoke(source: String, msg: JSONObject): JSValue? {
+        val invocationLoadId = resourceLoadId
         if (destroyed) {
             return null
         }
@@ -259,7 +263,7 @@ class Bridge(
             return JSValue.createUndefined()
         }
         val incomingResourceLoadId = body.optString("resourceLoadId")
-        if (incomingResourceLoadId.isNotEmpty() && incomingResourceLoadId != resourceLoadId) {
+        if (incomingResourceLoadId.isNotEmpty() && incomingResourceLoadId != invocationLoadId) {
             return JSValue.createUndefined()
         }
 
@@ -327,7 +331,7 @@ class Bridge(
             "container" -> {
                 if (type == "invokeAPI") {
                     // 调用容器侧 API
-                    return handleApiInvocation(body)
+                    return handleApiInvocation(body, invocationLoadId)
                 } else if (type == "domReady") {
                     recordStartup("dom-ready")
                     // 隐藏 Loading
@@ -337,7 +341,7 @@ class Bridge(
 
             "webview" -> {
                 if (type == "invokeAPI") {
-                    return handleApiInvocation(body)
+                    return handleApiInvocation(body, invocationLoadId)
                 }
             }
         }
@@ -449,6 +453,7 @@ class Bridge(
             resourceLoadId = null
             pageVisibilityLedger.reset()
         }
+        MiniApp.getInstance().releaseBridgeLocationRequests(options.appId, this)
 
         // 发送页面卸载消息。退出小程序不是路由，页面不该收 onUnload——运行时紧接着整体销毁。
         if (wasResourceLoaded && reason == PageStateTeardown.ROUTING) {
@@ -472,7 +477,7 @@ class Bridge(
     /**
      * Handles API invocation from JavaScript
      */
-    private fun handleApiInvocation(body: JSONObject): JSValue? {
+    private fun handleApiInvocation(body: JSONObject, invocationLoadId: String?): JSValue? {
         var call: RuntimeDiagnostics.Call? = null
         try {
             val apiName = body.getString("name")
@@ -509,7 +514,7 @@ class Bridge(
             }
 
             // Use MiniApp to handle API invocation
-            return parent.runWithBridgeContext(this) {
+            return parent.runWithBridgeContext(this, invocationLoadId) {
                 MiniApp.getInstance().invokeAPI(
                     appId = options.appId,
                     context = parent,

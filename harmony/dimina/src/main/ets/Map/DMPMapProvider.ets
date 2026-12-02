@@ -190,9 +190,8 @@ async function loadMapImage(app: DMPApp, source: string): Promise<ArrayBuffer> {
     throw new Error('unsupported map image URL')
   }
   const appId = app.appConfig.appId
-  const localPath = source.split(/[?#]/, 1)[0].replace(/^\/+/, '')
-  const packagePath = localPath.startsWith(`${appId}/main/static/`) ? localPath.slice(appId.length + 1) : localPath
-  const path = DMPFilePathResolver.resolve(packagePath, appId, app.bundleManager.getCurrentJSAppDir())
+  const bundleRoot = app.bundleManager.getCurrentJSAppDir()
+  const path = resolveLocalMapImage(source, appId, bundleRoot)
   const file = await fs.open(path, fs.OpenMode.READ_ONLY)
   try {
     const stat = await fs.stat(file.fd)
@@ -205,4 +204,22 @@ async function loadMapImage(app: DMPApp, source: string): Promise<ArrayBuffer> {
   } finally {
     await fs.close(file)
   }
+}
+
+function resolveLocalMapImage(source: string, appId: string, bundleRoot: string): string {
+  const resolve = (rawPath: string): string => {
+    const localPath = rawPath.replace(/^\/+/, '')
+    const packagePath = localPath.startsWith(`${appId}/main/static/`) ? localPath.slice(appId.length + 1) : localPath
+    return DMPFilePathResolver.resolve(packagePath, appId, bundleRoot)
+  }
+  const withoutSuffix = source.split(/[?#]/, 1)[0]
+  if (withoutSuffix !== source) {
+    try {
+      const exactPath = resolve(source)
+      if (fs.accessSync(exactPath)) return exactPath
+    } catch (_) {
+      // A cache-busting suffix can contain characters rejected in a file path.
+    }
+  }
+  return resolve(withoutSuffix)
 }

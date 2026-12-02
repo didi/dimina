@@ -271,9 +271,9 @@ HarmonyOS 使用系统导航选择面板，面板决定可用应用及其顺序�
 
 ## 定位与查看位置
 
-`wx.getLocation` 和 `wx.getFuzzyLocation` 默认使用 WGS-84。移动端 `wx.startLocationUpdate` 默认使用 GCJ-02，可以传入 `type: 'wgs84'` 取得系统坐标。Android、iOS 和 HarmonyOS 通过支持坐标转换的地图 provider 取得 GCJ-02。Web 内置定位使用浏览器 Geolocation，需要安全上下文和用户授权，使用 WGS-84 作为默认坐标系。
+`wx.getLocation` 和 `wx.getFuzzyLocation` 默认使用 WGS-84。Android、iOS 和 HarmonyOS 上，`wx.startLocationUpdate` 在当前地图 provider 支持坐标转换时默认使用 GCJ-02，其余情况默认使用 WGS-84。可以显式传入 `type: 'wgs84'` 取得系统坐标。显式请求 GCJ-02 需要配置支持转换的 provider。Web 内置定位使用浏览器 Geolocation，需要安全上下文和用户授权，坐标系为 WGS-84。
 
-`wx.getLocation` 在小程序前台发起，传入 `altitude: true` 时返回可取得的海拔值。请求期间小程序被隐藏时，在途定位结果失效。
+`wx.getLocation` 在小程序前台发起，传入 `altitude: true` 时返回可取得的海拔值。请求期间小程序被隐藏时，在途定位结果失效。Web 切换到后台标签页时也会取消在途请求。
 
 `wx.onLocationChange` 和 `wx.onLocationChangeError` 可在启动前注册，配套的 `off` 可移除指定函数或清除该类监听。小程序离开前台时暂停持续定位，返回前台时恢复。`wx.stopLocationUpdate` 停止获取位置，监听可用于后续启动。
 

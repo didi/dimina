@@ -65,6 +65,46 @@ it('settles an in-flight one-shot request when the mini program hides and ignore
 	expect(settle.mock.lastCall?.[1]).toHaveProperty('latitude', 0)
 })
 
+it('cancels all pending one-shot requests when the browser tab hides', () => {
+	const { location, geolocation, position, visibility } = fixture()
+	vi.mocked(geolocation.getCurrentPosition).mockImplementationOnce(() => {}).mockImplementationOnce(() => {})
+	location.setPresented(true)
+	const first = vi.fn()
+	const second = vi.fn()
+	location.get({}, first)
+	location.get({}, second)
+
+	visibility.hidden = true
+	visibility.dispatchEvent(new Event('visibilitychange'))
+	for (const settle of [first, second]) {
+		expect(settle).toHaveBeenCalledExactlyOnceWith({ errMsg: 'getLocation:fail app is in background' })
+	}
+
+	visibility.hidden = false
+	visibility.dispatchEvent(new Event('visibilitychange'))
+	const [[deliver], [, fail]] = vi.mocked(geolocation.getCurrentPosition).mock.calls
+	deliver(position)
+	fail?.({ code: 2, message: 'unavailable' } as GeolocationPositionError)
+	expect(first).toHaveBeenCalledOnce()
+	expect(second).toHaveBeenCalledOnce()
+	const next = vi.fn()
+	location.get({}, next)
+	expect(next).toHaveBeenCalledExactlyOnceWith(undefined, expect.objectContaining({ latitude: 0 }))
+})
+
+it('rejects a fix delivered after the tab hides and before visibilitychange runs', () => {
+	const { location, geolocation, position, visibility } = fixture()
+	vi.mocked(geolocation.getCurrentPosition).mockImplementationOnce(() => {})
+	location.setPresented(true)
+	const settle = vi.fn()
+	location.get({}, settle)
+	const [[deliver]] = vi.mocked(geolocation.getCurrentPosition).mock.calls
+	visibility.hidden = true
+	deliver(position)
+	visibility.dispatchEvent(new Event('visibilitychange'))
+	expect(settle).toHaveBeenCalledExactlyOnceWith({ errMsg: 'getLocation:fail app is in background' })
+})
+
 it('pauses foreground watches, discards late fixes, resumes, and clears them on stop', () => {
 	const { location, geolocation, watches, position, dispatch, visibility } = fixture()
 	const settle = vi.fn()

@@ -9,6 +9,7 @@ import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
+import com.didi.dimina.core.Bridge
 import com.didi.dimina.map.LocationCoordinate
 import com.didi.dimina.map.MapProviders
 import com.didi.dimina.ui.container.DiminaActivity
@@ -31,8 +32,14 @@ internal class LocationApi : BaseApiHandler() {
         params: JSONObject,
         responseCallback: (String) -> Unit,
     ): APIResult {
+        val owner = activity.currentBridgeCallContext
         activity.runOnUiThread {
-            val reply = Reply(activity, apiName, params, responseCallback)
+            val reply = Reply(activity, owner?.bridge ?: activity.getActiveBridge(), apiName, params, responseCallback)
+            // redirectTo starts a new resource load on the same Activity and bridge.
+            if (owner != null && (owner.resourceLoadId == null || owner.bridge.resourceLoadId != owner.resourceLoadId)) {
+                reply.fail("cancel")
+                return@runOnUiThread
+            }
             if (activity.isFinishing || activity.isDestroyed) {
                 reply.fail("no active page")
                 return@runOnUiThread
@@ -42,7 +49,7 @@ internal class LocationApi : BaseApiHandler() {
             try {
                 when (apiName) {
                     "getLocation", "getFuzzyLocation" -> get(activity, app, params, reply, apiName == "getFuzzyLocation")
-                    "startLocationUpdate" -> start(activity, app, coordinateType(params), reply)
+                    "startLocationUpdate" -> start(activity, app, params, reply)
                     "stopLocationUpdate" -> {
                         stopStream(app)
                         app.stream = null
@@ -82,9 +89,18 @@ internal class LocationApi : BaseApiHandler() {
 
     @MainThread
     fun releaseActivity(appId: String, activity: DiminaActivity) {
+        releaseRequests(appId) { it.activity === activity }
+    }
+
+    @MainThread
+    fun releaseBridge(appId: String, bridge: Bridge) {
+        releaseRequests(appId) { it.bridge === bridge }
+    }
+
+    private fun releaseRequests(appId: String, matches: (Reply) -> Boolean) {
         val app = apps[appId] ?: return
-        if (app.pendingStart?.activity === activity) cancelPendingStart(app, "cancel")
-        app.oneShots.filter { it.activity === activity }.forEach { it.fail("cancel") }
+        if (app.pendingStart?.let(matches) == true) cancelPendingStart(app, "cancel")
+        app.oneShots.filter { matches(it.reply) }.forEach { it.fail("cancel") }
     }
 
     @MainThread
@@ -156,7 +172,8 @@ internal class LocationApi : BaseApiHandler() {
         }
     }
 
-    private fun start(activity: DiminaActivity, app: AppLocation, type: String, reply: Reply) {
+    private fun start(activity: DiminaActivity, app: AppLocation, params: JSONObject, reply: Reply) {
+        val type = coordinateType(params, continuous = true)
         check(activity.isMiniProgramForeground()) { "app is in background" }
         check(app.pendingStart == null) { "location update is already starting" }
         if (app.stream?.type == type && app.observation != null) {
@@ -173,7 +190,9 @@ internal class LocationApi : BaseApiHandler() {
             }
             val context = activity.applicationContext
             try {
-                val newStream = Stream(type, converter(context, type))
+                // The host can select a different provider while the system permission sheet is open.
+                val streamType = coordinateType(params, continuous = true)
+                val newStream = Stream(streamType, converter(context, streamType))
                 replaceStream(context, app, newStream)
                 reply.success()
             } catch (failure: Exception) {
@@ -271,8 +290,7 @@ internal class LocationApi : BaseApiHandler() {
         fun call(data: JSONObject) = deliver(ApiUtils.createCallbackResponse(id, data))
     }
 
-    private inner class OneShot(private val app: AppLocation, private val reply: Reply) {
-        val activity get() = reply.activity
+    private inner class OneShot(private val app: AppLocation, val reply: Reply) {
         val active get() = this in app.oneShots
         var timeout: Runnable? = null
         var cancel: Runnable? = null
@@ -290,6 +308,7 @@ internal class LocationApi : BaseApiHandler() {
 
     private class Reply(
         val activity: DiminaActivity,
+        val bridge: Bridge?,
         val name: String,
         val params: JSONObject,
         val deliver: (String) -> Unit,
@@ -315,8 +334,10 @@ internal class LocationApi : BaseApiHandler() {
     }
 }
 
-internal fun coordinateType(params: JSONObject): String {
-    if (!params.has("type")) return "wgs84"
+internal fun coordinateType(params: JSONObject, continuous: Boolean = false): String {
+    if (!params.has("type")) {
+        return if (continuous && MapProviders.hasLocationConverter()) "gcj02" else "wgs84"
+    }
     val type = params.opt("type") as? String
     require(type == "wgs84" || type == "gcj02") { "invalid location type" }
     return type

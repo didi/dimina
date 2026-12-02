@@ -31,9 +31,10 @@ export class DMPDeviceLocation {
     return canIUse('SystemCapability.Location.Location.Core')
   }
 
-  static converter(options: DMPMap): DMPWGS84Converter | undefined {
+  static converter(options: DMPMap, preferProvider: boolean = false): DMPWGS84Converter | undefined {
     const type = options.getString('type')
-    if (type === undefined || type === 'wgs84') return undefined
+    if (type === undefined) return preferProvider ? DMPMapProviders.getWGS84Converter() : undefined
+    if (type === 'wgs84') return undefined
     if (type !== 'gcj02') throw new Error('invalid coordinate type')
     const convert = DMPMapProviders.getWGS84Converter()
     if (!convert) throw new Error('GCJ-02 requires a coordinate conversion provider')

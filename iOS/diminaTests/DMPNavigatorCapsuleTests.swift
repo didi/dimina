@@ -75,6 +75,33 @@ final class DMPNavigatorCapsuleTests: XCTestCase {
         XCTAssertNotNil(LocationAPI.owningApp(for: newOwner)?.locationSession(create: true))
     }
 
+    func testContinuousLocationUsesTheMapConverterOnlyWhenAvailableOrRequested() throws {
+        let position = CLLocationCoordinate2D(latitude: 30, longitude: 120)
+        let provider = LocationCoordinateProvider()
+        let withoutProvider = try LocationAPI.converter(for: nil, provider: nil, preferMapCoordinates: true)
+        let withProvider = try LocationAPI.converter(for: nil, provider: provider, preferMapCoordinates: true)
+        let explicitWGS84 = try LocationAPI.converter(for: "wgs84", provider: provider, preferMapCoordinates: true)
+        let explicitGCJ02 = try LocationAPI.converter(for: "gcj02", provider: provider)
+        let singlePosition = try LocationAPI.converter(for: nil, provider: provider)
+
+        XCTAssertEqual(try withoutProvider(position).longitude, 120)
+        XCTAssertEqual(try withProvider(position).longitude, 121)
+        XCTAssertEqual(try explicitWGS84(position).longitude, 120)
+        XCTAssertEqual(try explicitGCJ02(position).longitude, 121)
+        XCTAssertEqual(try singlePosition(position).longitude, 120)
+        XCTAssertThrowsError(try LocationAPI.converter(for: "gcj02", provider: nil, preferMapCoordinates: true))
+    }
+
+    private struct LocationCoordinateProvider: DMPMapCoordinateConverter {
+        func create(events: DMPMapEvents) throws -> any DMPMapInstance {
+            throw DMPMapError("no map instance")
+        }
+
+        func coordinateInGCJ02(fromWGS84 coordinate: CLLocationCoordinate2D) throws -> CLLocationCoordinate2D {
+            CLLocationCoordinate2D(latitude: coordinate.latitude, longitude: coordinate.longitude + 1)
+        }
+    }
+
     private final class NavigationDidShowObserver: NSObject, UINavigationControllerDelegate {
         var onDidShow: ((UIViewController) -> Void)?
         func navigationController(_ navigationController: UINavigationController,

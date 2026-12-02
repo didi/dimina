@@ -1,13 +1,13 @@
-import { isWebWorker } from '@dimina/common'
 import { invokeAPI } from '@/api/common'
 import { createNativeEvent } from '../network/socket/shared'
 
 const locationChangeEvent = createNativeEvent('onLocationChange', 'offLocationChange')
 const locationErrorEvent = createNativeEvent('onLocationChangeError', 'offLocationChangeError')
 
-function locationOptions(options, defaultType = 'wgs84') {
-	const type = options?.type
-	return { ...options, type: type === 'wgs84' || type === 'gcj02' ? type : defaultType }
+function locationOptions(options, defaultType) {
+	const { type, ...rest } = options ?? {}
+	const coordinateType = type === 'wgs84' || type === 'gcj02' ? type : defaultType
+	return coordinateType === undefined ? rest : { ...rest, type: coordinateType }
 }
 
 /**
@@ -15,12 +15,12 @@ function locationOptions(options, defaultType = 'wgs84') {
  * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.getLocation.html
  */
 export function getLocation(opts) {
-	return invokeAPI('getLocation', locationOptions(opts))
+	return invokeAPI('getLocation', locationOptions(opts, 'wgs84'))
 }
 
 /** 获取经过系统模糊授权的地理位置。 */
 export function getFuzzyLocation(opts) {
-	return invokeAPI('getFuzzyLocation', locationOptions(opts))
+	return invokeAPI('getFuzzyLocation', locationOptions(opts, 'wgs84'))
 }
 
 /**
@@ -36,8 +36,7 @@ export function chooseLocation(opts) {
  * https://developers.weixin.qq.com/miniprogram/dev/api/location/wx.startLocationUpdate.html
  */
 export function startLocationUpdate(opts) {
-	// The browser geolocation API returns WGS-84 coordinates.
-	return invokeAPI('startLocationUpdate', locationOptions(opts, isWebWorker ? 'wgs84' : 'gcj02'))
+	return invokeAPI('startLocationUpdate', locationOptions(opts))
 }
 
 /**

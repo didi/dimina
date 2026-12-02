@@ -117,6 +117,7 @@ import com.didi.dimina.common.PathUtils
 import com.didi.dimina.common.Utils
 import com.didi.dimina.common.VersionUtils
 import com.didi.dimina.core.Bridge
+import com.didi.dimina.core.BridgeCallContext
 import com.didi.dimina.core.MiniApp
 import com.didi.dimina.core.PageStateTeardown
 import com.didi.dimina.core.RemoteUpdateManager
@@ -196,7 +197,9 @@ class DiminaActivity : ComponentActivity() {
     internal val locationPicker = LocationPickerHost(this)
     internal val locationViewer = LocationViewer(this)
     private val tabPageStates = mutableMapOf<Int, TabPageState>()
-    private var apiBridgeContext: Bridge? = null
+    private val bridgeCallContext = ThreadLocal<BridgeCallContext>()
+    internal val currentBridgeCallContext: BridgeCallContext? get() = bridgeCallContext.get()
+    private val apiBridgeContext: Bridge? get() = currentBridgeCallContext?.bridge
 
     // App configuration
     private lateinit var appConfig: AppConfig
@@ -1048,7 +1051,7 @@ class DiminaActivity : ComponentActivity() {
         nativeComponentHost = state.nativeComponentHost
     }
 
-    private fun getActiveBridge(): Bridge? {
+    internal fun getActiveBridge(): Bridge? {
         if (useTabBarContainer.value) {
             return tabPageStates[selectedTabIndex.intValue]?.bridge ?: bridge
         }
@@ -1560,13 +1563,16 @@ class DiminaActivity : ComponentActivity() {
         return bridge.takeIf { webView === sourceWebView }
     }
 
-    fun <T> runWithBridgeContext(sourceBridge: Bridge, action: () -> T): T {
-        val previousBridge = apiBridgeContext
-        apiBridgeContext = sourceBridge
+    fun <T> runWithBridgeContext(sourceBridge: Bridge, action: () -> T): T =
+        runWithBridgeContext(sourceBridge, sourceBridge.resourceLoadId, action)
+
+    internal fun <T> runWithBridgeContext(sourceBridge: Bridge, loadId: String?, action: () -> T): T {
+        val previous = currentBridgeCallContext
+        bridgeCallContext.set(BridgeCallContext(sourceBridge, loadId))
         return try {
             action()
         } finally {
-            apiBridgeContext = previousBridge
+            if (previous == null) bridgeCallContext.remove() else bridgeCallContext.set(previous)
         }
     }
 

@@ -192,4 +192,29 @@ final class DMPUtilPathTests: XCTestCase {
         XCTAssertNil(DMPFileUtil.mapImagePath(from: "/assets/outside.png", appId: appId))
         XCTAssertNil(DMPFileUtil.mapImagePath(from: "/../\(otherAppId)/private.png", appId: appId))
     }
+
+    func testMapImagePathPrefersLiteralFileNamesWithURLDelimiters() throws {
+        let appId = "map-image-literal-\(UUID().uuidString)"
+        XCTAssertTrue(DMPSandboxManager.initBundleDirectoryForApp(appId: appId))
+        let package = URL(fileURLWithPath: DMPSandboxManager.appBundlePath(appId))
+        defer { DMPFileUtil.removeItem(at: package.path) }
+
+        let assets = package.appendingPathComponent("main/assets", isDirectory: true)
+        try FileManager.default.createDirectory(at: assets, withIntermediateDirectories: true)
+        try Data().write(to: assets.appendingPathComponent("pin.png"))
+        for fileName in ["pin.png#copy", "pin.png?dark"] {
+            let image = assets.appendingPathComponent(fileName)
+            try Data().write(to: image)
+            for source in ["/\(appId)/main/assets/\(fileName)", "/assets/\(fileName)", "assets/\(fileName)", image.absoluteString] {
+                XCTAssertEqual(DMPFileUtil.mapImagePath(from: source, appId: appId), image.path)
+            }
+        }
+
+        let store = URL(fileURLWithPath: DMPSandboxManager.appStoreResourceDirectoryPath(appId: appId))
+        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        let saved = store.appendingPathComponent("pin#copy?.png")
+        try Data().write(to: saved)
+        let source = DMPFileUtil.vPathFromSandboxPath(sandboxPath: saved.path, appId: appId)
+        XCTAssertEqual(DMPFileUtil.mapImagePath(from: source, appId: appId), saved.path)
+    }
 }

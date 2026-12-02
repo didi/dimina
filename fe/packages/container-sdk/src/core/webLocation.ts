@@ -14,6 +14,7 @@ type LocationResult = Record<string, number>
 type LocationFailure = { errMsg: string, errCode?: number }
 type LocationCompletion = (error?: LocationFailure, result?: LocationResult) => void
 type Watch = { geo: Geolocation, id?: number }
+const BACKGROUND = 'app is in background'
 
 export function getBrowserGeolocation(): Geolocation | undefined {
 	if (globalThis.isSecureContext === false) return undefined
@@ -95,14 +96,22 @@ export class WebLocation {
 
 	get(options: WebLocationOptions, complete: LocationCompletion): void {
 		if (!this.presented || this.document.hidden || this.disposed) {
-			return complete(failure('getLocation', 'app is in background'))
+			return complete(failure('getLocation', BACKGROUND))
 		}
 		const error = this.availabilityError(options)
 		if (error) return complete(failure('getLocation', error))
 		const settle: LocationCompletion = (...args) => {
-			if (this.pendingGets.delete(settle)) complete(...args)
+			if (!this.pendingGets.delete(settle)) return
+			if (this.pendingGets.size === 0) {
+				this.document.removeEventListener('visibilitychange', this.onGetVisibilityChange)
+			}
+			if (this.document.hidden) return complete(failure('getLocation', BACKGROUND))
+			complete(...args)
 		}
 		this.pendingGets.add(settle)
+		if (this.pendingGets.size === 1) {
+			this.document.addEventListener('visibilitychange', this.onGetVisibilityChange)
+		}
 		try {
 			this.geolocation()!.getCurrentPosition(position => {
 				settle(undefined, positionResult(position, options.altitude === true))
@@ -134,10 +143,16 @@ export class WebLocation {
 
 	setPresented(presented: boolean): void {
 		this.presented = presented
-		if (!presented) {
-			for (const settle of this.pendingGets) settle(failure('getLocation', 'app is in background'))
-		}
+		if (!presented) this.cancelPendingGets()
 		this.syncWatch()
+	}
+
+	private onGetVisibilityChange = () => {
+		if (this.document.hidden) this.cancelPendingGets()
+	}
+
+	private cancelPendingGets(): void {
+		for (const settle of [...this.pendingGets]) settle(failure('getLocation', BACKGROUND))
 	}
 
 	listen(error: boolean, id: unknown): void {
@@ -152,6 +167,7 @@ export class WebLocation {
 
 	destroy(): void {
 		this.disposed = true
+		this.document.removeEventListener('visibilitychange', this.onGetVisibilityChange)
 		this.pendingGets.clear()
 		this.pending = []
 		this.stop()

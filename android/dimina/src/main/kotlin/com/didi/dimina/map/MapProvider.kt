@@ -80,6 +80,8 @@ object MapProviders {
 
     internal fun isConfigured(): Boolean = activeProvider != null
 
+    internal fun hasLocationConverter(): Boolean = activeProvider is Gcj02LocationProvider
+
     internal fun locationConverter(context: Context): (LocationCoordinate) -> LocationCoordinate =
         (activeProvider as? Gcj02LocationProvider)?.createLocationConverter(context)
             ?: error("GCJ-02 location provider is not configured")

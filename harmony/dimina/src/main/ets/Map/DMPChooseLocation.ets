@@ -18,6 +18,8 @@ export class DMPChooseLocation {
   private content?: ComponentContent<DMPChooseLocation>
   private opened: boolean = false
   private closeRequested: boolean = false
+  private closeAccepted: boolean = false
+  private ownerReleased: boolean = false
   private finished: boolean = false
   private released: boolean = false
   private outcomeReported: boolean = false
@@ -120,6 +122,12 @@ export class DMPChooseLocation {
     this.finish(undefined, 'cancel')
   }
 
+  cancelForTeardown(): void {
+    this.ownerReleased = true
+    this.cancel()
+    if (this.closeAccepted) this.release()
+  }
+
   confirm(): void {
     if (this.selection) this.finish(this.selection)
   }
@@ -187,9 +195,12 @@ export class DMPChooseLocation {
     if (!content || !this.opened || this.closeRequested) return
     this.closeRequested = true
     try {
-      // Navigation can interrupt the exit animation and skip onDidDisappear.
       this.uiContext.getPromptAction().closeCustomDialog(content)
-        .then(() => this.release())
+        .then(() => {
+          this.closeAccepted = true
+          // Owner teardown can interrupt the animation and skip onDidDisappear.
+          if (this.ownerReleased) this.release()
+        })
         .catch(() => this.release())
     } catch (_) {
       this.release()

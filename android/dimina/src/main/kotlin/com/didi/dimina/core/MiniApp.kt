@@ -554,6 +554,11 @@ class MiniApp private constructor() {
         locationApi.releaseActivity(appId, activity)
     }
 
+    @androidx.annotation.MainThread
+    internal fun releaseBridgeLocationRequests(appId: String, bridge: Bridge) {
+        locationApi.releaseBridge(appId, bridge)
+    }
+
     /**
      * Clears all API resources and callbacks for a specific MiniProgram
      *

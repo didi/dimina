@@ -277,16 +277,31 @@ public class DMPFileUtil {
     }
 
     static func mapImagePath(from source: String, appId: String) -> String? {
-        if URLComponents(string: source)?.scheme != nil {
+        let path = String(source.prefix { $0 != "?" && $0 != "#" })
+        if let scheme = URLComponents(string: source)?.scheme?.lowercased() {
+            if (scheme == DMPFileURLScheme || scheme == "file"), path != source {
+                // The virtual filesystem can return file names with literal URL delimiters.
+                let literalURL = source.replacingOccurrences(of: "?", with: "%3F")
+                    .replacingOccurrences(of: "#", with: "%23")
+                if let exact = appAccessiblePath(from: literalURL, appId: appId),
+                   FileManager.default.fileExists(atPath: exact) {
+                    return exact
+                }
+            }
             return appAccessiblePath(from: source, appId: appId)
         }
-        let path = String(source.prefix { $0 != "?" && $0 != "#" })
-        guard !path.hasPrefix("//") else { return nil }
-        if let resolved = appAccessiblePath(from: path, appId: appId) { return resolved }
-        guard path.hasPrefix("/"),
-              let packaged = appAccessiblePath(from: String(path.dropFirst()), appId: appId),
-              FileManager.default.fileExists(atPath: packaged) else { return nil }
-        return packaged
+        guard !source.hasPrefix("//") else { return nil }
+        func resolve(_ localPath: String) -> String? {
+            if let resolved = appAccessiblePath(from: localPath, appId: appId) { return resolved }
+            guard localPath.hasPrefix("/"),
+                  let packaged = appAccessiblePath(from: String(localPath.dropFirst()), appId: appId),
+                  FileManager.default.fileExists(atPath: packaged) else { return nil }
+            return packaged
+        }
+        if path != source, let exact = resolve(source), FileManager.default.fileExists(atPath: exact) {
+            return exact
+        }
+        return resolve(path)
     }
 
     /// Resolve a native-component media source without allowing it to escape

@@ -27,7 +27,7 @@ extension LocationAPI {
             let options = param.getMap().toDictionary()
             DispatchQueue.main.async {
                 do {
-                    let convert = try converter(for: options["type"])
+                    let convert = try converter(for: options["type"], provider: DMPMapProviders.locationCoordinateConverter())
                     guard let session = session(for: owner) else { throw DMPMapError("mini program is not available") }
                     let altitude = !reducedAccuracy && (options["altitude"] as? Bool == true)
                     session.getLocation(highAccuracyNanoseconds: reducedAccuracy ? nil : highAccuracyNanoseconds(options),
@@ -58,7 +58,8 @@ extension LocationAPI {
         DispatchQueue.main.async {
             let name = "startLocationUpdate"
             do {
-                let convert = try converter(for: type)
+                let convert = try converter(for: type, provider: DMPMapProviders.locationCoordinateConverter(),
+                                            preferMapCoordinates: true)
                 guard let session = session(for: owner) else { throw DMPMapError("mini program is not available") }
                 session.start(convert: convert) { result in
                     switch result {
@@ -115,12 +116,14 @@ extension LocationAPI {
         owningApp(for: owner)?.locationSession(create: create)
     }
 
-    @MainActor private static func converter(for value: Any?) throws -> DeviceLocationSession.Converter {
-        guard let value else { return { $0 } }
-        switch value as? String {
+    @MainActor static func converter(
+        for value: Any?, provider: (any DMPMapCoordinateConverter)?, preferMapCoordinates: Bool = false
+    ) throws -> DeviceLocationSession.Converter {
+        let defaultType = preferMapCoordinates && provider != nil ? "gcj02" : "wgs84"
+        switch (value ?? defaultType) as? String {
         case "wgs84": return { $0 }
         case "gcj02":
-            guard let provider = DMPMapProviders.locationCoordinateConverter() else {
+            guard let provider else {
                 throw DMPMapError("map provider does not support GCJ-02 conversion")
             }
             return { coordinate in

@@ -60,13 +60,16 @@ describe('media and device api adapters', () => {
 		[getLocation, 'getLocation', 'unsupported', 'wgs84'],
 		[getLocation, 'getLocation', 'gcj02', 'gcj02'],
 		[getFuzzyLocation, 'getFuzzyLocation', undefined, 'wgs84'],
-		[startLocationUpdate, 'startLocationUpdate', undefined, 'gcj02'],
-		[startLocationUpdate, 'startLocationUpdate', 'unsupported', 'gcj02'],
+		[startLocationUpdate, 'startLocationUpdate', undefined, undefined],
+		[startLocationUpdate, 'startLocationUpdate', 'unsupported', undefined],
 		[startLocationUpdate, 'startLocationUpdate', 'wgs84', 'wgs84'],
+		[startLocationUpdate, 'startLocationUpdate', 'gcj02', 'gcj02'],
 	])('normalizes native coordinate options, case %#', (api, name, type, expectedType) => {
-		const options = Object.freeze({ type, success: vi.fn() })
+		const success = vi.fn()
+		const options = Object.freeze({ type, success })
 		api(options)
-		expect(invokeAPI).toHaveBeenCalledWith(name, { ...options, type: expectedType })
+		const expectedOptions = expectedType === undefined ? { success } : { type: expectedType, success }
+		expect(vi.mocked(invokeAPI).mock.lastCall).toStrictEqual([name, expectedOptions])
 	})
 
 	it('shares one native network subscription across listeners', () => {
