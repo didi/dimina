@@ -1,0 +1,21 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "2ce776dec0f431413f1d634e9a283e98cf646387",
+  "prompts": {
+    "de5911a4c2aa622a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235b3-bbd1-7aa1-b88b-d6866d5b4ea2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1289,
+      "total_deletions": 54,
+      "accepted_lines": 1461,
+      "overriden_lines": 2
+    }
+  }
+}
