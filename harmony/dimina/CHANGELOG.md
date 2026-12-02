@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.9.3-beta.1] 2026-12-02
+
+- 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3-beta.1`，内置 JSSDK 更新为 `1.0.88`。
+- `navigateTo` 支持 `EventChannel`，页面跳转会预先校验目标路径。
+- `request` 和 `downloadFile` 支持取消传输及响应头事件，并分别支持分块数据和下载进度。`canIUse` 支持组件属性、API 参数和返回字段查询。
+
 ## [v1.9.2] 2026-11-27
 
 - 核心 SDK 和高德地图扩展模块 `@didi-dimina/map-amap` 同步升级到 `1.9.2`。
