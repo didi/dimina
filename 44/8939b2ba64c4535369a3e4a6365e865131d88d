@@ -1,0 +1,65 @@
+harmony/scripts/map-location.test.mjs
+  fd97c7a2bc16e63b 5,26-43,46-47,50,53,56-60,63,68-78,80-81,84-89,91,96-115,117,119,121,123-131,137-140,182-183,185-186,189,191-192,206,208-212,223-254
+android/dimina/src/androidTest/java/com/didi/dimina/api/location/ChooseLocationDeviceTest.kt
+  fd97c7a2bc16e63b 198,202,205-218,220-224,226-228,230-242,244-249,292,480
+iOS/dimina/DiminaKit/Utils/DMPFileUtil.swift
+  fd97c7a2bc16e63b 280-290,293-304
+docs/Map-Integration.md
+  fd97c7a2bc16e63b 274,276
+fe/packages/container-sdk/src/core/webLocation.ts
+  fd97c7a2bc16e63b 17,99,104-109,112-114,146,150-157,170
+android/dimina/src/main/kotlin/com/didi/dimina/core/MiniApp.kt
+  fd97c7a2bc16e63b 557-561
+android/dimina/src/main/kotlin/com/didi/dimina/map/MapProvider.kt
+  fd97c7a2bc16e63b 83-84
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  fd97c7a2bc16e63b 120,200-202,1054,1566-1571,1575
+fe/packages/container-sdk/__tests__/web-location.spec.ts
+  fd97c7a2bc16e63b 68-107
+harmony/dimina/src/main/ets/Map/DMPMapProvider.ets
+  fd97c7a2bc16e63b 193-194,208-224
+android/dimina/src/test/java/com/didi/dimina/api/location/LocationOptionsTest.kt
+  fd97c7a2bc16e63b 1-40
+fe/packages/service/src/api/core/location/index.js
+  fd97c7a2bc16e63b 7-10,18,23,39
+harmony/dimina/src/main/ets/Map/DMPDeviceLocation.ets
+  fd97c7a2bc16e63b 34,36-37
+android/dimina/src/main/kotlin/com/didi/dimina/core/Bridge.kt
+  fd97c7a2bc16e63b 46-47,66-67,254,266,334,344,456,480,517
+harmony/dimina/src/main/ets/Bridges/DMPContainerBridgesModule+Location.ets
+  fd97c7a2bc16e63b 136,231,236
+iOS/diminaTests/DMPNavigatorCapsuleTests.swift
+  fd97c7a2bc16e63b 78-104
+android/dimina/src/main/kotlin/com/didi/dimina/api/location/LocationApi.kt
+  fd97c7a2bc16e63b 12,35,37-42,52,92-100,102-103,175-176,193-195,293,311,337-340
+harmony/dimina/src/main/ets/Map/DMPChooseLocation.ets
+  fd97c7a2bc16e63b 21-22,125-130,199-203
+shared/jssdk/config.json
+  fd97c7a2bc16e63b 2-3
+fe/packages/service/__tests__/media-device-api.spec.js
+  fd97c7a2bc16e63b 63-64,66,68-69,71-72
+iOS/diminaTests/DMPUtilPathTests.swift
+  fd97c7a2bc16e63b 195-219
+iOS/dimina/DiminaKit/Container/Api/Device/DeviceLocationAPI.swift
+  fd97c7a2bc16e63b 30,61-62,119-123,126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "448939b2ba64c4535369a3e4a6365e865131d88d",
+  "prompts": {
+    "fd97c7a2bc16e63b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a235e1-1e0c-73f1-bb3a-d98f0f4ba70f",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 5939,
+      "total_deletions": 163,
+      "accepted_lines": 1562,
+      "overriden_lines": 0
+    }
+  }
+}
