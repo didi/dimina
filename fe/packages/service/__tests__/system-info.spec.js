@@ -59,7 +59,7 @@ describe('system info api', () => {
 			statusBarHeight: 20,
 			safeArea: { top: 20, bottom: 667, left: 0, right: 375, width: 375, height: 647 },
 		})
-		expect(getSystemInfoSync()).toBe(systemInfo)
+		expect(getSystemInfoSync()).toEqual(systemInfo)
 		expect(getAppBaseInfo()).toEqual({
 			SDKVersion: '3.0.0',
 			enableDebug: false,
@@ -76,6 +76,24 @@ describe('system info api', () => {
 			platform: 'devtools',
 			system: 'web',
 		})
+	})
+
+	it('returns fresh synchronous snapshots without sharing nested host or window fields', () => {
+		hostEnv.init({ systemInfo: { windowWidth: 375, safeArea: { top: 20 }, host: { appId: 'host-app' }, brand: 'original' } })
+
+		const full = getSystemInfoSync()
+		full.brand = 'changed'
+		full.safeArea.top = 0
+		getWindowInfo().safeArea.top = 99
+		getAppBaseInfo().host.appId = 'changed'
+		getDeviceInfo().brand = 'changed'
+
+		expect(getSystemInfoSync()).toEqual({
+			windowWidth: 375, safeArea: { top: 20 }, host: { appId: 'host-app' }, brand: 'original',
+		})
+		expect(getWindowInfo()).toEqual({ windowWidth: 375, safeArea: { top: 20 } })
+		expect(getAppBaseInfo()).toEqual({ host: { appId: 'host-app' } })
+		expect(getDeviceInfo()).toEqual({ brand: 'original' })
 	})
 
 	it('updates host geometry and notifies menu rect listeners', () => {

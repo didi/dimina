@@ -1627,10 +1627,10 @@ export class MiniApp {
 		}
 	}
 
-	async navigateBack(opts: ApiCallbackOptions = {}): Promise<void> {
+	async navigateBack(opts: ApiCallbackOptions & { delta?: number } = {}): Promise<void> {
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks(opts)
 		if (this.navigator.size < 2) {
-			onFail?.({ errMsg: 'navigateBack:fail cannot navigate back at first page' })
+			onFail?.({ errMsg: 'navigateBack:fail cannot navigate back at first page.' })
 			onComplete?.()
 			return
 		}
@@ -1644,7 +1644,11 @@ export class MiniApp {
 		this.webviewAnimaEnd = false
 
 		try {
+			const { delta } = opts
+			const requested = typeof delta === 'number' && Number.isFinite(delta) ? Math.trunc(delta) : 1
+			const count = Math.min(Math.max(1, requested), this.navigator.size - 1)
 			const currentBridge = this.navigator.popPage()!
+			const skippedBridges = Array.from({ length: count - 1 }, () => this.navigator.popPage()!)
 			const preBridge = this.navigator.top!
 
 			const pageConfig = this.appConfig!.modules[preBridge.opts.pagePath]
@@ -1657,8 +1661,12 @@ export class MiniApp {
 			currentBridge.webview!.el.classList.add('dimina-native-view--before-enter')
 			currentBridge.webview!.el.classList.add('dimina-native-view--enter-anima')
 
-			// 触发当前页面的生命周期函数
+			// 按栈顶向下卸载，只有当前页参与退场动画。
 			currentBridge.destroy()
+			for (const bridge of skippedBridges) {
+				bridge.destroy()
+				bridge.webview?.el.remove()
+			}
 
 			// 上一个页面推入
 			preBridge.webview!.el.classList.remove('dimina-native-view--slide-out')

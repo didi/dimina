@@ -62,7 +62,7 @@ fs.readFile({
 
 - 路径按 appId 隔离。关闭小程序不会清理 `USER_DATA_PATH`；卸载时保留或删除数据遵循 `clearUserData` 配置。
 - `unlink` 只删除文件；`rmdir` 只删除目录。删除非空目录必须显式设置 `recursive: true`，避免误删整份缓存。
-- `stat({ path, recursive: true })` 在目录上返回以相对路径为键的统计集合，根节点的键为 `""`，子节点为 `"/文件名"` 或 `"/目录/文件名"`；文件则返回单个统计对象；`mode` 为数字形式的 POSIX 类型与权限位，统计对象经 Service 转换后提供 `isFile()` 和 `isDirectory()`。
+- `stat({ path, recursive: true })` 的 `stats` 与 `statSync(path, true)` 的返回值使用相同结构。目录包含子项时返回 `{ path, stats }` 数组，根节点的路径为 `"/"`，子节点使用如 `"/目录/文件名"` 的相对路径。文件、空目录或非递归查询返回单个统计对象。`mode` 为数字形式的 POSIX 类型与权限位，统计对象提供 `isFile()` 和 `isDirectory()`。
 - 写入失败后，可调用 `unlink({ filePath: temporaryPath })` 清理业务自己创建的临时文件。清理失败也应单独处理，不覆盖原始写入错误。
 - 不假定写入自动原子化，也不把 `writeFile` 当作数据库事务。并发写同一文件需由业务串行化。
 
@@ -75,7 +75,7 @@ fs.readFile({
 - `mkdir`：即使 `recursive: true`，已有目标仍报错。
 - `copyFile`：源必须是文件；同一路径复制成功且保留内容；缺失源文件不能删除已有目标，目标目录不能被文件替换。
 - `rename`：支持文件覆盖和目录重命名；用户文件根目录、临时文件根目录不能被删除或重命名，也不能作为替换目标。
-- 递归 `stat` 的路径键、数字 `mode` 如上。
+- 递归 `stat` 的路径和数字 `mode` 见上文。
 
 Dimina 尚未配置 SDK 文件配额；完整的编码、读取范围参数及错误文案兼容不在本次范围内。
 

@@ -195,7 +195,7 @@ await build(targetPath, workPath, true, {
 
 ### npm 组件支持
 
-编译器会解析已经由开发者工具或 `miniprogram-ci` 生成的 `miniprogram_npm` 目录：
+编译器会解析已构建的 `miniprogram_npm` 目录。
 
 - 从当前目录逐级向工程根目录查找 npm 组件
 - 编译组件及其 `usingComponents` 依赖

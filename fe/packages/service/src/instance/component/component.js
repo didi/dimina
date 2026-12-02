@@ -64,11 +64,6 @@ export class Component {
 		this.__relationPaths__ = new Map() // 存储关系路径映射
 		this.__parentRelationLinks__ = new Map()
 		
-		// 初始化 groupSetData 相关属性
-		this.__groupSetDataMode__ = false // 是否处于批量更新模式
-		this.__groupSetDataBuffer__ = {} // 批量更新数据缓存
-		this.__groupSetDataChanges__ = [] // 批量更新路径缓存
-		this.__groupSetDataCallbacks__ = [] // 批量更新回调缓存
 		this.__pendingInitSetDataCallbacks__ = [] // 初始化期间 setData 回调缓存
 	
 		// 保存子组件 properties 绑定关系（用于同步更新）
@@ -267,18 +262,6 @@ export class Component {
 			return
 		}
 
-		// 如果处于 groupSetData 模式，将数据缓存起来
-		if (this.__groupSetDataMode__) {
-			// 合并到缓存中
-			for (const key of Object.keys(update.changedData)) {
-				this.__groupSetDataBuffer__[key] = update.changedData[key]
-			}
-			this.__groupSetDataChanges__.push(...update.changes)
-			this.__groupSetDataCallbacks__.push(...update.callbacks)
-			invokePropertyChanges(this, update.propertyChanges)
-			return
-		}
-
 		// 同步更新子组件的 properties，确保与微信小程序时序一致
 		const syncedChildren = syncUpdateChildrenProps(this, runtime.instances[this.bridgeId], update.changedData, update.changes)
 
@@ -297,6 +280,29 @@ export class Component {
 
 		// exparser runs property observers after the data observer/update phase.
 		invokePropertyChanges(this, update.propertyChanges)
+	}
+
+	replaceDataOnPath(path, value) {
+		const segments = Array.isArray(path) ? [...path] : []
+		if (!segments.length || !segments.every(part =>
+			(typeof part === 'string' && part !== '__proto__') || (Number.isInteger(part) && part >= 0),
+		)) {
+			console.warn('[service] invalid replaceDataOnPath path')
+			return
+		}
+		const key = segments.map((part, index) => {
+			if (typeof part === 'number') return index === 0 ? String(part) : `[${part}]`
+			return (index === 0 ? '' : '.') + part.replace(/[.\[\]\\]/g, '\\$&')
+		}).join('')
+		this.__pendingDataReplacements__ ||= []
+		this.__pendingDataReplacements__.push({ key, path: segments, value })
+	}
+
+	applyDataUpdates() {
+		if (this.__pendingDataReplacements__?.length) {
+			// A component can define its own setData wrapper. Apply through the runtime implementation.
+			Component.prototype.setData.call(this, {})
+		}
 	}
 
 	/**
@@ -584,45 +590,13 @@ export class Component {
 			return
 		}
 
-		// 标记进入批量更新模式
-		this.__groupSetDataMode__ = true
-		beginUpdateBatch(this.bridgeId)
-		
-		// 存储批量更新的数据
-		this.__groupSetDataBuffer__ = {}
-		this.__groupSetDataChanges__ = []
-		this.__groupSetDataCallbacks__ = []
-		
+		const { bridgeId } = this
+		beginUpdateBatch(bridgeId)
 		try {
-			// 执行回调函数
-			invokeSafely(this, callback, [], 'groupSetData callback')
-		} finally {
-			// 退出批量更新模式
-			this.__groupSetDataMode__ = false
-			
-			// 如果有缓存的数据，统一发送更新
-			if (this.__groupSetDataBuffer__ && Object.keys(this.__groupSetDataBuffer__).length > 0) {
-				const bufferedData = this.__groupSetDataBuffer__
-				const bufferedCallbacks = this.__groupSetDataCallbacks__
-				const bufferedChanges = this.__groupSetDataChanges__
-				this.__groupSetDataBuffer__ = {}
-				this.__groupSetDataChanges__ = []
-				this.__groupSetDataCallbacks__ = []
-				const syncedChildren = syncUpdateChildrenProps(this, runtime.instances[this.bridgeId], bufferedData, bufferedChanges)
-				
-				// 发送合并后的数据更新
-				enqueueUpdate(this.bridgeId, this.__id__, bufferedData, createUpdateCallback(this, bufferedCallbacks), bufferedChanges, syncedChildren)
-
-				syncedChildren.forEach(({ child, data }) => {
-					enqueueUpdate(this.bridgeId, child.__id__, data, undefined, [], [])
-				})
-			}
-			else {
-				this.__groupSetDataBuffer__ = {}
-				this.__groupSetDataChanges__ = []
-				this.__groupSetDataCallbacks__ = []
-			}
-			endUpdateBatch(this.bridgeId)
+			callback.call(this)
+		}
+		finally {
+			endUpdateBatch(bridgeId)
 		}
 	}
 

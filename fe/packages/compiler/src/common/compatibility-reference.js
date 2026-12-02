@@ -271,7 +271,7 @@ const supportedWxApis = [
 const wxApiPlatforms = {
 	"addPhoneContact": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"unavailable"},
 	"authorize": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"supported"},
-	"canIUse": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"unavailable"},
+	"canIUse": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"supported"},
 	"canvasGetImageData": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"supported"},
 	"canvasPutImageData": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"supported"},
 	"canvasToTempFilePath": {"Android":"supported","iOS":"supported","Harmony":"supported","Web":"supported"},

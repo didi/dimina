@@ -60,6 +60,8 @@ class DMPNetwork {
         // 处理请求数据
         if let binary = NetworkAPI.decodeRequestBody(data) {
             request.httpBody = binary
+        } else if let text = data as? String {
+            request.httpBody = Data(text.utf8)
         } else if let requestData = data {
             // 根据content-type处理请求数据
             let contentType = headers["content-type"]?.lowercased() ?? "application/json"
@@ -74,10 +76,6 @@ class DMPNetwork {
                         fail("request:fail invalid JSON data", nil)
                         return
                     }
-                } else if let jsonString = requestData as? String {
-                    request.httpBody = jsonString.data(using: .utf8)
-                } else if let jsonData = requestData as? Data {
-                    request.httpBody = jsonData
                 }
             } else if contentType.contains("application/x-www-form-urlencoded") {
                 // 表单数据
@@ -87,13 +85,6 @@ class DMPNetwork {
                         return "\(key)=\(valueString.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
                     }.joined(separator: "&")
                     request.httpBody = formData.data(using: .utf8)
-                }
-            } else {
-                // 其他类型，尝试直接设置
-                if let stringData = requestData as? String {
-                    request.httpBody = stringData.data(using: .utf8)
-                } else if let binaryData = requestData as? Data {
-                    request.httpBody = binaryData
                 }
             }
         }

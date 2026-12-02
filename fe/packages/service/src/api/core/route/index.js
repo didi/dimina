@@ -8,8 +8,8 @@ import router from '@/core/router'
  * @param {*} opts
  */
 export function switchTab(opts) {
-	opts.url = parsePath(router.getPageInfo().route, opts.url)
-	return invokeAPI('switchTab', opts)
+	const url = parsePath(router.getPageInfo().route, opts.url.split('?', 1)[0])
+	return invokeAPI('switchTab', { ...opts, url })
 }
 
 /**
@@ -29,11 +29,7 @@ export function reLaunch(opts) {
  */
 export function redirectTo(opts) {
 	const url = parsePath(router.getPageInfo().route, opts.url)
-	if (router.getPageInfo().route === url) {
-		return
-	}
-	opts.url = url
-	return invokeAPI('redirectTo', opts)
+	return invokeAPI('redirectTo', { ...opts, url })
 }
 
 /**

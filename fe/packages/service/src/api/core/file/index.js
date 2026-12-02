@@ -134,8 +134,9 @@ class Stats {
 		this.size = raw.size
 		this.lastAccessedTime = raw.lastAccessedTime
 		this.lastModifiedTime = raw.lastModifiedTime
-		this._isDirectory = !!raw.isDirectory
-		this._isFile = !!raw.isFile
+		const fileType = raw.mode & 0o170000
+		this._isDirectory = raw.isDirectory === undefined ? fileType === 0o040000 : !!raw.isDirectory
+		this._isFile = raw.isFile === undefined ? fileType === 0o100000 : !!raw.isFile
 	}
 
 	isDirectory() {
@@ -151,8 +152,7 @@ function isStatsLike(value) {
 	return value
 		&& typeof value === 'object'
 		&& typeof value.size === 'number'
-		&& Object.prototype.hasOwnProperty.call(value, 'isDirectory')
-		&& Object.prototype.hasOwnProperty.call(value, 'isFile')
+		&& (typeof value.mode === 'number' || (Object.hasOwn(value, 'isDirectory') && Object.hasOwn(value, 'isFile')))
 }
 
 function hydrateStats(value) {
@@ -175,16 +175,27 @@ function hydrateStats(value) {
 	return next
 }
 
-function normalizeStatsResult(res) {
-	if (res && typeof res === 'object') {
-		if (res.stats !== undefined) {
-			return { ...res, stats: hydrateStats(res.stats) }
-		}
-		if (res.statsMap !== undefined) {
-			return { ...res, statsMap: hydrateStats(res.statsMap) }
+function statEntries(value) {
+	if (value && typeof value === 'object' && !Array.isArray(value) && !isStatsLike(value)) {
+		const entries = Object.entries(value)
+		if (entries.length && entries.every(([path, stat]) => (path === '' || path.startsWith('/')) && isStatsLike(stat))) {
+			if (entries.length === 1 && entries[0][0] === '') return hydrateStats(entries[0][1])
+			return entries.map(([path, stat]) => ({ path: path || '/', stats: hydrateStats(stat) }))
 		}
 	}
-	return hydrateStats(res)
+	return hydrateStats(value)
+}
+
+function normalizeStatsResult(res, transform = hydrateStats) {
+	if (res && typeof res === 'object') {
+		if (res.stats !== undefined) {
+			return { ...res, stats: transform(res.stats) }
+		}
+		if (res.statsMap !== undefined) {
+			return { ...res, statsMap: transform(res.statsMap) }
+		}
+	}
+	return transform(res)
 }
 
 function withSuccessTransform(opts, transform) {
@@ -514,7 +525,7 @@ class FileSystemManager {
 	 * https://developers.weixin.qq.com/miniprogram/dev/api/file/FileSystemManager.stat.html
 	 */
 	stat(opts) {
-		return invokeFileAPI('FileSystemManager.stat', opts, { transform: normalizeStatsResult })
+		return invokeFileAPI('FileSystemManager.stat', opts, { transform: res => normalizeStatsResult(res, statEntries) })
 	}
 
 	/**
@@ -522,7 +533,7 @@ class FileSystemManager {
 	 * https://developers.weixin.qq.com/miniprogram/dev/api/file/FileSystemManager.statSync.html
 	 */
 	statSync(path, recursive) {
-		return normalizeStatsResult(invokeAPI('FileSystemManager.statSync', { path, recursive }))
+		return normalizeStatsResult(invokeAPI('FileSystemManager.statSync', { path, recursive }), statEntries)
 	}
 
 	/**

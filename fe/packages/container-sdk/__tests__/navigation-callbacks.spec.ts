@@ -13,6 +13,7 @@ function createElement(): HTMLElement {
 			handler({ propertyName: 'transform' })
 		}),
 		removeEventListener: vi.fn(),
+		remove: vi.fn(),
 		style: {},
 		parentNode: {
 			removeChild: vi.fn(),
@@ -124,6 +125,35 @@ describe('MiniApp navigation callbacks', () => {
 		expect(previous.pageShow).toHaveBeenCalledTimes(1)
 	})
 
+	it.each([
+		[2.8, 2],
+		[999, 3],
+		[0, 1],
+		[Number.NaN, 1],
+		['2', 1],
+	])('navigateBack normalizes delta %s and shows only the retained top page', async (delta, removed) => {
+		const app = createApp()
+		const pages = Array.from({ length: 4 }, (_, i) => createBridge(`pages/${i}`))
+		for (const page of pages) app.navigator.pushPage(page)
+		const target = pages[pages.length - 1 - removed]
+		const lifecycle: string[] = []
+		for (const page of pages) {
+			vi.mocked(page.destroy).mockImplementation(() => { lifecycle.push(`unload ${page.opts.pagePath}`) })
+			vi.mocked(page.pageShow).mockImplementation(() => { lifecycle.push(`show ${page.opts.pagePath}`) })
+		}
+
+		const opts = { delta, success: 'success-id', fail: 'fail-id', complete: 'complete-id' }
+		await app.navigateBack(opts as Parameters<MiniApp['navigateBack']>[0])
+
+		expect(app.navigator.getStack()).toEqual(pages.slice(0, -removed))
+		const closed = pages.slice(-removed).reverse()
+		expect(lifecycle).toEqual([...closed.map(page => `unload ${page.opts.pagePath}`), `show ${target.opts.pagePath}`])
+		const currentElement = closed[0].webview!.el
+		expect(currentElement.parentNode!.removeChild).toHaveBeenCalledExactlyOnceWith(currentElement)
+		for (const page of closed.slice(1)) expect(page.webview!.el.remove).toHaveBeenCalledOnce()
+		expect(callbackIds(app)).toEqual(['success-id', 'complete-id'])
+	})
+
 	it('rejects navigateBack when there is no previous page', async () => {
 		const app = createApp()
 		app.navigator.pushPage(createBridge('pages/first'))
@@ -131,6 +161,11 @@ describe('MiniApp navigation callbacks', () => {
 		await app.navigateBack({ success: 'success-id', fail: 'fail-id', complete: 'complete-id' })
 
 		expect(callbackIds(app)).toEqual(['fail-id', 'complete-id'])
+		for (const id of ['fail-id', 'complete-id']) {
+			expect(app.jscore.postMessage).toHaveBeenCalledWith({
+				type: 'triggerCallback', body: { id, args: { errMsg: 'navigateBack:fail cannot navigate back at first page.' } },
+			})
+		}
 	})
 
 	it('rejects navigation while another transition is active', async () => {

@@ -1,7 +1,7 @@
 import type { MiniApp } from '../src/pages/miniApp/miniApp.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createContainer } from '../src/index.js'
-import { ENTRY_PAGE_PATH } from './fixtures/app-config.js'
+import { createAppConfigResponse, ENTRY_PAGE_PATH } from './fixtures/app-config.js'
 import { FakeWorker, resetFakeWorker, setAutoRuntimeReady } from './fixtures/fake-worker.js'
 import { installFetchMock } from './fixtures/mock-fetch.js'
 
@@ -56,6 +56,55 @@ describe('mini program container navigation APIs', () => {
 		mount = document.createElement('div')
 		document.body.appendChild(mount)
 	})
+
+	it('unloads multiple pages top-down and resumes only the active tab through the service bridge', async () => {
+		const { fetchMock } = installFetchMock()
+		const otherTabPath = 'pages/other/index'
+		const detailPath = 'pages/detail/index'
+		const config = createAppConfigResponse()
+		const payload = {
+			app: {
+				...config.app,
+				pages: [...config.app.pages, otherTabPath, detailPath],
+				tabBar: { list: [{ pagePath: ENTRY_PAGE_PATH, text: 'Home' }, { pagePath: otherTabPath, text: 'Other' }] },
+			},
+			modules: { ...config.modules, [otherTabPath]: {}, [detailPath]: {} },
+		}
+		fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) })
+
+		const container = createContainer({ mount, appTransitions: false })
+		const app = await container.openApp({ appId: 'multi-back-app', path: ENTRY_PAGE_PATH })
+		await markTopBridgeReady(app)
+		const home = app.navigator.top!
+		await app.switchTab({ url: `/${otherTabPath}` })
+		await markTopBridgeReady(app)
+		const other = app.navigator.top!
+		await app.switchTab({ url: `/${ENTRY_PAGE_PATH}` })
+		await app.navigateTo({ url: `/${detailPath}?level=1` })
+		await markTopBridgeReady(app)
+		const middle = app.navigator.top!
+		await app.navigateTo({ url: `/${detailPath}?level=2` })
+		await markTopBridgeReady(app)
+		const top = app.navigator.top!
+		const worker = app.jscore.worker as unknown as FakeWorker
+		worker.postMessage.mockClear()
+		worker.onmessage?.({ data: {
+			method: 'invoke', type: 'invokeAPI', target: 'container',
+			body: { bridgeId: top.id, name: 'navigateBack', params: { delta: 999, success: 'back-success', complete: 'back-complete' } },
+		} })
+		await vi.waitFor(() => expect(messagesOfType(worker, 'triggerCallback')).toHaveLength(2))
+
+		expect(app.navigator.getStack()).toEqual([home])
+		expect(app.navigator.activeTabPath).toBe(ENTRY_PAGE_PATH)
+		expect(app.navigator.getTabBridge(otherTabPath)).toBe(other)
+		expect(worker.postMessage.mock.calls.map(([message]) => message)
+			.filter(({ type }) => ['pageShow', 'pageHide', 'pageUnload'].includes(type)))
+			.toEqual([
+				{ type: 'pageUnload', body: { bridgeId: top.id } },
+				{ type: 'pageUnload', body: { bridgeId: middle.id } },
+				{ type: 'pageShow', body: { bridgeId: home.id } },
+			])
+	}, 15000)
 
 	it('navigateToMiniProgram opens the target entry with scene 1037 and referrerInfo when path is omitted', async () => {
 		const container = createContainer({ mount })

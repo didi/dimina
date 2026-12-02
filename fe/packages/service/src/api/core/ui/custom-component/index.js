@@ -1,4 +1,5 @@
 import { isFunction } from '@dimina/common'
+import { invokeSafely } from '@/core/safe-callback'
 
 let nextTickCallbackList = []
 let nextTickTimer = null
@@ -8,8 +9,8 @@ function callNextTick() {
 	nextTickCallbackList = []
 	nextTickTimer = null
 
-	for (let i = 0; i < cbs.length; i++) {
-		cbs[i]()
+	for (const callback of cbs) {
+		invokeSafely(callback, callback, [], 'wx.nextTick callback', false)
 	}
 }
 
@@ -19,8 +20,8 @@ function callNextTick() {
  */
 export function nextTick(callback) {
 	if (isFunction(callback)) {
-		nextTickCallbackList.push((callback))
-		if (!nextTickTimer) {
+		nextTickCallbackList.push(callback)
+		if (nextTickTimer === null) {
 			nextTickTimer = setTimeout(callNextTick, 0)
 		}
 	}

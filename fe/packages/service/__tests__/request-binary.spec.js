@@ -49,6 +49,14 @@ describe('request binary bridge', () => {
 		expect(options.data).toBe(data)
 	})
 
+	it('preserves binary request data with a form content type', () => {
+		request({
+			url: 'https://example.com', method: 'POST', data: new Uint8Array(bytes),
+			header: { 'content-type': 'application/x-www-form-urlencoded' },
+		})
+		expect(bridge.invoke.mock.calls[0][0].body.params.data).toEqual({ [marker]: encoded })
+	})
+
 	it('keeps empty response buffers and native browser ArrayBuffers', () => {
 		const success = vi.fn()
 		request({ url: 'https://example.com', responseType: 'ARRAYBUFFER', success })

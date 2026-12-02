@@ -53,11 +53,28 @@ function normalizeQuery(options) {
 	return normalized
 }
 
+function serializeFormData(options) {
+	const data = options?.data
+	if (!data || typeof data !== 'object' || ArrayBuffer.isView(data)
+		|| Object.prototype.toString.call(data) === '[object ArrayBuffer]') return options
+	const contentType = Object.entries(options.header ?? {}).find(([name]) => name.toLowerCase() === 'content-type')?.[1]
+	if (typeof contentType !== 'string' || !contentType.toLowerCase().includes('application/x-www-form-urlencoded')) return options
+	const fields = Object.entries(data).map(([name, value]) => {
+		try {
+			return `${encodeURIComponent(name)}=${encodeURIComponent(value)}`
+		}
+		catch {
+			return `${name}=${value}`
+		}
+	})
+	return { ...options, data: fields.join('&') }
+}
+
 /**
  * 发起 HTTPS 网络请求
  * https://developers.weixin.qq.com/miniprogram/dev/api/network/request/wx.request.html
  * @param {*} opts
  */
 export function request(opts) {
-	return invokeAPI('request', prepareBinaryRequest(debugRequest(normalizeQuery(opts))))
+	return invokeAPI('request', prepareBinaryRequest(debugRequest(serializeFormData(normalizeQuery(opts)))))
 }

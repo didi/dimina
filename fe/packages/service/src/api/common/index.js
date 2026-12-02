@@ -1,4 +1,4 @@
-import { callback, isFunction, isNil } from '@dimina/common'
+import { callback, cloneDeep, isFunction, isNil } from '@dimina/common'
 import hostEnv from '../../core/host-env'
 import message from '../../core/message'
 import router from '../../core/router'
@@ -9,7 +9,7 @@ function pick(obj, keys) {
     for (const key of keys) {
         if (key in obj) result[key] = obj[key];
     }
-    return result;
+    return cloneDeep(result);
 }
 
 const hostEnvResolvers = {
@@ -24,7 +24,7 @@ const hostEnvResolvers = {
             "safeArea",
             "screenTop",
         ]),
-    getSystemInfoSync: () => hostEnv.getSystemInfo(),
+    getSystemInfoSync: () => cloneDeep(hostEnv.getSystemInfo()),
     getAppBaseInfo: () =>
         pick(hostEnv.getSystemInfo(), [
             "SDKVersion",

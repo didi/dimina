@@ -38,6 +38,20 @@ struct DMPNetworkBinaryTests {
         #expect(payload["__diminaArrayBufferBase64"] == "")
     }
 
+    @Test
+    func forwardsAnEncodedFormStringUnchanged() async throws {
+        let server = try BinaryHTTPServer(status: 200, response: Data("ok".utf8))
+        defer { server.stop() }
+        let url = try await server.start()
+        let form = "key=a%20b%26%2B&list=1%2C2"
+        let result = await invoke([
+            "url": url.absoluteString, "method": "POST", "data": form,
+            "header": ["Content-Type": "application/x-www-form-urlencoded; charset=utf-8"],
+        ])
+        #expect(result.values.map(\.1) == [.success, .complete])
+        #expect(server.requestBody == Data(form.utf8))
+    }
+
     @Test(arguments: ["false", "[1,2]", "not-json"])
     func jsonPrimitivesAndInvalidJsonPreserveTheResponse(_ text: String) async throws {
         let server = try BinaryHTTPServer(status: 200, response: Data(text.utf8))

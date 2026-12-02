@@ -21,13 +21,9 @@ npm install your-miniprogram-component
 
 ### 2. 构建 npm
 
-使用微信开发者工具的"构建 npm"功能，或者使用命令行工具构建：
+使用 `miniprogram-ci` 构建 npm 依赖。
 
 ```bash
-# 使用微信开发者工具
-# 工具 -> 构建 npm
-
-# 或者使用 miniprogram-ci
 npx miniprogram-ci build-npm --project-path ./
 ```
 
@@ -166,5 +162,4 @@ miniprogram/
 
 ## 相关链接
 
-- [微信小程序 npm 支持官方文档](https://developers.weixin.qq.com/miniprogram/dev/devtools/npm.html)
 - [小程序自定义组件文档](https://developers.weixin.qq.com/miniprogram/dev/framework/custom-component/)

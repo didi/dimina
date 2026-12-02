@@ -15,6 +15,7 @@ export const env = {
 
 // JS 层内置支持的API列表
 const builtInAPIs = new Set([
+	'canIUse',
 	'nextTick',
 	'startPullDownRefresh',
 	'stopPullDownRefresh',
@@ -80,7 +81,10 @@ const supportedWebApis = webApiCapabilities()
  * 判断小程序的API，回调，参数，组件等是否在当前版本可用。
  * https://developers.weixin.qq.com/miniprogram/dev/api/base/wx.canIUse.html
  */
-export function canIUse(schema) {
+export function canIUse(schema = '') {
+	// eslint-disable-next-line unicorn/prefer-type-error -- Both reference base libraries throw an Error subclass here.
+	if (typeof schema !== 'string') throw new Error('canIUse: schema should be a string')
+	if (!schema) return false
 	if (schema === 'loadFontFace') return fonts.supported
 	if (schema === 'WXWebAssembly') return typeof globalThis.WXWebAssembly?.instantiate === 'function'
 	if (typeof schema === 'string' && schema.startsWith('WXWebAssembly.')) return typeof globalThis.WXWebAssembly?.[schema.slice(14)] === 'function'

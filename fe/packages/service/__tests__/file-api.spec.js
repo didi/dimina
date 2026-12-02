@@ -176,8 +176,6 @@ describe('file api service adapter', () => {
 			size: 2,
 			lastAccessedTime: 1,
 			lastModifiedTime: 1,
-			isDirectory: false,
-			isFile: true,
 		})
 
 		const stats = getFileSystemManager().statSync('difile://usr/a.txt')
@@ -188,15 +186,36 @@ describe('file api service adapter', () => {
 		expect(stats.isDirectory()).toBe(false)
 	})
 
-	it('preserves DevTools recursive stat keys and hydrates each entry', async () => {
+	it('returns recursive stats as path and Stats entries in Promise and callback results', async () => {
 		const directory = { mode: 0o40755, size: 0, isDirectory: true, isFile: false }
 		const file = { mode: 0o100644, size: 2, isDirectory: false, isFile: true }
-		vi.mocked(invokeAPI).mockResolvedValueOnce({ stats: { '': directory, '/nested/cache.json': file } })
-		const result = await getFileSystemManager().stat({ path: 'difile://usr/cache', recursive: true })
-		expect(Object.keys(result.stats)).toEqual(['', '/nested/cache.json'])
-		expect(result.stats[''].isDirectory()).toBe(true)
-		expect(result.stats['/nested/cache.json'].isFile()).toBe(true)
-		expect(result.stats['/nested/cache.json'].mode).toBe(0o100644)
+		const raw = { stats: { '': directory, '/nested/cache.json': file }, errMsg: 'stat:ok' }
+		const success = vi.fn(), complete = vi.fn()
+		vi.mocked(invokeAPI).mockResolvedValueOnce(raw).mockImplementationOnce((_name, options) => {
+			options.success(raw)
+			options.complete(raw)
+		})
+		const fsm = getFileSystemManager()
+		const options = { path: 'difile://usr/cache', recursive: true }
+		const result = await fsm.stat(options)
+		fsm.stat({ ...options, success, complete })
+		for (const outcome of [result, success.mock.lastCall[0], complete.mock.lastCall[0]]) {
+			expect(outcome.errMsg).toBe('stat:ok')
+			expect(outcome.stats.map(entry => entry.path)).toEqual(['/', '/nested/cache.json'])
+			expect(outcome.stats[0].stats.isDirectory()).toBe(true)
+			expect(outcome.stats[1].stats.isFile()).toBe(true)
+			expect(outcome.stats[1].stats.mode).toBe(0o100644)
+		}
+		vi.mocked(invokeAPI).mockReturnValueOnce(raw.stats)
+		expect(fsm.statSync(options.path, true)).toEqual(result.stats)
+	})
+
+	it('returns a plain Stats for a root-only recursive result', () => {
+		const directory = { mode: 0o40755, size: 0, isDirectory: true, isFile: false }
+		vi.mocked(invokeAPI).mockReturnValueOnce({ '': directory })
+		const stats = getFileSystemManager().statSync('difile://usr/empty', true)
+		expect(stats.isDirectory()).toBe(true)
+		expect(stats.isFile()).toBe(false)
 	})
 
 	it('transforms promise read results', async () => {

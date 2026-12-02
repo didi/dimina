@@ -199,6 +199,21 @@ function collectPropertyChanges(ctx, changes) {
 	})
 }
 
+function applyDataChange(ctx, transaction, key, path, inputValue) {
+	let value = cloneDeep(inputValue)
+	if (path.length === 1 && ctx.__propertySchemas__?.[path[0]] && isFunction(ctx.normalizePropertyValues)) {
+		value = ctx.normalizePropertyValues({ [path[0]]: value })[path[0]]
+	}
+	const oldValue = path.length === 1 ? ctx.data[path[0]] : undefined
+	setDataPathValue(ctx.data, path, value)
+	transaction.changes.push({ key, path, oldValue, value })
+	for (const descriptor of transaction.observers) {
+		if (isFunction(descriptor.observer) && descriptor.paths.some(observerPath => observerPathMatches(observerPath, path))) {
+			transaction.pendingObservers.add(descriptor)
+		}
+	}
+}
+
 /**
  * Apply one setData transaction. setData calls made by a data observer join the
  * same transaction. Pending observers consume the latest data once; observers
@@ -223,6 +238,12 @@ export function applyDataUpdates(ctx, data, callback) {
 		transaction.callbacks.push(callback)
 	}
 
+	const replacements = ctx.__pendingDataReplacements__
+	if (replacements) {
+		delete ctx.__pendingDataReplacements__
+		for (const { key, path, value } of replacements) applyDataChange(ctx, transaction, key, path, value)
+	}
+
 	for (const key of Object.keys(data)) {
 		const path = parseDataPath(key)
 		if (!path) {
@@ -230,18 +251,7 @@ export function applyDataUpdates(ctx, data, callback) {
 			continue
 		}
 
-		let value = cloneDeep(data[key])
-		if (path.length === 1 && ctx.__propertySchemas__?.[path[0]] && isFunction(ctx.normalizePropertyValues)) {
-			value = ctx.normalizePropertyValues({ [path[0]]: value })[path[0]]
-		}
-		const oldValue = path.length === 1 ? ctx.data[path[0]] : undefined
-		setDataPathValue(ctx.data, path, value)
-		transaction.changes.push({ key, path, oldValue, value })
-		for (const descriptor of transaction.observers) {
-			if (isFunction(descriptor.observer) && descriptor.paths.some(observerPath => observerPathMatches(observerPath, path))) {
-				transaction.pendingObservers.add(descriptor)
-			}
-		}
+		applyDataChange(ctx, transaction, key, path, data[key])
 	}
 
 	if (!outermost) {

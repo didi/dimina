@@ -276,7 +276,7 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | offShow                          | ✓       | ✓   | ✓       | ✓   |
 |               | onHide                           | ✓       | ✓   | ✓       | ✓   |
 |               | offHide                          | ✓       | ✓   | ✓       | ✓   |
-|               | canIUse                          | ✓       | ✓   | ✓       | ✗   |
+|               | canIUse                          | ✓       | ✓   | ✓       | ✓   |
 | 基础 - 更新   | getUpdateManager                 | ✓       | ✓   | ✓       | ✓   |
 | 基础 - 系统   | openSystemBluetoothSetting       | ✓       | ✗   | ✗       | ✗   |
 |               | getWindowInfo                    | ✓       | ✓   | ✓       | ✓   |

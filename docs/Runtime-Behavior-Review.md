@@ -17,10 +17,18 @@
 
 新编译产物中的模板作用域信息需要配套更新后的运行时。运行时继续兼容旧产物的模板名称查找。
 
+## 基础 API
+
+- `canIUse()` 在省略参数、传入 `undefined` 或空字符串时返回 `false`。其余非字符串参数会同步抛错。扩展和平台能力由相应宿主申报。
+- `wx.nextTick()` 通过应用错误事件上报回调的同步异常，并继续执行当前批次。回调中新注册的任务排入下一批。
+- 同步系统信息 API 返回独立快照，包括 `safeArea` 和 `host` 等嵌套字段。修改返回值只影响本次取得的快照。
+
 ## 组件、事件与查询
 
 - `getCurrentPages()` 返回新的数组快照，保留页面对象身份。
 - observer 内再次 `setData()` 时，未运行的监听器消费最新数据一次，已运行监听器进入后续轮次，避免重复消费同一变化。
+- `groupSetData()` 支持同页嵌套，最外层结束后统一通知渲染。更新回调按注册顺序执行，包括空更新的回调。组回调抛出的异常会在收尾后原样抛回调用方。
+- `replaceDataOnPath()` 接收由字符串键和数字索引组成的路径数组。`applyDataUpdates()` 和下一次 `setData()` 会按调用顺序提交暂存更新，并沿用数据监听器、属性更新和渲染回调的时序。
 - `triggerEvent()` 同步派发，返回 `undefined`；capture、target、bubble 在同一调用栈内完成。跨组件传播按 shadow 和 slot 路径处理 `target` 与 `mark`，退出边界后恢复对应的逻辑节点。
 - `Behavior({ definitionFilter })` 在引用者定义准备阶段执行；自身过滤器可接收直接依赖的过滤器数组。Component 和 Page 的过滤发生在合并之前。
 - `pureDataPattern` 标记的顶层字段保留在逻辑层并参与 observer，初始数据、增量更新和父属性更新均不会将纯字段写入渲染数据；JSON 配置优先。
@@ -45,9 +53,13 @@ Web 的实际可用空间还受宿主存储适配器及浏览器容量限制，�
 
 `request({ responseType: 'arraybuffer' })` 通过二进制编码跨越 JSON Bridge，Service 恢复为 ArrayBuffer，保留空响应及任意字节。HTTP 4xx/5xx 作为已收到的响应进入 success；连接、超时等传输错误进入 fail。JSON 解析接受原始值，解析失败保留响应文本；complete 复用对应 success/fail 的结果，并只触发一次。
 
+`request` 的表单对象在进入宿主前完成 `application/x-www-form-urlencoded` 编码。字符串和二进制请求体按原内容发送。递归 `FileSystemManager.stat` 和 `statSync` 将宿主文件统计统一转换为微信的 `Stats` 或路径数组。
+
 Web 的 request 仍由宿主注册；仓库示例处理器与代理承接相同的响应类型。宿主自定义 request 时应保持上述返回契约。
 
-`navigateBack` 按小程序隔离页面栈并处理 delta，保留根页；原生导航确认接受返回后再裁减记录、派发生命周期和返回成功。Android 提前移除待销毁记录，Harmony 跨已存在的 navigator 返回，iOS 保留 API 专用根页保护及 delta 类型归一化。
+`switchTab` 在调用宿主前去掉 URL 查询串。`redirectTo` 可以重新打开当前路径的非 tab 页面。
+
+`navigateBack` 按小程序隔离页面栈。Web 将 `delta` 归一为至少 1 的整数，超出栈深时回到根页。页面从栈顶到目标依次卸载，只有目标页会显示。原生导航确认接受返回后再裁减记录、派发生命周期和返回成功。Android 提前移除待销毁记录，Harmony 跨已存在的 navigator 返回，iOS 保留 API 专用根页保护及 `delta` 类型归一化。
 
 ## 开发检查
 
@@ -85,3 +97,5 @@ node --test harmony/scripts/request-query.test.mjs \
 ## 能力边界
 
 本文说明明确列出的行为。设备权限、系统面板、蓝牙、相机、定位、支付登录和媒体能力还受宿主接入及系统策略影响。未列出的 WXS 边界输入、未实现组件、私有扩展和其他渲染引擎行为，不属于本文的能力保证。
+
+当前兼容性差异包括 `navigateTo` 的 `EventChannel` 和不存在页面的校验、`RequestTask` 与 `DownloadTask` 的取消和事件，以及 `canIUse` 的组件和参数级能力。GET 复合查询值沿用 Dimina 已发布的行为。

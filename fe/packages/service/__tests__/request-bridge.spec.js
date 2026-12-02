@@ -111,4 +111,21 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 			data: { transType: '20,30', list: ['a', 'b'], nil: null },
 		})
 	})
+
+	it('serializes form objects before the native bridge without mutating caller options', () => {
+		const data = Object.freeze(Object.assign(Object.create({ inherited: 'ignore' }), {
+			'a &': '你 +', list: [1, 2], nil: null, missing: undefined, bool: false, empty: '',
+		}))
+		const header = Object.freeze({ 'Content-Type': 'application/x-www-form-urlencoded; charset=utf-8' })
+		const options = Object.freeze({ url: 'https://example.com/form', method: 'POST', data, header })
+		request(options)
+		expect(hostParams()).toMatchObject({
+			url: options.url,
+			data: 'a%20%26=%E4%BD%A0%20%2B&list=1%2C2&nil=null&missing=undefined&bool=false&empty=',
+			header,
+		})
+		expect(options.data).toBe(data)
+		request({ ...options, data: 'already=a%20b' })
+		expect(hostParams(1).data).toBe('already=a%20b')
+	})
 })
