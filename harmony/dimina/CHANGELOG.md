@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.9.3-beta.2] 2026-12-03
+
+- 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3-beta.2`。
+- `wx.showModal` 支持可编辑文本，导航栏支持显示和隐藏加载提示，页面支持离开前确认。
+- 新增 `wx.onUnhandledRejection`、`wx.onPageNotFound` 和批量读写存储 API。
+
 ## [v1.9.3-beta.1] 2026-12-02
 
 - 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3-beta.1`，内置 JSSDK 更新为 `1.0.88`。

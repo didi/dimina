@@ -1,5 +1,24 @@
 # Changelog
 
+## [v1.9.3-beta.2] 2026-12-03
+
+### 新增
+
+- `wx.showModal` 支持可编辑文本和占位提示，确认时返回输入内容。新增导航栏加载提示和页面离开前确认 API。
+- 新增 `wx.onUnhandledRejection`、`wx.onPageNotFound` 及对应的取消监听 API，支持同步和异步批量读写存储。
+- 常用表单组件支持 `model:*` 双向绑定。自定义组件支持 `virtualHost`、`componentGenerics` 和 WXS 渲染层事件。
+
+### 优化与修复
+
+- `wx.navigateTo` 校验 10 层页面栈上限，点击 TabBar 时向页面派发 `onTabItemTap`。
+- `setData` 支持数组索引路径，跳过值为 `undefined` 的字段，并限制 observer 中嵌套更新的轮次。
+- 编译器复用 Worker，限制样式编译的并发数，并减少模板解析和样式处理中的重复工作。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.3-beta.2`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 编译器为 `1.4.0`，仓库内置 JSSDK 为 `1.0.88`。原生端使用本次新增的共享运行时能力时，需要重新生成并同步 JSSDK 资源。
+
 ## [v1.9.2] 2026-11-27
 
 ### 修复
