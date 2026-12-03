@@ -1,7 +1,7 @@
 import { Parser } from 'htmlparser2'
 import { isHTMLTag } from '@vue/shared'
 import { isMainThread } from 'node:worker_threads'
-import { getTemplateDirectivePrefixes, getViewScriptTags } from '../env.js'
+import { getTemplateDirectivePrefixSet, getViewScriptTagSet } from '../env.js'
 import { supportedBuiltinComponents, supportedWxApis, wxApiPlatforms } from './compatibility-reference.js'
 import { miniProgramBuiltinTags, tagWhiteList } from './utils.js'
 
@@ -9,6 +9,7 @@ let cachedReference = null
 let references
 const warnedItems = new Set()
 const pendingWarnings = []
+const tagWhiteListSet = new Set(tagWhiteList)
 const TEMPLATE_DIRECTIVE_NAMES = new Set([
 	'if',
 	'elif',
@@ -39,27 +40,38 @@ const KNOWN_NON_TEMPLATE_PREFIXES = new Set([
 	'let',
 ])
 
-function splitAttributePrefix(attributeName) {
-	const segments = attributeName.split(':')
-	if (segments.length !== 2 || !segments[0] || !segments[1]) {
-		return null
-	}
-	return { prefix: segments[0], name: segments[1] }
+function resetCompatibilityDiagnostics() {
+	warnedItems.clear()
+	pendingWarnings.length = 0
+	references = undefined
 }
 
-function getTemplateDirectiveName(attributeName) {
+function splitAttributePrefix(attributeName) {
+	const colonIndex = attributeName.indexOf(':')
+	if (colonIndex <= 0 || colonIndex === attributeName.length - 1) {
+		return null
+	}
+	if (attributeName.includes(':', colonIndex + 1)) {
+		return null
+	}
+	return {
+		prefix: attributeName.slice(0, colonIndex),
+		name: attributeName.slice(colonIndex + 1),
+	}
+}
+
+function getTemplateDirectiveName(attributeName, prefixSet = getTemplateDirectivePrefixSet()) {
 	const attribute = splitAttributePrefix(attributeName)
-	if (!attribute || !getTemplateDirectivePrefixes().includes(attribute.prefix)) {
+	if (!attribute || !prefixSet.has(attribute.prefix)) {
 		return null
 	}
 	return TEMPLATE_DIRECTIVE_NAMES.has(attribute.name) ? attribute.name : null
 }
 
-function getInvalidAttributePrefix(attributeName) {
+function getInvalidAttributePrefix(attributeName, prefixSet = getTemplateDirectivePrefixSet()) {
 	const attribute = splitAttributePrefix(attributeName)
 	if (!attribute) return null
-	const templatePrefixes = getTemplateDirectivePrefixes()
-	if (templatePrefixes.includes(attribute.prefix)) {
+	if (prefixSet.has(attribute.prefix)) {
 		return TEMPLATE_DIRECTIVE_NAMES.has(attribute.name) ? null : attribute.prefix
 	}
 	if (KNOWN_NON_TEMPLATE_PREFIXES.has(attribute.prefix)) {
@@ -188,15 +200,15 @@ function warnUnsupportedWxApi(apiName, filePath, line) {
 	warnOnce('api', apiName, location, `[compat] Unsupported wx API: wx.${apiName}${location}`)
 }
 
-function warnUnsupportedComponent(tagName, filePath, line) {
-	const { supportedBuiltinComponents } = loadReference()
+function warnUnsupportedComponent(tagName, filePath, line, reference = loadReference(), viewScriptTagSet = getViewScriptTagSet()) {
+	const { supportedBuiltinComponents } = reference
 	// 视图脚本标签（wxs、dds 及自定义标签）不是组件，需动态豁免。
 	// 兼容性清单仅包含 wxs，因此还需在此放行 dds 和自定义标签，避免误报。
 	if (
 		!tagName
 		|| supportedBuiltinComponents.has(tagName)
-		|| tagWhiteList.includes(tagName)
-		|| getViewScriptTags().includes(tagName)
+		|| tagWhiteListSet.has(tagName)
+		|| viewScriptTagSet.has(tagName)
 	) {
 		return
 	}
@@ -212,33 +224,96 @@ function warnUnsupportedComponent(tagName, filePath, line) {
 	warnOnce('component', tagName, location, `[compat] Unsupported or undeclared component: <${tagName}>${location}`)
 }
 
+function inspectTemplateElement(tagName, attrs, startIndex, getLine, filePath, components, reference, directivePrefixSet, viewScriptTagSet) {
+	if (attrs) {
+		for (const attributeName in attrs) {
+			const invalidPrefix = getInvalidAttributePrefix(attributeName, directivePrefixSet)
+			if (invalidPrefix) {
+				const location = formatLocation(filePath, getLine(startIndex))
+				warnOnce(
+					'template-prefix',
+					attributeName,
+					location,
+					`[compat] Invalid template attribute prefix: ${invalidPrefix}: (${attributeName})${location}`,
+				)
+			}
+		}
+	}
+	if (components?.[tagName]) {
+		return
+	}
+
+	const isKnownBuiltin = reference.supportedBuiltinComponents.has(tagName) || miniProgramBuiltinTags.has(tagName)
+	if (references && isKnownBuiltin) {
+		addReference('component', tagName, filePath, getLine(startIndex))
+	}
+	if (!isKnownBuiltin && !tagWhiteListSet.has(tagName) && !viewScriptTagSet.has(tagName)) {
+		warnUnsupportedComponent(tagName, filePath, getLine(startIndex), reference, viewScriptTagSet)
+	}
+	else if (miniProgramBuiltinTags.has(tagName) && !reference.supportedBuiltinComponents.has(tagName) && !tagWhiteListSet.has(tagName)) {
+		warnUnsupportedComponent(tagName, filePath, getLine(startIndex), reference, viewScriptTagSet)
+	}
+}
+
+function createLazyLineResolver(content) {
+	let newlineOffsets = null
+	return (index) => {
+		newlineOffsets ||= collectNewlineOffsets(content)
+		return getLineByIndex(newlineOffsets, index)
+	}
+}
+
+function checkTemplateDomCompatibility(rootNode, content, filePath, components = {}) {
+	if (!rootNode) return
+	const getLine = createLazyLineResolver(content)
+	const reference = loadReference()
+	const directivePrefixSet = getTemplateDirectivePrefixSet()
+	const viewScriptTagSet = getViewScriptTagSet()
+	const visit = (node) => {
+		if (!node) return
+		if (node.type === 'tag' || node.type === 'script' || node.type === 'style') {
+			inspectTemplateElement(
+				node.name,
+				node.attribs,
+				node.startIndex,
+				getLine,
+				filePath,
+				components,
+				reference,
+				directivePrefixSet,
+				viewScriptTagSet,
+			)
+		}
+		const children = node.children
+		if (children) {
+			for (let i = 0; i < children.length; i++) {
+				visit(children[i])
+			}
+		}
+	}
+	visit(rootNode)
+}
+
 function checkTemplateCompatibility(content, filePath, components = {}) {
-	const newlineOffsets = collectNewlineOffsets(content)
+	const getLine = createLazyLineResolver(content)
+	const reference = loadReference()
+	const directivePrefixSet = getTemplateDirectivePrefixSet()
+	const viewScriptTagSet = getViewScriptTagSet()
 	let parser
 	parser = new Parser(
 		{
 			onopentag(tagName, attrs) {
-				const line = getLineByIndex(newlineOffsets, parser.startIndex)
-				for (const attributeName of Object.keys(attrs)) {
-					const invalidPrefix = getInvalidAttributePrefix(attributeName)
-					if (invalidPrefix) {
-						const location = formatLocation(filePath, line)
-						warnOnce(
-							'template-prefix',
-							attributeName,
-							location,
-							`[compat] Invalid template attribute prefix: ${invalidPrefix}: (${attributeName})${location}`,
-						)
-					}
-				}
-				if (components?.[tagName]) {
-					return
-				}
-
-				if (loadReference().supportedBuiltinComponents.has(tagName) || miniProgramBuiltinTags.has(tagName)) {
-					addReference('component', tagName, filePath, line)
-				}
-				warnUnsupportedComponent(tagName, filePath, line)
+				inspectTemplateElement(
+					tagName,
+					attrs,
+					parser.startIndex,
+					getLine,
+					filePath,
+					components,
+					reference,
+					directivePrefixSet,
+					viewScriptTagSet,
+				)
 			},
 			onerror(error) {
 				warnOnce(
@@ -362,12 +437,14 @@ function createCompatibilityReport(warnings, entries) {
 
 export {
 	checkTemplateCompatibility,
+	checkTemplateDomCompatibility,
 	collectCompatibilityReferences,
 	createCompatibilityReport,
 	getTemplateDirectiveName,
 	getWxMemberName,
 	loadReference,
 	parseApiReference,
+	resetCompatibilityDiagnostics,
 	takeCompatibilityWarnings,
 	takeCompatibilityReferences,
 	warnUnsupportedWxApi,

@@ -143,4 +143,54 @@ describe('compiler CPU hot paths', () => {
 			expect.arrayContaining(['dimina-external-class', 'autoprefixer']),
 		])
 	})
+
+	it('reuses a single scoped template compilation for shared @import stylesheets across component ids', async () => {
+		writeFile('app.json', JSON.stringify({ pages: ['pages/index'] }))
+		writeFile('project.config.json', JSON.stringify({ appid: 'hotpath-style-import' }))
+		writeFile('pages/index.json', JSON.stringify({
+			usingComponents: {
+				'comp-a': '/components/a',
+				'comp-b': '/components/b',
+				'comp-c': '/components/c',
+			},
+		}))
+		writeFile('pages/index.wxss', '')
+		writeFile('components/shared.wxss', '.shared-btn { display: flex; } @keyframes pulse { from { opacity: 0; } to { opacity: 1; } }')
+		for (const name of ['a', 'b', 'c']) {
+			writeFile(`components/${name}.json`, JSON.stringify({ component: true }))
+			writeFile(`components/${name}.wxss`, `@import "./shared.wxss"; .only-${name} { color: red; }`)
+		}
+
+		const { getComponent, getDependencyGraph, getPages, storeInfo } = await import('../src/env.js')
+		storeInfo(tempDir)
+		const { compileSS } = await import('../src/core/style-compiler.js')
+		await compileSS(getPages().mainPages, null, { completedTasks: 0 })
+
+		const sharedCssTransforms = hotpathSpies.esbuildTransform.mock.calls
+			.filter(([code, opts]) => opts?.loader === 'css' && code.includes('.shared-btn') && !code.includes('.only-'))
+		// shared.wxss is compiled once into a template rather than once per importing component.
+		expect(sharedCssTransforms).toHaveLength(1)
+
+		const outputCss = fs.readFileSync(path.join(outputDir, 'main/pages_index.css'), 'utf8')
+		for (const name of ['a', 'b', 'c']) {
+			const comp = getComponent(`/components/${name}`)
+			expect(outputCss).toContain(`.shared-btn[data-v-${comp.id}]`)
+			expect(outputCss).toContain(`[data-dd-external-class-scope~=data-v-${comp.id}]`)
+			expect(outputCss).toContain(`@keyframes pulse-${comp.id}`)
+		}
+		expect(getDependencyGraph().getAffectedEntries(path.join(tempDir, 'components/shared.wxss')))
+			.toEqual(expect.arrayContaining(['pages/index']))
+	})
+
+	it('boosts external class selectors accurately without postcss-selector-parser AST cloning', async () => {
+		const { boostExternalClassSelectors } = await import('../src/core/style-compiler.js')
+		const output = boostExternalClassSelectors(
+			'.a[data-v-x] .b[data-v-x]::before, :is(.c, .d)[data-v-x], [data-raw="[data-v-x]"][data-v-x]{color:red}',
+			'x',
+		)
+
+		expect(output).toContain('.a[data-v-x] .b[data-v-x][data-dd-external-class-scope~=data-v-x]::before')
+		expect(output).toContain(':is(.c, .d)[data-v-x][data-dd-external-class-scope~=data-v-x]')
+		expect(output).toContain('[data-raw="[data-v-x]"][data-v-x][data-dd-external-class-scope~=data-v-x]')
+	})
 })

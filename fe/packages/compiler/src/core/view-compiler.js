@@ -8,27 +8,25 @@ import { compileTemplate } from '@vue/compiler-sfc'
 import * as cheerio from 'cheerio'
 import { transform } from 'esbuild'
 import * as htmlparser2 from 'htmlparser2'
-import { checkTemplateCompatibility, collectCompatibilityReferences, getTemplateDirectiveName, takeCompatibilityReferences, takeCompatibilityWarnings } from '../common/compatibility.js'
+import { checkTemplateDomCompatibility, collectCompatibilityReferences, getTemplateDirectiveName, resetCompatibilityDiagnostics, takeCompatibilityReferences, takeCompatibilityWarnings } from '../common/compatibility.js'
 import { toMiniProgramModuleId } from '../common/path-utils.js'
-import { collectAssets, getAbsolutePath, isCollectableImageAsset, resolveAssetSourcePath, tagWhiteList, transformRpx, uuid } from '../common/utils.js'
-import { getAppConfigInfo, getAppId, getComponent, getContentByPath, getDependencyGraph, getPageConfigInfo, getTargetPath, getTemplateExts, getViewScriptExts, getViewScriptTags, getWorkPath, resetStoreInfo } from '../env.js'
+import { collectAssets, getAbsolutePath, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList, transformRpx, uuid } from '../common/utils.js'
+import { getAppConfigInfo, getAppId, getComponent, getContentByPath, getDependencyGraph, getPageConfigInfo, getTargetPath, getTemplateDirectivePrefixSet, getTemplateExts, getTemplateExtStripRegex, getViewScriptExts, getViewScriptExtStripRegex, getViewScriptTags, getViewScriptTagSet, getWorkPath, resetStoreInfo } from '../env.js'
 import { extractDependencies, parseBindings } from '../common/expression-parser.js'
 import { concatSourcemap, createLineSourcemap, mergeSourcemap, remapSourcemap } from './sourcemap.js'
 import { createWxsRuntime, createWxsScopeTracker, decodeWxsString, transformWxs, WXS_RUNTIME_MODULE } from './wxs-runtime.js'
 
-/**
- * 根据扩展名列表生成匹配尾部扩展名的正则，如 ['.wxs', '.qds'] -> /(\.wxs|\.qds)$/
- */
-function buildExtStripRegex(exts) {
-	const alt = exts.map(e => e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
-	return new RegExp(`(${alt})$`)
-}
+const tagWhiteListSet = new Set(tagWhiteList)
+const EVENT_BINDING_ATTR_PATTERN = /^(?:capture-)?(?:mut-)?(?:bind|catch)(?::)?.+/
+const TEMPLATE_LITERAL_INTERPOLATION_PATTERN = /\$\{[^}]*\}/
+const SLOT_PROP_PATTERN = /^:?slot(?:=|$)/
+const MAX_VIEW_MINIFY_CONCURRENCY = 16
 
 /**
  * 移除视图脚本文件路径末尾的扩展名，支持 .wxs 和自定义扩展名
  */
 function stripViewScriptExt(p) {
-	return p.replace(buildExtStripRegex(getViewScriptExts()), '')
+	return p.replace(getViewScriptExtStripRegex(), '')
 }
 
 /**
@@ -108,6 +106,11 @@ const optionalChainingCache = new Map()
 
 function addOptionalChaining(expression) {
 	if (!expression || typeof expression !== 'string') {
+		return expression
+	}
+
+	// Expressions without '.' or '[' cannot contain any MemberExpression.
+	if (!expression.includes('.') && !expression.includes('[')) {
 		return expression
 	}
 
@@ -215,14 +218,43 @@ const wxsModuleRegistry = new Set()
 // wxs 文件路径映射表，用于快速查找模块对应的文件路径
 const wxsFilePathMap = new Map()
 
+// 视图源码和路径查找缓存（单次构建内有效）
+const viewContentCache = new Map()
+const viewPathCache = new Map()
+const wxsDependencyCache = new Map()
+
 let enableSourcemap = false
+
+function clearViewCaches() {
+	compileResCache.clear()
+	templateRenderCache.clear()
+	wxsModuleRegistry.clear()
+	wxsFilePathMap.clear()
+	optionalChainingCache.clear()
+	viewContentCache.clear()
+	viewPathCache.clear()
+	wxsDependencyCache.clear()
+}
+
+function readViewContent(filePath) {
+	if (viewContentCache.has(filePath)) {
+		return viewContentCache.get(filePath)
+	}
+	const content = getContentByPath(filePath)
+	viewContentCache.set(filePath, content)
+	return content
+}
 
 if (!isMainThread) {
 	parentPort.on('message', async ({ pages, storeInfo, sourcemap, compatibilityReport }) => {
 		try {
+			resetAssetCache()
+			resetCompatibilityDiagnostics()
+			clearViewCaches()
 			if (compatibilityReport) collectCompatibilityReferences()
 			resetStoreInfo(storeInfo)
 			enableSourcemap = !!sourcemap
+			initWxsFilePathMap(getWorkPath())
 
 			const progress = {
 				_completedTasks: 0,
@@ -236,18 +268,15 @@ if (!isMainThread) {
 				},
 			}
 
-			await compileML(pages.mainPages, null, progress)
+			await compileML(pages.mainPages, null, progress, { preserveCache: true })
 
 			for (const [root, subPages] of Object.entries(pages.subPages)) {
-				await compileML(subPages.info, root, progress)
+				await compileML(subPages.info, root, progress, { preserveCache: true })
 			}
 
 			// Worker 任务完成后清理所有缓存，释放内存
-			compileResCache.clear()
-			templateRenderCache.clear()
-			wxsModuleRegistry.clear()
-			wxsFilePathMap.clear()
-			optionalChainingCache.clear()
+			clearViewCaches()
+			enableSourcemap = false
 
 			parentPort.postMessage({
 				success: true,
@@ -258,11 +287,8 @@ if (!isMainThread) {
 		}
 		catch (error) {
 			// 错误时也清理缓存
-			compileResCache.clear()
-			templateRenderCache.clear()
-			wxsModuleRegistry.clear()
-			wxsFilePathMap.clear()
-			optionalChainingCache.clear()
+			clearViewCaches()
+			enableSourcemap = false
 
 			parentPort.postMessage({
 				success: false,
@@ -276,31 +302,67 @@ if (!isMainThread) {
 	})
 }
 
+async function minifyAndWriteViewPage(outputDir, filename, bundleSource, moduleRanges, progress) {
+	let mergeRender = ''
+	try {
+		const { code: minifiedCode } = await transform(bundleSource, {
+			minify: true,
+			target: ['es2020'],
+			platform: 'browser',
+		})
+		mergeRender = minifiedCode
+	}
+	catch (error) {
+		const location = error.errors?.[0]?.location
+		const sourceLines = bundleSource.split('\n')
+		const sourceHint = location?.line
+			? sourceLines
+				.slice(Math.max(0, location.line - 3), location.line + 2)
+				.map((line, index) => `${Math.max(1, location.line - 2) + index}: ${line.trim()}`)
+				.join('\n')
+			: ''
+		const failedModule = moduleRanges.find(range =>
+			location?.line >= range.startLine && location.line <= range.endLine)
+		error.message = `视图模块 ${failedModule?.key || 'bundle'} 转换失败: ${error.message}${sourceHint ? `\n${sourceHint}` : ''}`
+		throw error
+	}
+	if (fs.promises?.writeFile) {
+		await fs.promises.writeFile(`${outputDir}/${filename}.js`, mergeRender)
+	}
+	else {
+		fs.writeFileSync(`${outputDir}/${filename}.js`, mergeRender)
+	}
+	progress.completedTasks++
+}
+
 /**
  * 编译页面视图文件
  */
-async function compileML(pages, root, progress) {
+async function compileML(pages, root, progress, options = {}) {
 	const workPath = getWorkPath()
 
 	// Caches belong to one compilation call. Reuse them across its pages, but
 	// never reuse WXML/WXS factories after sources change at the same workPath.
-	compileResCache.clear()
-	templateRenderCache.clear()
-	wxsModuleRegistry.clear()
-	optionalChainingCache.clear()
-	initWxsFilePathMap(workPath)
+	if (!options.preserveCache) {
+		clearViewCaches()
+		initWxsFilePathMap(workPath)
+	}
+
+	const outputDir = root
+		? `${getTargetPath()}/${root}`
+		: `${getTargetPath()}/main`
+	if (pages.length > 0 && !fs.existsSync(outputDir)) {
+		fs.mkdirSync(outputDir, { recursive: true })
+	}
+
+	const inFlightWrites = new Set()
+	const pendingPromises = []
 
 	for (const page of pages) {
 		const scriptRes = new Map()
 		const sourceMapRes = new Map()
 		buildCompileView(page, false, scriptRes, new Set(), sourceMapRes)
 		const filename = `${page.path.replace(/\//g, '_')}`
-		const outputDir = root
-			? `${getTargetPath()}/${root}`
-			: `${getTargetPath()}/main`
-		if (!fs.existsSync(outputDir)) {
-			fs.mkdirSync(outputDir, { recursive: true })
-		}
 
 		if (enableSourcemap) {
 			const compileRes = [...scriptRes.entries()].map(([modulePath, code]) => ({
@@ -312,52 +374,41 @@ async function compileML(pages, root, progress) {
 			const { bundleCode, sourcemap } = mergeSourcemap(compileRes, `${filename}.js`)
 			fs.writeFileSync(`${outputDir}/${filename}.js`, `${bundleCode}//# sourceMappingURL=${sourcemapFileName}\n`)
 			fs.writeFileSync(`${outputDir}/${sourcemapFileName}`, sourcemap)
+			progress.completedTasks++
 		}
 		else {
 			const moduleRanges = []
-			let bundleSource = ''
+			const bundleParts = []
 			let nextLine = 1
 			for (const [key, value] of scriptRes.entries()) {
-				const amdFormat = `modDefine('${key}', function(require, module, exports) {
-			${value}
-			});\n`
-				const lineCount = amdFormat.split('\n').length
+				const amdFormat = `modDefine('${key}', function(require, module, exports) {\n\t\t\t${value}\n\t\t\t});\n`
+				let lineCount = 1
+				for (let idx = amdFormat.indexOf('\n'); idx !== -1; idx = amdFormat.indexOf('\n', idx + 1)) {
+					lineCount++
+				}
 				moduleRanges.push({ key, startLine: nextLine, endLine: nextLine + lineCount - 2 })
-				bundleSource += amdFormat
+				bundleParts.push(amdFormat)
 				nextLine += lineCount - 1
 			}
+			const bundleSource = bundleParts.join('')
 
-			let mergeRender = ''
-			try {
-				const { code: minifiedCode } = await transform(bundleSource, {
-					minify: true,
-					target: ['es2020'],
-					platform: 'browser',
-				})
-				mergeRender = minifiedCode
+			const taskPromise = minifyAndWriteViewPage(outputDir, filename, bundleSource, moduleRanges, progress)
+			taskPromise.catch(() => {})
+			pendingPromises.push(taskPromise)
+			inFlightWrites.add(taskPromise)
+			taskPromise.finally(() => inFlightWrites.delete(taskPromise))
+			if (inFlightWrites.size >= MAX_VIEW_MINIFY_CONCURRENCY) {
+				await Promise.race(inFlightWrites).catch(() => {})
 			}
-			catch (error) {
-				const location = error.errors?.[0]?.location
-				const sourceLines = bundleSource.split('\n')
-				const sourceHint = location?.line
-					? sourceLines
-						.slice(Math.max(0, location.line - 3), location.line + 2)
-						.map((line, index) => `${Math.max(1, location.line - 2) + index}: ${line.trim()}`)
-						.join('\n')
-					: ''
-				const failedModule = moduleRanges.find(range =>
-					location?.line >= range.startLine && location.line <= range.endLine)
-				error.message = `视图模块 ${failedModule?.key || 'bundle'} 转换失败: ${error.message}${sourceHint ? `\n${sourceHint}` : ''}`
-				throw error
-			}
-			fs.writeFileSync(`${outputDir}/${filename}.js`, mergeRender)
 		}
 
 		// 单个页面编译完成后清理缓存，释放内存
 		scriptRes.clear()
 		sourceMapRes.clear()
+	}
 
-		progress.completedTasks++
+	if (pendingPromises.length > 0) {
+		await Promise.all(pendingPromises)
 	}
 }
 
@@ -372,7 +423,7 @@ function initWxsFilePathMap(workPath) {
 	// 扫描 miniprogram_npm 目录下的所有 wxs 文件
 	const npmDir = path.join(workPath, 'miniprogram_npm')
 	if (fs.existsSync(npmDir)) {
-		scanWxsFiles(npmDir, workPath)
+		scanWxsFiles(npmDir, workPath, getViewScriptExts())
 	}
 }
 
@@ -381,18 +432,17 @@ function initWxsFilePathMap(workPath) {
  * @param {string} dir - 目录路径
  * @param {string} workPath - 工作路径
  */
-function scanWxsFiles(dir, workPath) {
+function scanWxsFiles(dir, workPath, viewScriptExts = getViewScriptExts()) {
 	try {
-		const items = fs.readdirSync(dir)
+		const items = fs.readdirSync(dir, { withFileTypes: true })
 
 		for (const item of items) {
-			const fullPath = path.join(dir, item)
-			const stat = fs.statSync(fullPath)
+			const fullPath = path.join(dir, item.name)
 
-			if (stat.isDirectory()) {
+			if (item.isDirectory()) {
 				// 递归扫描子目录
-				scanWxsFiles(fullPath, workPath)
-			} else if (stat.isFile() && getViewScriptExts().some(ext => item.endsWith(ext))) {
+				scanWxsFiles(fullPath, workPath, viewScriptExts)
+			} else if (item.isFile() && viewScriptExts.some(ext => item.name.endsWith(ext))) {
 				// 处理 wxs 文件
 				const relativePath = stripViewScriptExt(fullPath.replace(workPath, ''))
 				const moduleName = relativePath.replace(/[\/\\@\-]/g, '_').replace(/^_/, '')
@@ -591,8 +641,11 @@ function compileModule(module, isComponent, scriptRes, sourceMapRes) {
 	writeViewModule(module.path, compiled, template.scriptModule, scriptRes, sourceMapRes)
 
 	const scriptModule = [...template.scriptModule]
-	for (const wxs of collectAllWxsModules(scriptRes, new Set(), scriptModule)) {
-		if (!scriptModule.some(existing => existing.path === wxs.path)) scriptModule.push(wxs)
+	if (scriptModule.length > 0) {
+		const localWxsMap = new Map(scriptModule.map(wxs => [wxs.path, wxs.code]))
+		for (const wxs of collectAllWxsModules(localWxsMap, new Set(), scriptModule, scriptRes)) {
+			if (!scriptModule.some(existing => existing.path === wxs.path)) scriptModule.push(wxs)
+		}
 	}
 	return { template, scriptModule }
 }
@@ -845,6 +898,57 @@ function collectIncludedComponentTags($, components) {
 	return componentTags
 }
 
+function collectDomStats(rootNode, viewScriptTagSet) {
+	const stats = {
+		namedTemplates: [],
+		importIncludeNodes: [],
+		hasNamedTemplate: false,
+		hasWxs: false,
+		hasImport: false,
+		hasTemplateCall: false,
+		hasImage: false,
+		hasInclude: false,
+	}
+	const visit = (node) => {
+		if (!node) return
+		if (node.type === 'tag' || node.type === 'script' || node.type === 'style') {
+			const name = node.name
+			const attribs = node.attribs
+			if (name === 'template') {
+				if (attribs && Object.hasOwn(attribs, 'name')) {
+					stats.hasNamedTemplate = true
+					stats.namedTemplates.push(node)
+				}
+				if (attribs && Object.hasOwn(attribs, 'is')) {
+					stats.hasTemplateCall = true
+				}
+			}
+			else if (name === 'import') {
+				stats.hasImport = true
+				stats.importIncludeNodes.push(node)
+			}
+			else if (name === 'include') {
+				stats.hasInclude = true
+				stats.importIncludeNodes.push(node)
+			}
+			else if (name === 'image') {
+				stats.hasImage = true
+			}
+			else if (viewScriptTagSet.has(name)) {
+				stats.hasWxs = true
+			}
+		}
+		const children = node.children
+		if (children) {
+			for (let i = 0; i < children.length; i++) {
+				visit(children[i])
+			}
+		}
+	}
+	visit(rootNode)
+	return stats
+}
+
 /**
  * 转换成底层框架模板
  * @param {*} isComponent
@@ -866,27 +970,42 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 	const knownComponents = componentGenerics && Object.keys(componentGenerics).length > 0
 		? { ...(components || {}), ...componentGenerics }
 		: components
+	const templateExtStripRegex = getTemplateExtStripRegex()
+	const viewScriptTagSet = getViewScriptTagSet()
+	const viewScriptSelector = getViewScriptTags().join(',')
 	const loadFile = (filePath) => {
 		if (records.has(filePath)) return records.get(filePath)
-		const sourcePath = toMiniProgramModuleId(filePath, workPath).replace(buildExtStripRegex(getTemplateExts()), '')
-		const content = getContentByPath(filePath)
+		const sourcePath = toMiniProgramModuleId(filePath, workPath).replace(templateExtStripRegex, '')
+		const content = readViewContent(filePath)
 		const diagnosticSource = filePath.startsWith(workPath) ? filePath.slice(workPath.length) : sourcePath
 		getDependencyGraph().addFile(modulePath, filePath, 'view')
-		checkTemplateCompatibility(content, diagnosticSource, knownComponents)
 		const dom = cheerio.load(content, parserOptions)
-		const record = { filePath, sourcePath, content, diagnosticSource, dom, edges: [], templates: new Map(), rootCount: dom.root().children().length }
+		const rootNode = dom.root()[0]
+		checkTemplateDomCompatibility(rootNode, content, diagnosticSource, knownComponents)
+		const stats = collectDomStats(rootNode, viewScriptTagSet)
+		const record = {
+			filePath,
+			sourcePath,
+			content,
+			diagnosticSource,
+			dom,
+			stats,
+			edges: [],
+			templates: new Map(),
+			rootCount: dom.root().children().length,
+		}
 		// Register declarations before walking edges so import cycles retain local definitions.
 		records.set(filePath, record)
-		dom('template[name]').each((_, node) => {
-			const name = dom(node).attr('name')
+		for (const node of stats.namedTemplates) {
+			const name = node.attribs.name
 			record.templates.set(name, `tpl-${name.replace(/[^A-Za-z0-9_-]/g, '-')}-${uuid(`${sourcePath}\u0000${name}`)}`)
-		})
-		dom('import, include').each((_, node) => {
-			const src = dom(node).attr('src')
-			if (!src) return
+		}
+		for (const node of stats.importIncludeNodes) {
+			const src = node.attribs?.src
+			if (!src) continue
 			const target = loadFile(resolveTemplateDependencyPath(workPath, sourcePath, src))
 			record.edges.push({ type: node.tagName, target })
-		})
+		}
 		return record
 	}
 	const entry = loadFile(fullPath)
@@ -920,30 +1039,37 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 
 	const materialize = (record, sourceRoot = record.dom.root(), activeIncludes = new Set()) => {
 		const dom = record.dom
+		const stats = record.stats
 		const root = sourceRoot.clone()
-		root.find('template[name]').remove()
-		root.find(getViewScriptTags().join(',')).remove()
-		root.find('import').remove()
+		if (stats.hasNamedTemplate) root.find('template[name]').remove()
+		if (stats.hasWxs) root.find(viewScriptSelector).remove()
+		if (stats.hasImport) root.find('import').remove()
 		// Template names are lexical to the declaring WXML file, including calls in
 		// included markup. WXS stays bound by the enclosing render function instead.
-		const calls = root.find('template[is]')
-		if (calls.length) calls.attr(TEMPLATE_SCOPE_PROP, registerTemplateScope(record))
-		transAsses(dom, root.find('image'), record.sourcePath, modulePath)
-		root.find('include').each((_, node) => {
-			const src = dom(node).attr('src')
-			if (!src) { dom(node).remove(); return }
-			const targetPath = resolveTemplateDependencyPath(workPath, record.sourcePath, src)
-			if (activeIncludes.has(targetPath)) {
-				console.warn('[view] Circular include skipped: ' + targetPath)
-				dom(node).remove()
-				return
-			}
-			activeIncludes.add(targetPath)
-			const target = records.get(targetPath) || loadFile(targetPath)
-			const included = materialize(target, target.dom.root(), activeIncludes)
-			dom(node).replaceWith(processIncludeConditionalAttrs(dom, node, included.html()))
-			activeIncludes.delete(targetPath)
-		})
+		if (stats.hasTemplateCall) {
+			const calls = root.find('template[is]')
+			if (calls.length) calls.attr(TEMPLATE_SCOPE_PROP, registerTemplateScope(record))
+		}
+		if (stats.hasImage) {
+			transAsses(dom, root.find('image'), record.sourcePath, modulePath)
+		}
+		if (stats.hasInclude) {
+			root.find('include').each((_, node) => {
+				const src = dom(node).attr('src')
+				if (!src) { dom(node).remove(); return }
+				const targetPath = resolveTemplateDependencyPath(workPath, record.sourcePath, src)
+				if (activeIncludes.has(targetPath)) {
+					console.warn('[view] Circular include skipped: ' + targetPath)
+					dom(node).remove()
+					return
+				}
+				activeIncludes.add(targetPath)
+				const target = records.get(targetPath) || loadFile(targetPath)
+				const included = materialize(target, target.dom.root(), activeIncludes)
+				dom(node).replaceWith(processIncludeConditionalAttrs(dom, node, included.html()))
+				activeIncludes.delete(targetPath)
+			})
+		}
 		return root
 	}
 	const templateModule = []
@@ -951,24 +1077,28 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 	for (const record of records.values()) {
 		// Extract WXS independently from visual inclusion; named templates in included
 		// files still execute with their own WXS declarations.
-		transTagWxs(record.dom, scriptModule, record.sourcePath, modulePath)
+		if (record.stats.hasWxs) {
+			transTagWxs(record.dom, scriptModule, record.sourcePath, modulePath)
+		}
 		if (record !== entry) {
 			processIncludedFileWxsDependencies(collectIncludedComponentTags(record.dom, components),
 				record.sourcePath, scriptModule, components, processedPaths)
 		}
-		const newlineOffsets = collectNewlineOffsets(record.content)
-		record.dom('template[name]').each((_, node) => {
-			const name = record.dom(node).attr('name')
-			const root = materialize(record, record.dom(node))
-			const output = []
-			normalizeTemplateDom(record.dom, root, components)
-			transHtmlTag(root.html(), output, components, componentPlaceholder, `${record.sourcePath}#${name}`, componentGenerics)
-			templateModule.push({
-				path: record.templates.get(name), templatePath: record.sourcePath, tpl: output.join(''),
-				sourceInfo: { path: record.diagnosticSource, content: record.content,
-					startLine: getSourceLine(newlineOffsets, node.children?.[0]?.startIndex ?? node.startIndex) },
-			})
-		})
+		if (record.stats.hasNamedTemplate) {
+			const newlineOffsets = collectNewlineOffsets(record.content)
+			for (const node of record.stats.namedTemplates) {
+				const name = node.attribs.name
+				const root = materialize(record, record.dom(node))
+				const output = []
+				normalizeTemplateDom(record.dom, root, components)
+				transHtmlTag(root.html(), output, components, componentPlaceholder, `${record.sourcePath}#${name}`, componentGenerics)
+				templateModule.push({
+					path: record.templates.get(name), templatePath: record.sourcePath, tpl: output.join(''),
+					sourceInfo: { path: record.diagnosticSource, content: record.content,
+						startLine: getSourceLine(newlineOffsets, node.children?.[0]?.startIndex ?? node.startIndex) },
+				})
+			}
+		}
 	}
 	const root = materialize(entry)
 	if (!entry.content.trim()) root.append(entry.dom('<block></block>'))
@@ -1037,35 +1167,102 @@ function transAsses($, imageNodes, path, graphOwnerPath = path) {
 const DIMINA_SLOT_GROUP_TAG = 'dimina-slot-group'
 const DIMINA_FOR_SCOPE_TAG = 'dimina-for-scope'
 
-function getDirectiveAttributeNames(attrs, suffixes) {
-	const directiveNames = new Set(suffixes.map(suffix => suffix.replace(/^:/, '')))
-	return Object.keys(attrs || {}).filter(name => directiveNames.has(getTemplateDirectiveName(name)))
+const FOR_SCOPE_DIRECTIVE_SET = new Set(['for', 'for-items', 'for-item', 'for-index', 'key'])
+
+function getDirectiveAttributeNames(attrs, directiveSet, prefixSet = getTemplateDirectivePrefixSet()) {
+	if (!attrs) return []
+	const matched = []
+	for (const name in attrs) {
+		const directive = getTemplateDirectiveName(name, prefixSet)
+		if (directive && directiveSet.has(directive)) {
+			matched.push(name)
+		}
+	}
+	return matched
 }
 
-function hasForAndIf(attrs) {
-	return getDirectiveAttributeNames(attrs, [':for', ':for-items']).length > 0
-		&& getDirectiveAttributeNames(attrs, [':if']).length > 0
+function hasForAndIf(attrs, prefixSet = getTemplateDirectivePrefixSet()) {
+	if (!attrs) return false
+	let hasFor = false
+	let hasIf = false
+	for (const name in attrs) {
+		const directive = getTemplateDirectiveName(name, prefixSet)
+		if (directive === 'for' || directive === 'for-items') {
+			hasFor = true
+			if (hasIf) return true
+		}
+		else if (directive === 'if') {
+			hasIf = true
+			if (hasFor) return true
+		}
+	}
+	return false
 }
 
-function groupDuplicateNamedSlots($, root, components) {
-	const slotHosts = root.find('*').toArray().filter((element) => {
-		const tag = element.tagName
-		return tag === 'component' || Boolean(components?.[tag])
-	})
+function collectElementsInOrder(root) {
+	const elements = []
+	const visit = (node) => {
+		const children = node?.children
+		if (!children) return
+		for (let i = 0; i < children.length; i++) {
+			const child = children[i]
+			if (child.type === 'tag' || child.type === 'script' || child.type === 'style') {
+				elements.push(child)
+			}
+			if (child.children && child.children.length > 0) {
+				visit(child)
+			}
+		}
+	}
+	for (let i = 0; i < root.length; i++) {
+		visit(root[i])
+	}
+	return elements
+}
 
-	for (const host of slotHosts) {
+function normalizeTemplateDom($, root, components) {
+	const prefixSet = getTemplateDirectivePrefixSet()
+	const elements = collectElementsInOrder(root)
+	if (elements.length === 0) return
+
+	for (let i = 0; i < elements.length; i++) {
+		const host = elements[i]
+		const tag = host.tagName
+		if (tag !== 'component' && !components?.[tag]) {
+			continue
+		}
+
+		const childElements = []
+		const children = host.children || []
+		for (let c = 0; c < children.length; c++) {
+			const child = children[c]
+			if (child.type === 'tag' || child.type === 'script' || child.type === 'style') {
+				// Vue evaluates named slots in insertion order. WXML's light-tree
+				// childNodes retain declaration order even when slots are reordered.
+				child.attribs ||= {}
+				child.attribs['dimina-slot-order'] = String(childElements.length)
+				childElements.push(child)
+			}
+		}
+
+		if (childElements.length === 0) continue
+
 		const groups = new Map()
-		for (const child of $(host).children().toArray()) {
+		for (let c = 0; c < childElements.length; c++) {
+			const child = childElements[c]
 			const slotName = child.attribs?.slot
 			if (!slotName) continue
-			const group = groups.get(slotName) || []
+			let group = groups.get(slotName)
+			if (!group) {
+				group = []
+				groups.set(slotName, group)
+			}
 			group.push(child)
-			groups.set(slotName, group)
 		}
 
 		for (const [slotName, nodes] of groups) {
 			// 单个普通插槽继续使用原转换，保留既有 v-if/fallback 行为。
-			if (nodes.length === 1 && !hasForAndIf(nodes[0].attribs)) {
+			if (nodes.length === 1 && !hasForAndIf(nodes[0].attribs, prefixSet)) {
 				continue
 			}
 
@@ -1078,22 +1275,14 @@ function groupDuplicateNamedSlots($, root, components) {
 			}
 		}
 	}
-}
 
-function wrapForIfScopes($, root) {
-	const nodes = root.find('*').toArray()
-	for (const node of nodes) {
-		if (node.tagName === DIMINA_FOR_SCOPE_TAG || !hasForAndIf(node.attribs)) {
+	for (let i = 0; i < elements.length; i++) {
+		const node = elements[i]
+		if (node.tagName === DIMINA_FOR_SCOPE_TAG || !hasForAndIf(node.attribs, prefixSet)) {
 			continue
 		}
 
-		const attrsToMove = getDirectiveAttributeNames(node.attribs, [
-			':for',
-			':for-items',
-			':for-item',
-			':for-index',
-			':key',
-		])
+		const attrsToMove = getDirectiveAttributeNames(node.attribs, FOR_SCOPE_DIRECTIVE_SET, prefixSet)
 		const wrapper = $(`<${DIMINA_FOR_SCOPE_TAG}></${DIMINA_FOR_SCOPE_TAG}>`)
 		for (const name of attrsToMove) {
 			wrapper.attr(name, node.attribs[name])
@@ -1102,23 +1291,6 @@ function wrapForIfScopes($, root) {
 		$(node).before(wrapper)
 		wrapper.append(node)
 	}
-}
-
-function markSlotDeclarationOrder($, root, components) {
-	for (const host of root.find('*').toArray()) {
-		if (host.tagName !== 'component' && !components?.[host.tagName]) continue
-		$(host).children().each((index, child) => {
-			// Vue evaluates named slots in insertion order. WXML's light-tree
-			// childNodes retain declaration order even when slots are reordered.
-			$(child).attr('dimina-slot-order', String(index))
-		})
-	}
-}
-
-function normalizeTemplateDom($, root, components) {
-	markSlotDeclarationOrder($, root, components)
-	groupDuplicateNamedSlots($, root, components)
-	wrapForIfScopes($, root)
 }
 
 function normalizeTemplateSyntax(html, components) {
@@ -1203,7 +1375,7 @@ function transTag(opts) {
 		// 动态组件
 		res = tag
 	}
-	else if (tagWhiteList.includes(tag)) {
+	else if (tagWhiteListSet.has(tag)) {
 		res = `dd-${tag}`
 	}
 	else {
@@ -1230,7 +1402,7 @@ function transTag(opts) {
 				if (prop.includes('v-if') || prop.includes('v-else-if') || prop.includes('v-else')) {
 					withVIf.push(prop)
 				}
-				else if (!/^:?slot(?:=|$)/.test(prop)) {
+				else if (!SLOT_PROP_PATTERN.test(prop)) {
 					withoutVIf.push(prop)
 				}
 			}
@@ -1299,7 +1471,8 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 	const propBindings = {}
 	const genericBindings = {}
 	const wxsChangeObservers = []
-	const hasEventBindings = Object.keys(attrs).some(name => /^(?:capture-)?(?:mut-)?(?:bind|catch)(?::)?.+/.test(name))
+	const directivePrefixSet = getTemplateDirectivePrefixSet()
+	const hasEventBindings = Object.keys(attrs).some(name => EVENT_BINDING_ATTR_PATTERN.test(name))
 
 	// New packages use vw as the rpx transport unit. Keep that contract on the
 	// compiled node so PageMeta can distinguish them from legacy rem packages.
@@ -1340,7 +1513,7 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 				else if (componentGenerics && Object.hasOwn(componentGenerics, targetName)) {
 					genericBindings[genericName] = `generic:${targetName}`
 				}
-				else if (tagWhiteList.includes(targetName)) {
+				else if (tagWhiteListSet.has(targetName)) {
 					genericBindings[genericName] = `builtin:${targetName}`
 				}
 				else {
@@ -1349,7 +1522,7 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 			}
 			return
 		}
-		const templateDirective = getTemplateDirectiveName(name)
+		const templateDirective = getTemplateDirectiveName(name, directivePrefixSet)
 		if (templateDirective === 'if') {
 			attrsList.push({
 				name: 'v-if',
@@ -1433,7 +1606,7 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 			&& value.startsWith(TEMPLATE_SCOPE_MODULE_PREFIX)) {
 			attrsList.push({ name: `:${name}`, value: `'${value}'` })
 		}
-		else if (name === 'animation' && (tag !== 'movable-view' && tagWhiteList.includes(tag))) {
+		else if (name === 'animation' && (tag !== 'movable-view' && tagWhiteListSet.has(tag))) {
 			// movable-view 有自己的 animation 属性
 			// 自定义组件的属性有可能是 animation，所以只在普通组件节点生效
 			attrsList.push({
@@ -1575,7 +1748,7 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 		if (value === '') {
 			propsRes.push(`${name}`)
 		}
-		else if (/\$\{[^}]*\}/.test(value)) {
+		else if (TEMPLATE_LITERAL_INTERPOLATION_PATTERN.test(value)) {
 			// 内容中含有 ${...} 为模板字符串
 			propsRes.push(`:${name}="\`${value}\`"`)
 		}
@@ -1613,11 +1786,15 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 	return propsRes
 }
 
+const FOR_DIRECTIVE_SET = new Set(['for', 'for-items'])
+const KEY_DIRECTIVE_SET = new Set(['key'])
+
 function getBindingLoopScope(attrs) {
-	const forAttr = getDirectiveAttributeNames(attrs, [':for', ':for-items'])[0]
+	const prefixSet = getTemplateDirectivePrefixSet()
+	const forAttr = getDirectiveAttributeNames(attrs, FOR_DIRECTIVE_SET, prefixSet)[0]
 	if (!forAttr) return
 	const source = parseSafeBraceExp(attrs[forAttr]).trim().replace(/\?\.(?=\[)/g, '').replace(/\?\./g, '.')
-	const keyAttr = getDirectiveAttributeNames(attrs, [':key'])[0]
+	const keyAttr = getDirectiveAttributeNames(attrs, KEY_DIRECTIVE_SET, prefixSet)[0]
 	const key = attrs[keyAttr]
 	return {
 		item: getForItemName(attrs),
@@ -1816,18 +1993,26 @@ function parseKeyExpression(exp, itemName = 'item', indexName = 'index') {
  * @returns 返回绝对路径
  */
 function getViewPath(workPath, src) {
+	const cacheKey = `${workPath}\0${src}`
+	if (viewPathCache.has(cacheKey)) {
+		return viewPathCache.get(cacheKey)
+	}
 	const aSrc = src.startsWith('/') ? src : `/${src}`
 	for (const mlType of getTemplateExts()) {
 		const mlFullPath = `${workPath}${aSrc}${mlType}`
 		if (fs.existsSync(mlFullPath)) {
+			viewPathCache.set(cacheKey, mlFullPath)
 			return mlFullPath
 		}
 
 		const indexMlFullPath = `${workPath}${aSrc}/index${mlType}`
 		if (fs.existsSync(indexMlFullPath)) {
+			viewPathCache.set(cacheKey, indexMlFullPath)
 			return indexMlFullPath
 		}
 	}
+	viewPathCache.set(cacheKey, undefined)
+	return undefined
 }
 
 /**
@@ -2237,11 +2422,11 @@ function transTagWxs($, scriptModule, filePath, graphOwnerPath = filePath) {
  * @param {Array} scriptModule - 用于收集新加载的 wxs 模块
  * @returns {Array} 所有 wxs 模块的数组
  */
-function collectAllWxsModules(scriptRes, collectedPaths = new Set(), scriptModule = []) {
+function collectAllWxsModules(sourceMap, collectedPaths = new Set(), scriptModule = [], scriptRes = sourceMap) {
 	const allWxsModules = []
 	const workPath = getWorkPath()
 
-	for (const [modulePath, moduleCode] of scriptRes.entries()) {
+	for (const [modulePath, moduleCode] of sourceMap.entries()) {
 		// 避免重复处理
 		if (collectedPaths.has(modulePath)) {
 			continue
@@ -2261,7 +2446,7 @@ function collectAllWxsModules(scriptRes, collectedPaths = new Set(), scriptModul
 				if (!collectedPaths.has(depPath)) {
 					if (scriptRes.has(depPath)) {
 						// 如果依赖已经在 scriptRes 中，递归处理
-						const depModules = collectAllWxsModules(new Map([[depPath, scriptRes.get(depPath)]]), collectedPaths, scriptModule)
+						const depModules = collectAllWxsModules(new Map([[depPath, scriptRes.get(depPath)]]), collectedPaths, scriptModule, scriptRes)
 						allWxsModules.push(...depModules)
 					} else {
 						// 如果依赖不在 scriptRes 中，尝试从文件系统加载
@@ -2273,7 +2458,7 @@ function collectAllWxsModules(scriptRes, collectedPaths = new Set(), scriptModul
 							collectedPaths.add(depPath)
 
 							// 递归处理新加载模块的依赖
-							const depModules = collectAllWxsModules(new Map([[depPath, loaded.code]]), collectedPaths, scriptModule)
+							const depModules = collectAllWxsModules(new Map([[depPath, loaded.code]]), collectedPaths, scriptModule, scriptRes)
 							allWxsModules.push(...depModules)
 						}
 					}
@@ -2330,6 +2515,10 @@ function loadWxsModule(modulePath, workPath, scriptModule) {
  * @returns {Array} 依赖的模块路径数组
  */
 function extractWxsDependencies(moduleCode) {
+	if (!moduleCode) return []
+	const cached = wxsDependencyCache.get(moduleCode)
+	if (cached) return cached
+
 	const dependencies = []
 
 	// 匹配 require("模块路径") 或 _("模块路径") 调用
@@ -2344,6 +2533,7 @@ function extractWxsDependencies(moduleCode) {
 		}
 	}
 
+	wxsDependencyCache.set(moduleCode, dependencies)
 	return dependencies
 }
 
@@ -2353,25 +2543,43 @@ function getLocalWxsModules(scriptModule, templatePath) {
 }
 
 function transformRender(code, localModules, filename, inputMap) {
-	const wxsBindings = []
-	const codeReplacements = []
+	// Vue compileTemplate({ mode: 'function', inline: true }) emits a single arrow
+	// function expression. When no local WXS bindings or reserved context aliases
+	// need rewriting, skip oxc-parser completely.
+	if (
+		localModules.length === 0
+		&& !code.includes('__dimina_reserved_class')
+		&& !code.includes('__diminaTemplateScope')
+	) {
+		const trimmed = code.trim()
+		if (trimmed.startsWith('(_ctx, _cache) => {') && trimmed.endsWith('}')) {
+			return { code: trimmed, map: inputMap }
+		}
+	}
+
 	const ast = parseJs(code, filename)
 	const statement = ast.body?.[0]
-	const renderExpression = statement?.type === 'ExpressionStatement' ? statement.expression : null
+	const isSingleExpression = ast.body?.length === 1 && statement?.type === 'ExpressionStatement'
+	const renderExpression = isSingleExpression ? statement.expression : null
+
+	if (localModules.length === 0 && !code.includes('__dimina_reserved_class')) {
+		return { code: getProgramCode(code, ast), map: inputMap }
+	}
+
+	const wxsBindings = new Map()
+	const codeReplacements = []
 	const renderBody = renderExpression?.body
 	const declarations = []
 
 	for (const [index, sm] of localModules.entries()) {
-
 		// 使用原始模块名作为模板中的属性名，唯一模块名作为 require 的参数
 		const templatePropertyName = sm.originalName || sm.path
 		const requireModuleName = sm.path
 		const localIdentifier = `__wxs_${index}`
 
-		wxsBindings.push({
-			localIdentifier,
-			templatePropertyName,
-		})
+		if (!wxsBindings.has(templatePropertyName)) {
+			wxsBindings.set(templatePropertyName, localIdentifier)
+		}
 
 		declarations.push(`const ${localIdentifier} = require(${JSON.stringify(requireModuleName)});`)
 	}
@@ -2380,8 +2588,7 @@ function transformRender(code, localModules, filename, inputMap) {
 		enter(node) {
 			if (
 				node.type === 'MemberExpression'
-				&&
-				node.object?.type === 'Identifier'
+				&& node.object?.type === 'Identifier'
 				&& node.object.name === '_ctx'
 				&& !node.computed
 				&& node.property?.type === 'Identifier'
@@ -2396,12 +2603,12 @@ function transformRender(code, localModules, filename, inputMap) {
 					return
 				}
 
-				const replacement = wxsBindings.find(item => item.templatePropertyName === node.property.name)
-				if (replacement) {
+				const localIdentifier = wxsBindings.get(node.property.name)
+				if (localIdentifier) {
 					codeReplacements.push({
 						start: node.start,
 						end: node.end,
-						value: replacement.localIdentifier,
+						value: localIdentifier,
 					})
 				}
 			}
@@ -2419,25 +2626,30 @@ function transformRender(code, localModules, filename, inputMap) {
 		return { code: getProgramCode(code, ast), map: inputMap }
 	}
 
-	const transformed = applyCodeReplacements(code, codeReplacements)
+	const selected = []
+	const byLargestRange = [...codeReplacements].sort((a, b) => {
+		const lengthDiff = (b.end - b.start) - (a.end - a.start)
+		return lengthDiff || b.start - a.start
+	})
+	for (const replacement of byLargestRange) {
+		if (!selected.some(item => replacement.start < item.end && item.start < replacement.end)) {
+			selected.push(replacement)
+		}
+	}
+
+	const s = new MagicString(code)
+	for (const replacement of selected.sort((a, b) => b.start - a.start)) {
+		if (replacement.type === 'insert') {
+			s.appendLeft(replacement.start, replacement.value)
+		}
+		else {
+			s.overwrite(replacement.start, replacement.end, replacement.value)
+		}
+	}
+
 	let map = inputMap
 	if (enableSourcemap) {
-		const generatedMap = new MagicString(code)
-		const selected = []
-		for (const replacement of [...codeReplacements].sort((a, b) => (b.end - b.start) - (a.end - a.start))) {
-			if (!selected.some(item => replacement.start < item.end && item.start < replacement.end)) {
-				selected.push(replacement)
-			}
-		}
-		for (const replacement of selected.sort((a, b) => b.start - a.start)) {
-			if (replacement.type === 'insert') {
-				generatedMap.appendLeft(replacement.start, replacement.value)
-			}
-			else {
-				generatedMap.overwrite(replacement.start, replacement.end, replacement.value)
-			}
-		}
-		const wxsTransformMap = generatedMap.generateMap({
+		const wxsTransformMap = s.generateMap({
 			file: filename,
 			source: filename,
 			includeContent: true,
@@ -2445,8 +2657,10 @@ function transformRender(code, localModules, filename, inputMap) {
 		}).toString()
 		map = inputMap ? remapSourcemap(wxsTransformMap, inputMap) : wxsTransformMap
 	}
-	const transformedAst = parseJs(transformed, filename)
-	return { code: getProgramCode(transformed, transformedAst), map }
+	const outputCode = isSingleExpression
+		? s.slice(statement.expression.start, statement.expression.end)
+		: s.toString()
+	return { code: outputCode, map }
 }
 
 export {

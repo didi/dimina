@@ -5,21 +5,46 @@ import { parseSync } from 'oxc-parser'
 import { walk } from 'oxc-walker'
 import MagicString from 'magic-string'
 import { transform } from 'esbuild'
-import { collectCompatibilityReferences, getWxMemberName, takeCompatibilityReferences, takeCompatibilityWarnings, warnUnsupportedWxApi } from '../common/compatibility.js'
-import { collectAssets, hasCompileInfo, isCollectableImageAsset, resolveAssetSourcePath } from '../common/utils.js'
+import { collectCompatibilityReferences, getWxMemberName, resetCompatibilityDiagnostics, takeCompatibilityReferences, takeCompatibilityWarnings, warnUnsupportedWxApi } from '../common/compatibility.js'
+import { collectAssets, hasCompileInfo, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath } from '../common/utils.js'
 import { getAppConfigInfo, getAppId, getComponent, getContentByPath, getDependencyGraph, getNpmResolver, getTargetPath, getWorkPath, isMiniGame, resetStoreInfo, resolveAppAlias } from '../env.js'
 import { mergeSourcemap, remapSourcemap } from './sourcemap.js'
 
 // 用于缓存已处理的模块
 const processedModules = new Set()
+const resolvedModuleIdCache = new Map()
+const jsAbsolutePathCache = new Map()
+const logicContentCache = new Map()
 
 // 是否生成 sourcemap
 let enableSourcemap = false
 let sourcemapTargetPath = null
+let logicCacheEnabled = false
+
+function clearLogicCaches() {
+	processedModules.clear()
+	resolvedModuleIdCache.clear()
+	jsAbsolutePathCache.clear()
+	logicContentCache.clear()
+}
+
+function readLogicContent(modulePath) {
+	if (logicCacheEnabled && logicContentCache.has(modulePath)) {
+		return logicContentCache.get(modulePath)
+	}
+	const content = getContentByPath(modulePath)
+	if (logicCacheEnabled) {
+		logicContentCache.set(modulePath, content)
+	}
+	return content
+}
 
 if (!isMainThread) {
 	parentPort.on('message', async ({ pages, storeInfo, sourcemap, sourcemapTargetPath: targetPath, compatibilityReport }) => {
 		try {
+			resetAssetCache()
+			resetCompatibilityDiagnostics()
+			clearLogicCaches()
 			if (compatibilityReport) collectCompatibilityReferences()
 			resetStoreInfo(storeInfo)
 			enableSourcemap = !!sourcemap
@@ -36,7 +61,9 @@ if (!isMainThread) {
 				},
 			}
 
-			const mainCompileRes = await compileJS(pages.mainPages, null, null, progress)
+			const compileOptions = { preserveCache: true, skipPlainCjsTransform: !enableSourcemap }
+			const mainCompileRes = await compileJS(pages.mainPages, null, null, progress, compileOptions)
+			const writeJobs = []
 			for (const [root, subPages] of Object.entries(pages.subPages)) {
 				try {
 					// 独立分包: https://developers.weixin.qq.com/miniprogram/dev/framework/subpackages/independent.html
@@ -45,17 +72,21 @@ if (!isMainThread) {
 						root,
 						subPages.independent ? [] : mainCompileRes,
 						progress,
+						compileOptions,
 					)
-					await writeCompileRes(subCompileRes, root)
+					writeJobs.push(writeCompileRes(subCompileRes, root))
 				}
 				catch (error) {
 					throw new Error(`Error processing subpackage ${root}: ${error.message}\n${error.stack}`)
 				}
 			}
-			await writeCompileRes(mainCompileRes, null)
+			writeJobs.push(writeCompileRes(mainCompileRes, null))
+			await Promise.all(writeJobs)
 
 			// Worker 任务完成后清理缓存，释放内存
-			processedModules.clear()
+			clearLogicCaches()
+			enableSourcemap = false
+			sourcemapTargetPath = null
 
 			parentPort.postMessage({
 				success: true,
@@ -66,7 +97,9 @@ if (!isMainThread) {
 		}
 		catch (error) {
 			// 错误时也清理缓存
-			processedModules.clear()
+			clearLogicCaches()
+			enableSourcemap = false
+			sourcemapTargetPath = null
 
 			parentPort.postMessage({
 				success: false,
@@ -114,17 +147,31 @@ async function writeCompileRes(compileRes, root) {
 	}
 	else {
 		let mergeCode = ''
-		for (const module of compileRes) {
-			const amdFormat = `modDefine('${module.path}', function(require, module, exports) {
-${module.code}
-});`
-			//TODO: 替换成 https://oxc.rs/docs/guide/usage/minifier.html
-			const { code: minifiedCode } = await transform(amdFormat, {
-				minify: true,
-				target: ['es2023'], // quickjs 支持版本
-				platform: 'neutral',
-			})
-			mergeCode += minifiedCode
+		if (compileRes.length > 0) {
+			const bundleSource = compileRes.map(module => (
+				`modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});\n`
+			)).join('')
+			try {
+				//TODO: 替换成 https://oxc.rs/docs/guide/usage/minifier.html
+				const { code: minifiedCode } = await transform(bundleSource, {
+					minify: true,
+					target: ['es2023'], // quickjs 支持版本
+					platform: 'neutral',
+				})
+				mergeCode = minifiedCode
+			}
+			catch {
+				const chunks = await Promise.all(compileRes.map(async (module) => {
+					const amdFormat = `modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});`
+					const { code: minifiedCode } = await transform(amdFormat, {
+						minify: true,
+						target: ['es2023'], // quickjs 支持版本
+						platform: 'neutral',
+					})
+					return minifiedCode
+				}))
+				mergeCode = chunks.join('')
+			}
 		}
 		fs.writeFileSync(`${outputDir}/logic.js`, mergeCode)
 	}
@@ -133,21 +180,53 @@ ${module.code}
 /**
  * 编译 js 文件
  */
-async function compileJS(pages, root, mainCompileRes, progress) {
-	const compileRes = []
-	if (!root && !isMiniGame()) {
-		await buildJSByPath(root, { path: 'app' }, compileRes, mainCompileRes, false)
+async function compileJS(pages, root, mainCompileRes, progress, options = {}) {
+	const prevCacheEnabled = logicCacheEnabled
+	if (!options.preserveCache) {
+		resolvedModuleIdCache.clear()
+		jsAbsolutePathCache.clear()
+		logicContentCache.clear()
 	}
+	logicCacheEnabled = true
+	try {
+		const compileRes = []
+		const compiledPaths = new Set()
+		if (Array.isArray(mainCompileRes)) {
+			for (const item of mainCompileRes) {
+				compiledPaths.add(item.path)
+			}
+		}
+		const state = {
+			compiledPaths,
+			pendingTransforms: [],
+			skipPlainCjsTransform: !!options.skipPlainCjsTransform,
+		}
+		if (!root && !isMiniGame()) {
+			await buildJSByPath(root, { path: 'app' }, compileRes, mainCompileRes, false, new Set(), false, state)
+		}
 
-	for (const page of pages) {
-		await buildJSByPath(root, page, compileRes, mainCompileRes, true)
-		progress.completedTasks++
+		for (const page of pages) {
+			await buildJSByPath(root, page, compileRes, mainCompileRes, true, new Set(), false, state)
+			progress.completedTasks++
+		}
+
+		if (state.pendingTransforms.length > 0) {
+			await Promise.all(state.pendingTransforms)
+		}
+
+		return compileRes
 	}
-
-	return compileRes
+	finally {
+		if (!options.preserveCache) {
+			resolvedModuleIdCache.clear()
+			jsAbsolutePathCache.clear()
+			logicContentCache.clear()
+		}
+		logicCacheEnabled = prevCacheEnabled
+	}
 }
 
-async function buildJSByPath(packageName, module, compileRes, mainCompileRes, addExtra, activePaths = new Set(), putMain = false) {
+async function buildJSByPath(packageName, module, compileRes, mainCompileRes, addExtra, activePaths = new Set(), putMain = false, state = null) {
 	const currentPath = module.path
 
 	if (!currentPath) {
@@ -160,7 +239,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 		return
 	}
 	// 防止添加相同的 js
-	if (hasCompileInfo(module.path, compileRes, mainCompileRes)) {
+	if (state ? state.compiledPaths.has(module.path) : hasCompileInfo(module.path, compileRes, mainCompileRes)) {
 		return
 	}
 	const compileInfo = {
@@ -180,7 +259,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 		? modulePath.slice(getWorkPath().length)
 		: src
 	
-	const sourceCode = getContentByPath(modulePath)
+	const sourceCode = state ? readLogicContent(modulePath) : getContentByPath(modulePath)
 	if (!sourceCode) {
 		console.warn('[logic]', `无法读取模块文件: ${modulePath}`)
 		return
@@ -255,7 +334,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 				continue
 			}
 
-			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain || toMainSubPackage)
+			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain || toMainSubPackage, state)
 
 			componentsObj[name] = path
 		}
@@ -267,7 +346,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 			if (!genericDef?.default) continue
 			const componentModule = getComponent(genericDef.default)
 			if (!componentModule) continue
-			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain)
+			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain, state)
 		}
 	}
 
@@ -288,13 +367,32 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 	else {
 		compileRes.push(compileInfo)
 	}
+	if (state) {
+		state.compiledPaths.add(compileInfo.path)
+	}
 
 	// 收集需要修改的路径信息和依赖模块
 	const pathReplacements = []
 	const dependenciesToProcess = []
+	let hasEsmSyntax = false
 
 	walk(ast, {
 		enter(node, parent) {
+			if (
+				!hasEsmSyntax
+				&& (
+					node.type === 'ImportDeclaration'
+					|| node.type === 'ExportNamedDeclaration'
+					|| node.type === 'ExportDefaultDeclaration'
+					|| node.type === 'ExportAllDeclaration'
+					|| node.type === 'TSImportEqualsDeclaration'
+					|| node.type === 'ImportExpression'
+					|| node.type === 'MetaProperty'
+				)
+			) {
+				hasEsmSyntax = true
+			}
+
 			const wxMemberName = getWxMemberName(node)
 			if (wxMemberName) {
 				warnUnsupportedWxApi(
@@ -427,31 +525,42 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 
 	// 处理所有依赖模块（异步）
 	for (const depId of dependenciesToProcess) {
-		await buildJSByPath(packageName, { path: depId }, compileRes, mainCompileRes, false, activePaths, putMain)
+		await buildJSByPath(packageName, { path: depId }, compileRes, mainCompileRes, false, activePaths, putMain, state)
 	}
 
 	// 反向遍历修改，避免位置偏移
 	for (const replacement of pathReplacements.reverse()) {
-		s.overwrite(replacement.start, replacement.end, `'${replacement.newValue}'`)
+		s.overwrite(replacement.start, replacement.end, JSON.stringify(replacement.newValue))
 	}
 
 	const modifiedCode = s.toString()
-	let preEsbuildMap = null
-	if (enableSourcemap && compileInfo.sourceFile) {
-		const generatedMap = JSON.parse(s.generateMap({
-			file: compileInfo.sourceFile,
-			source: compileInfo.sourceFile,
-			includeContent: true,
-			hires: true,
-		}).toString())
-		generatedMap.file = compileInfo.sourceFile
-		generatedMap.sources = [compileInfo.sourceFile]
-		generatedMap.sourcesContent = [sourceCode]
-		preEsbuildMap = JSON.stringify(generatedMap)
-	}
+	const canSkipEsbuildTransform = Boolean(
+		state?.skipPlainCjsTransform
+		&& !isTypeScript
+		&& !hasEsmSyntax
+		&& !enableSourcemap
+		&& !(parseResult.errors && parseResult.errors.length > 0),
+	)
 
-	// 使用 esbuild 进行最终的 CommonJS 转换和压缩
-	try {
+	if (canSkipEsbuildTransform) {
+		compileInfo.code = modifiedCode
+	}
+	else {
+		let preEsbuildMap = null
+		if (enableSourcemap && compileInfo.sourceFile) {
+			const generatedMap = JSON.parse(s.generateMap({
+				file: compileInfo.sourceFile,
+				source: compileInfo.sourceFile,
+				includeContent: true,
+				hires: true,
+			}).toString())
+			generatedMap.file = compileInfo.sourceFile
+			generatedMap.sources = [compileInfo.sourceFile]
+			generatedMap.sourcesContent = [sourceCode]
+			preEsbuildMap = JSON.stringify(generatedMap)
+		}
+
+		// 使用 esbuild 进行 CommonJS / TS 转换（多个模块并发提交给 esbuild）
 		const esbuildOpts = {
 			format: 'cjs',
 			target: 'es2020',
@@ -469,18 +578,30 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 			esbuildOpts.sourcefile = compileInfo.sourceFile
 			esbuildOpts.sourcesContent = true
 		}
-		const esbuildResult = await transform(modifiedCode, esbuildOpts)
 
-		if (enableSourcemap && esbuildResult.map) {
-			compileInfo.map = preEsbuildMap
-				? remapSourcemap(esbuildResult.map, preEsbuildMap)
-				: esbuildResult.map
+		const runTransform = async () => {
+			try {
+				const esbuildResult = await transform(modifiedCode, esbuildOpts)
+				if (enableSourcemap && esbuildResult.map) {
+					compileInfo.map = preEsbuildMap
+						? remapSourcemap(esbuildResult.map, preEsbuildMap)
+						: esbuildResult.map
+				}
+				compileInfo.code = esbuildResult.code
+			}
+			catch (error) {
+				console.error(`[logic] esbuild 转换失败 ${modulePath}:`, error.message)
+				// 如果 esbuild 转换失败，使用路径改写后的源码
+				compileInfo.code = modifiedCode
+			}
 		}
-		compileInfo.code = esbuildResult.code
-	} catch (error) {
-		console.error(`[logic] esbuild 转换失败 ${modulePath}:`, error.message)
-		// 如果 esbuild 转换失败，使用路径改写后的源码
-		compileInfo.code = modifiedCode
+
+		if (state) {
+			state.pendingTransforms.push(runTransform())
+		}
+		else {
+			await runTransform()
+		}
 	}
 	
 	// 将当前模块标记为已处理
@@ -517,8 +638,13 @@ function getLineByIndex(content, index) {
  */
 function getJSAbsolutePath(modulePath) {
 	const workPath = getWorkPath()
+	const cacheKey = `${workPath}\0${modulePath}`
+	if (logicCacheEnabled && jsAbsolutePathCache.has(cacheKey)) {
+		return jsAbsolutePathCache.get(cacheKey)
+	}
 	const resolvedModuleId = resolveModuleIdToExistingPath(modulePath)
 	if (!resolvedModuleId) {
+		if (logicCacheEnabled) jsAbsolutePathCache.set(cacheKey, null)
 		return null
 	}
 
@@ -526,10 +652,12 @@ function getJSAbsolutePath(modulePath) {
 	for (const ext of fileTypes) {
 		const fullPath = `${workPath}${resolvedModuleId}${ext}`
 		if (fs.existsSync(fullPath)) {
+			if (logicCacheEnabled) jsAbsolutePathCache.set(cacheKey, fullPath)
 			return fullPath
 		}
 	}
 
+	if (logicCacheEnabled) jsAbsolutePathCache.set(cacheKey, null)
 	return null
 }
 
@@ -621,16 +749,23 @@ function resolveNpmModuleId(specifier, modulePath) {
 function resolveModuleIdToExistingPath(moduleId) {
 	const normalizedModuleId = normalizeModuleId(moduleId)
 	const workPath = getWorkPath()
+	const cacheKey = `${workPath}\0${normalizedModuleId}`
+	if (logicCacheEnabled && resolvedModuleIdCache.has(cacheKey)) {
+		return resolvedModuleIdCache.get(cacheKey)
+	}
 
 	for (const ext of ['.js', '.ts']) {
 		if (fs.existsSync(`${workPath}${normalizedModuleId}${ext}`)) {
+			if (logicCacheEnabled) resolvedModuleIdCache.set(cacheKey, normalizedModuleId)
 			return normalizedModuleId
 		}
 	}
 
 	for (const ext of ['.js', '.ts']) {
 		if (fs.existsSync(`${workPath}${normalizedModuleId}/index${ext}`)) {
-			return `${normalizedModuleId}/index`
+			const resolved = `${normalizedModuleId}/index`
+			if (logicCacheEnabled) resolvedModuleIdCache.set(cacheKey, resolved)
+			return resolved
 		}
 	}
 
@@ -643,6 +778,7 @@ function resolveModuleIdToExistingPath(moduleId) {
 					const entryModuleId = normalizeModuleId(resolve(normalizedModuleId, packageInfo[entryField]))
 					const resolvedEntry = resolveModuleIdToExistingPath(entryModuleId)
 					if (resolvedEntry) {
+						if (logicCacheEnabled) resolvedModuleIdCache.set(cacheKey, resolvedEntry)
 						return resolvedEntry
 					}
 				}
@@ -653,6 +789,7 @@ function resolveModuleIdToExistingPath(moduleId) {
 		}
 	}
 
+	if (logicCacheEnabled) resolvedModuleIdCache.set(cacheKey, null)
 	return null
 }
 

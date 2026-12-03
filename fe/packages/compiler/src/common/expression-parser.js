@@ -16,6 +16,18 @@ const KEYWORDS = new Set([
 	'encodeURI', 'encodeURIComponent', 'decodeURI', 'decodeURIComponent'
 ])
 
+const SIMPLE_IDENT_PATTERN = /^[A-Za-z_$][\w$]*$/
+const SIMPLE_MEMBER_CHAIN_PATTERN = /^[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)+$/
+const MAX_EXPRESSION_CACHE_SIZE = 4096
+const expressionDepsCache = new Map()
+
+function cloneDependenciesResult(result, paths) {
+	if (!paths) {
+		return result.slice()
+	}
+	return result.map(item => item.slice())
+}
+
 /**
  * 提取表达式中的所有变量依赖路径
  * 使用 Oxc AST 解析器进行精确分析
@@ -27,11 +39,45 @@ export function extractDependencies(expression, paths = false) {
 		return []
 	}
 
+	const trimmed = expression.trim()
+	if (!trimmed) {
+		return []
+	}
+
+	// Fast path 1: bare identifier (e.g. "count", "disabled", "true")
+	if (SIMPLE_IDENT_PATTERN.test(trimmed)) {
+		if (KEYWORDS.has(trimmed)) {
+			return []
+		}
+		if (paths === 'runtime') {
+			return [[JSON.stringify(trimmed)]]
+		}
+		return paths ? [[trimmed]] : [trimmed]
+	}
+
+	// Fast path 2: static dot/optional-chaining path (e.g. "item.name", "a?.b?.c")
+	if (SIMPLE_MEMBER_CHAIN_PATTERN.test(trimmed)) {
+		const parts = trimmed.split(/\??\./)
+		if (KEYWORDS.has(parts[0])) {
+			return []
+		}
+		if (paths === 'runtime') {
+			return [parts.map(part => JSON.stringify(part))]
+		}
+		return paths ? [parts] : [parts[0]]
+	}
+
+	const cacheKey = `${paths ? (paths === 'runtime' ? 'R' : 'P') : 'N'}\0${trimmed}`
+	const cached = expressionDepsCache.get(cacheKey)
+	if (cached) {
+		return cloneDependenciesResult(cached, paths)
+	}
+
 	const dependencies = new Set()
 
 	try {
 		// 将表达式包装为完整的语句以便 Oxc 解析
-		const code = `(${expression})`
+		const code = `(${trimmed})`
 		const ast = parseSync('expression.js', code, {
 			sourceType: 'module',
 			lang: 'js',
@@ -44,7 +90,12 @@ export function extractDependencies(expression, paths = false) {
 		return []
 	}
 
-	return paths ? Array.from(dependencies, path => JSON.parse(path)) : Array.from(dependencies)
+	const result = paths ? Array.from(dependencies, path => JSON.parse(path)) : Array.from(dependencies)
+	if (expressionDepsCache.size >= MAX_EXPRESSION_CACHE_SIZE) {
+		expressionDepsCache.clear()
+	}
+	expressionDepsCache.set(cacheKey, result)
+	return cloneDependenciesResult(result, paths)
 }
 
 function staticMemberPath(node) {

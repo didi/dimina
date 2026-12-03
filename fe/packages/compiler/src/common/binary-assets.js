@@ -22,7 +22,7 @@ export function copyBinaryRuntimeAssets(workPath, targetPath, subPackages = [], 
 				const subpackage = roots.some(root => relative.startsWith(`${root}/`))
 				const target = path.join(targetRoot, subpackage ? '' : 'main', relative)
 				fs.mkdirSync(path.dirname(target), { recursive: true })
-				fs.copyFileSync(source, target)
+				fs.copyFileSync(source, target, fs.constants?.COPYFILE_FICLONE || 0)
 				dependencyGraph?.addFile(owner, source, 'config')
 			}
 		}

@@ -2,7 +2,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { Worker } from 'node:worker_threads'
 import { Listr, PRESET_TIMER } from 'listr2'
 import { formatCompileProgress } from './common/compile-progress.js'
 import { createCompatibilityReport } from './common/compatibility.js'
@@ -16,8 +15,26 @@ import { getAppConfigInfo, getAppId, getAppName, getAppStyleScopeId, getPages, g
 
 let isPrinted = false
 const previousCompatibilityWarnings = new Map()
-const COMPILE_STAGE_ORDER = ['view', 'logic', 'style']
+// 按阶段耗时降序排列，即使在 2-worker 环境下也优先并发执行最重的 view 与 style。
+const COMPILE_STAGE_ORDER = ['view', 'style', 'logic']
 const MAX_WARNING_PROJECTS = 32
+const COMPILER_DIR = path.dirname(fileURLToPath(import.meta.url))
+
+function getCompilerWorkerPath(script) {
+	return path.join(COMPILER_DIR, `core/${script}-compiler.js`)
+}
+
+function prewarmCompileWorkers(workPath, enabledStages) {
+	if (!workPath || !fs.existsSync(workPath)) {
+		return
+	}
+	const looksLikeMiniGame = !fs.existsSync(path.join(workPath, 'app.json'))
+		&& fs.existsSync(path.join(workPath, 'game.json'))
+	const stagesToPrewarm = COMPILE_STAGE_ORDER
+		.filter(stage => enabledStages.has(stage) && (!looksLikeMiniGame || stage === 'logic'))
+		.map(getCompilerWorkerPath)
+	workerPool.prewarm(stagesToPrewarm)
+}
 
 /**
  * 构建命令入口
@@ -66,6 +83,8 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 	const shouldPrepareConfig = !seedPath || prepareConfig
 	const shouldPrepareNpm = !seedPath || prepareNpm
 	resetAssetCache()
+	// 在主线程读取配置和复制 npm 包的同时预热编译 Worker，隐藏冷启动 ESM 加载耗时。
+	prewarmCompileWorkers(workPath, enabledStages)
 	if (!isPrinted) {
 		artCode()
 		isPrinted = true
@@ -101,16 +120,6 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 									compileConfig(ctx.dependencyGraph, { ignoredPaths: ctx.resourceIgnoredPaths })
 								},
 							}] : []),
-							...(shouldPrepareNpm ? [{
-								title: '构建 npm 包',
-								task: async (ctx) => {
-									const npmBuilder = new NpmBuilder(getWorkPath(), getTargetPath(), ctx.dependencyGraph, {
-										ignoredPaths: ctx.resourceIgnoredPaths,
-										owner: isMiniGame() ? getAppConfigInfo().entryPagePath : 'app',
-									})
-									await npmBuilder.buildNpmPackages()
-								},
-							}] : []),
 						],
 						{ concurrent: false },
 					),
@@ -125,6 +134,19 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 					ctx.compatibilityWarnings = new Set()
 					const compileTasks = []
 
+					if (shouldPrepareNpm) {
+						compileTasks.push({
+							title: '构建 npm 包',
+							task: async (ctx) => {
+								const npmBuilder = new NpmBuilder(getWorkPath(), getTargetPath(), ctx.dependencyGraph, {
+									ignoredPaths: ctx.resourceIgnoredPaths,
+									owner: miniGame ? getAppConfigInfo().entryPagePath : 'app',
+								})
+								await npmBuilder.buildNpmPackages()
+							},
+						})
+					}
+
 					if (enabledStages.has('view') && !miniGame) {
 						compileTasks.push({
 							title: '编译视图',
@@ -132,6 +154,24 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 							task: async (ctx, task) => {
 								// ddml, wxml
 								return runCompileInWorker('view', ctx, task, { sourcemap, compatibilityReport })
+							},
+						})
+					}
+					if (enabledStages.has('style') && !miniGame) {
+						compileTasks.push({
+							title: '编译样式',
+							rendererOptions: { outputBar: true, persistentOutput: false },
+							task: async (ctx, task) => {
+								// ddss, wxss
+								// 主包添加 app 样式
+								const stylePages = {
+									...ctx.pages,
+									mainPages: [
+										{ path: 'app', id: getAppStyleScopeId() },
+										...ctx.pages.mainPages,
+									],
+								}
+								return runCompileInWorker('style', ctx, task, { sourcemap, pages: stylePages })
 							},
 						})
 					}
@@ -151,24 +191,6 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 									sourcemapTargetPath,
 									compatibilityReport,
 								})
-							},
-						})
-					}
-					if (enabledStages.has('style') && !miniGame) {
-						compileTasks.push({
-							title: '编译样式',
-							rendererOptions: { outputBar: true, persistentOutput: false },
-							task: async (ctx, task) => {
-								// ddss, wxss
-								// 主包添加 app 样式
-								const stylePages = {
-									...ctx.pages,
-									mainPages: [
-										{ path: 'app', id: getAppStyleScopeId() },
-										...ctx.pages.mainPages,
-									],
-								}
-								return runCompileInWorker('style', ctx, task, { sourcemap, pages: stylePages })
 							},
 						})
 					}
@@ -229,43 +251,30 @@ function filterPagesByEntries(pages, affectedEntries) {
 }
 
 function runCompileInWorker(script, ctx, task, options = {}) {
-	return workerPool.runWorker(() => new Promise((resolve, reject) => {
-		const worker = new Worker(
-			path.join(path.dirname(fileURLToPath(import.meta.url)), `core/${script}-compiler.js`),
-			workerPool.getWorkerOptions(),
-		)
+	const scriptPath = getCompilerWorkerPath(script)
+	return workerPool.runTask(scriptPath, worker => new Promise((resolve, reject) => {
 		const pages = options.pages || ctx.pages
 		const totalTasks = Object.keys(pages.mainPages).length
 			+ Object.values(pages.subPages).reduce((sum, item) => sum + item.info.length, 0)
 
 		let isResolved = false
 		let workerError = null
-		let terminationPromise
 
-		const terminateWorker = () => {
-			terminationPromise ||= worker.terminate().catch(() => undefined)
-			return terminationPromise
+		const cleanupListeners = () => {
+			worker.off('message', onMessage)
+			worker.off('error', onError)
+			worker.off('exit', onExit)
 		}
 
 		// 统一的错误处理函数，防止重复 reject
-		const handleError = async (error) => {
+		const handleError = (error) => {
 			if (isResolved) return
 			isResolved = true
-			// WorkerPool 只有在 isolate 确实退出后才能释放槽位；否则排队的
-			// 阶段会与仍在回收中的 Worker 重叠，突破 CPU/RSS 限制。
-			await terminateWorker()
+			cleanupListeners()
 			reject(error)
 		}
 
-			worker.postMessage({
-				pages,
-				storeInfo: ctx.storeInfo,
-				sourcemap: !!options.sourcemap,
-				sourcemapTargetPath: options.sourcemapTargetPath,
-				compatibilityReport: options.compatibilityReport,
-			})
-		// 接收 Worker 完成后的消息
-		worker.on('message', async (message) => {
+		const onMessage = (message) => {
 			try {
 				for (const warning of message.compatibilityWarnings || []) {
 					ctx.compatibilityWarnings.add(warning)
@@ -285,7 +294,7 @@ function runCompileInWorker(script, ctx, task, options = {}) {
 					}
 					ctx.dependencyGraph.merge(message.dependencyGraph)
 					isResolved = true
-					await terminateWorker()
+					cleanupListeners()
 					resolve()
 				}
 				else if (message.error) {
@@ -302,30 +311,40 @@ function runCompileInWorker(script, ctx, task, options = {}) {
 						error.column = message.error.column
 					if (message.error.stage)
 						error.stage = message.error.stage
-					await handleError(error)
+					handleError(error)
 				}
 			}
 			catch (err) {
-				await handleError(new Error(`Error processing worker message: ${err.message}\n${err.stack}`))
+				handleError(new Error(`Error processing worker message: ${err.message}\n${err.stack}`))
 			}
-		})
+		}
 
-		worker.on('error', (err) => {
-			// 保存错误信息，可能在 exit 事件中使用
+		const onError = (err) => {
 			workerError = err
-			void handleError(err)
-		})
-		worker.on('exit', (code) => {
+			handleError(err)
+		}
+
+		const onExit = (code) => {
 			if (code !== 0 && !isResolved) {
-				// 如果已经有 workerError，使用它；否则创建新的错误
-				// 退出码 1 通常表示内存溢出或其他致命错误
 				const error = workerError || new Error(
 					code === 1
 						? 'Worker terminated due to reaching memory limit: JS heap out of memory'
 						: `Worker stopped with exit code ${code}`
 				)
-				void handleError(error)
+				handleError(error)
 			}
+		}
+
+		worker.on('message', onMessage)
+		worker.on('error', onError)
+		worker.on('exit', onExit)
+
+		worker.postMessage({
+			pages,
+			storeInfo: ctx.storeInfo,
+			sourcemap: !!options.sourcemap,
+			sourcemapTargetPath: options.sourcemapTargetPath,
+			compatibilityReport: options.compatibilityReport,
 		})
 	}))
 }

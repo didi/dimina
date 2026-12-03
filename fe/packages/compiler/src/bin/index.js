@@ -2,7 +2,6 @@
 
 import path from 'node:path'
 import process from 'node:process'
-import chokidar from 'chokidar'
 import { program } from 'commander'
 import pack from '../../package.json' with { type: 'json' }
 import build from '../index.js'
@@ -36,6 +35,7 @@ program
 		}
 		const watch = options.watch
 		if (watch) {
+			const { default: chokidar } = await import('chokidar')
 			let dependencyGraph = new DependencyGraph(buildResult.dependencyGraph)
 			const ignoredOutputPaths = new Set([
 				getPublishedOutputPath(targetPath, useAppIdDir, buildResult.appId),

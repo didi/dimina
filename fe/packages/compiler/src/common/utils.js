@@ -134,7 +134,7 @@ function collectAssets(workPath, pagePath, src, targetPath, appId) {
 		if (!copiedAssetGroups.has(groupKey)) {
 			for (const file of getFilesWithExtension(dirPath, ext)) {
 				const sourceFile = path.resolve(dirPath, file)
-				fs.copyFileSync(sourceFile, `${targetStatic}/${prefix}_${file}`)
+				fs.copyFileSync(sourceFile, `${targetStatic}/${prefix}_${file}`, fs.constants?.COPYFILE_FICLONE || 0)
 				assetsMap[`${path.resolve(targetPath)}\0${sourceFile}`]
 					= `${pathPrefix}${appId}/main/static/${prefix}_${file}`
 			}

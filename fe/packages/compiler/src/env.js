@@ -131,6 +131,11 @@ function mergeUnique(builtins, custom, normalizer, reserved) {
 	return out
 }
 
+function buildExtStripRegex(exts) {
+	const alt = exts.map(e => e.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+	return new RegExp(`(${alt})$`)
+}
+
 /**
  * 根据 options.fileTypes 生成本次构建使用的自定义扩展名和标签。
  * viewScript 同时用于生成文件扩展名和内联标签。
@@ -138,15 +143,22 @@ function mergeUnique(builtins, custom, normalizer, reserved) {
 function normalizeFileTypes(fileTypes = {}) {
 	const ft = fileTypes || {}
 	const templateExts = mergeUnique(DEFAULT_TEMPLATE_EXTS, ft.template, normalizeExt, RESERVED_EXTS)
+	const templateDirectivePrefixes = [...new Set([...DEFAULT_TEMPLATE_DIRECTIVE_PREFIXES, ...templateExts.map((extension) => {
+		const name = extension.slice(1)
+		return name.endsWith('ml') ? name.slice(0, -2) : name
+	}).filter(Boolean)])]
+	const viewScriptExts = mergeUnique(DEFAULT_VIEW_SCRIPT_EXTS, ft.viewScript, normalizeExt, RESERVED_EXTS)
+	const viewScriptTags = mergeUnique(DEFAULT_VIEW_SCRIPT_TAGS, ft.viewScript, normalizeTag)
 	return {
 		templateExts,
-		templateDirectivePrefixes: [...new Set([...DEFAULT_TEMPLATE_DIRECTIVE_PREFIXES, ...templateExts.map((extension) => {
-			const name = extension.slice(1)
-			return name.endsWith('ml') ? name.slice(0, -2) : name
-		}).filter(Boolean)])],
+		templateExtStripRegex: buildExtStripRegex(templateExts),
+		templateDirectivePrefixes,
+		templateDirectivePrefixSet: new Set(templateDirectivePrefixes),
 		styleExts: mergeUnique(DEFAULT_STYLE_EXTS, ft.style, normalizeExt, RESERVED_EXTS),
-		viewScriptExts: mergeUnique(DEFAULT_VIEW_SCRIPT_EXTS, ft.viewScript, normalizeExt, RESERVED_EXTS),
-		viewScriptTags: mergeUnique(DEFAULT_VIEW_SCRIPT_TAGS, ft.viewScript, normalizeTag),
+		viewScriptExts,
+		viewScriptExtStripRegex: buildExtStripRegex(viewScriptExts),
+		viewScriptTags,
+		viewScriptTagSet: new Set(viewScriptTags),
 	}
 }
 
@@ -179,7 +191,22 @@ function resetStoreInfo(opts) {
 	context.pathInfo = opts.pathInfo
 	context.configInfo = opts.configInfo
 	// Worker 恢复上下文时使用主线程生成的自定义文件类型配置，缺省时回退到内置配置。
-	context.compilerOptions = opts.compilerOptions || normalizeFileTypes()
+	if (opts.compilerOptions) {
+		const co = opts.compilerOptions
+		const templateDirectivePrefixes = co.templateDirectivePrefixes
+			|| normalizeFileTypes({ template: co.templateExts }).templateDirectivePrefixes
+		context.compilerOptions = {
+			...co,
+			templateExtStripRegex: co.templateExtStripRegex instanceof RegExp ? co.templateExtStripRegex : buildExtStripRegex(co.templateExts || DEFAULT_TEMPLATE_EXTS),
+			templateDirectivePrefixes,
+			templateDirectivePrefixSet: co.templateDirectivePrefixSet instanceof Set ? co.templateDirectivePrefixSet : new Set(templateDirectivePrefixes),
+			viewScriptExtStripRegex: co.viewScriptExtStripRegex instanceof RegExp ? co.viewScriptExtStripRegex : buildExtStripRegex(co.viewScriptExts || DEFAULT_VIEW_SCRIPT_EXTS),
+			viewScriptTagSet: co.viewScriptTagSet instanceof Set ? co.viewScriptTagSet : new Set(co.viewScriptTags || DEFAULT_VIEW_SCRIPT_TAGS),
+		}
+	}
+	else {
+		context.compilerOptions = normalizeFileTypes()
+	}
 	context.dependencyGraph = new DependencyGraph(opts.dependencyGraph)
 
 	// 重新初始化 npm 解析器
@@ -196,10 +223,20 @@ function getTemplateExts() {
 	return getCompilerContext().compilerOptions.templateExts
 }
 
+function getTemplateExtStripRegex() {
+	const compilerOptions = getCompilerContext().compilerOptions
+	return compilerOptions.templateExtStripRegex ||= buildExtStripRegex(compilerOptions.templateExts)
+}
+
 function getTemplateDirectivePrefixes() {
 	const compilerOptions = getCompilerContext().compilerOptions
 	return compilerOptions.templateDirectivePrefixes
 		|| normalizeFileTypes({ template: compilerOptions.templateExts }).templateDirectivePrefixes
+}
+
+function getTemplateDirectivePrefixSet() {
+	const compilerOptions = getCompilerContext().compilerOptions
+	return compilerOptions.templateDirectivePrefixSet ||= new Set(getTemplateDirectivePrefixes())
 }
 
 function getStyleExts() {
@@ -210,8 +247,18 @@ function getViewScriptExts() {
 	return getCompilerContext().compilerOptions.viewScriptExts
 }
 
+function getViewScriptExtStripRegex() {
+	const compilerOptions = getCompilerContext().compilerOptions
+	return compilerOptions.viewScriptExtStripRegex ||= buildExtStripRegex(compilerOptions.viewScriptExts)
+}
+
 function getViewScriptTags() {
 	return getCompilerContext().compilerOptions.viewScriptTags
+}
+
+function getViewScriptTagSet() {
+	const compilerOptions = getCompilerContext().compilerOptions
+	return compilerOptions.viewScriptTagSet ||= new Set(compilerOptions.viewScriptTags)
 }
 
 function getDependencyGraph() {
@@ -491,15 +538,22 @@ function storeComponentConfig(pageJsonContent, pageFilePath) {
 		}
 
 		// 尝试查找组件配置文件
+		const npmResolver = getCompilerContext().npmResolver
 		let componentFilePath = path.resolve(getWorkPath(), `./${moduleId}.json`)
-		let cContent = null
-		
-		if (fs.existsSync(componentFilePath)) {
+		let cContent = npmResolver?.getCachedJson(componentFilePath) ?? null
+
+		if (!cContent && fs.existsSync(componentFilePath)) {
 			cContent = parseContentByPath(componentFilePath)
-		} else {
+		}
+		else if (!cContent) {
 			// 对于 npm 组件，尝试查找 index.json
 			const indexJsonPath = path.resolve(getWorkPath(), `./${moduleId}/index.json`)
-			if (fs.existsSync(indexJsonPath)) {
+			const cachedIndex = npmResolver?.getCachedJson(indexJsonPath) ?? null
+			if (cachedIndex) {
+				componentFilePath = indexJsonPath
+				cContent = cachedIndex
+			}
+			else if (fs.existsSync(indexJsonPath)) {
 				componentFilePath = indexJsonPath
 				cContent = parseContentByPath(componentFilePath)
 			} else {
@@ -591,6 +645,10 @@ function resolveComponentStaticOptions(componentConfig, componentJsonPath) {
 	let styleIsolation = normalizeStyleIsolation(componentConfig?.styleIsolation)
 	let virtualHost = componentConfig?.virtualHost === true
 
+	if (styleIsolation && virtualHost) {
+		return { styleIsolation, virtualHost }
+	}
+
 	const basePath = componentJsonPath.replace(/\.json$/i, '')
 	const scriptPath = ['.js', '.ts']
 		.map(ext => `${basePath}${ext}`)
@@ -601,6 +659,11 @@ function resolveComponentStaticOptions(componentConfig, componentJsonPath) {
 
 	try {
 		const source = getContentByPath(scriptPath)
+		const needsStyleIsolation = !styleIsolation && (source.includes('styleIsolation') || source.includes('addGlobalClass'))
+		const needsVirtualHost = !virtualHost && source.includes('virtualHost')
+		if (!source.includes('Component') || (!needsStyleIsolation && !needsVirtualHost)) {
+			return { styleIsolation: styleIsolation || 'isolated', virtualHost }
+		}
 		const { program } = parseSync(scriptPath, source, {
 			sourceType: 'unambiguous',
 		})
@@ -967,9 +1030,13 @@ export {
 	getStyleExts,
 	getTargetPath,
 	getTemplateDirectivePrefixes,
+	getTemplateDirectivePrefixSet,
 	getTemplateExts,
+	getTemplateExtStripRegex,
 	getViewScriptExts,
+	getViewScriptExtStripRegex,
 	getViewScriptTags,
+	getViewScriptTagSet,
 	getWorkPath,
 	isMiniGame,
 	isTemporaryTargetPath,

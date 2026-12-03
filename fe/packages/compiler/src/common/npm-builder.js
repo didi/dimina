@@ -59,7 +59,8 @@ class NpmBuilder {
 
 					if (item.name === 'miniprogram_npm') {
 						npmDirs.push(itemRelativePath)
-					} else {
+					}
+					else if (!item.name.startsWith('.') && item.name !== 'node_modules') {
 						// 递归扫描子目录
 						scanDir(itemPath, itemRelativePath)
 					}
@@ -130,25 +131,44 @@ class NpmBuilder {
 			return
 		}
 
-		// 确保目标目录存在
-		if (!fs.existsSync(targetPath)) {
-			fs.mkdirSync(targetPath, { recursive: true })
+		const copyTasks = []
+		const collect = (srcDir, destDir) => {
+			if (!fs.existsSync(destDir)) {
+				fs.mkdirSync(destDir, { recursive: true })
+			}
+
+			const items = fs.readdirSync(srcDir, { withFileTypes: true })
+			for (const item of items) {
+				const sourceItemPath = path.join(srcDir, item.name)
+				const targetItemPath = path.join(destDir, item.name)
+
+				if (item.isDirectory()) {
+					collect(sourceItemPath, targetItemPath)
+				}
+				else if (this.isMiniprogramFile(item.name)) {
+					this.dependencyGraph?.addFile(this.owner, sourceItemPath, 'config')
+					copyTasks.push([sourceItemPath, targetItemPath])
+				}
+			}
 		}
 
-		const items = fs.readdirSync(sourcePath, { withFileTypes: true })
+		collect(sourcePath, targetPath)
 
-		for (const item of items) {
-			const sourceItemPath = path.join(sourcePath, item.name)
-			const targetItemPath = path.join(targetPath, item.name)
-
-			if (item.isDirectory()) {
-				await this.copyPackageFiles(sourceItemPath, targetItemPath)
-			} else {
-				// 只复制小程序相关文件
-				if (this.isMiniprogramFile(item.name)) {
-					this.dependencyGraph?.addFile(this.owner, sourceItemPath, 'config')
-					fs.copyFileSync(sourceItemPath, targetItemPath)
+		const copyMode = fs.constants?.COPYFILE_FICLONE || 0
+		if (fs.promises?.copyFile) {
+			const concurrency = Math.min(16, copyTasks.length)
+			let nextIndex = 0
+			const workers = Array.from({ length: concurrency }, async () => {
+				while (nextIndex < copyTasks.length) {
+					const [src, dest] = copyTasks[nextIndex++]
+					await fs.promises.copyFile(src, dest, copyMode)
 				}
+			})
+			await Promise.all(workers)
+		}
+		else {
+			for (const [src, dest] of copyTasks) {
+				fs.copyFileSync(src, dest, copyMode)
 			}
 		}
 	}

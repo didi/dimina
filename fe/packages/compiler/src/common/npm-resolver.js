@@ -12,6 +12,12 @@ class NpmResolver {
 		this.workPath = workPath
 		this.miniprogramNpmCache = new Map()
 		this.packageCache = new Map()
+		this.npmDirExistsCache = new Map()
+		this.jsonCache = new Map()
+	}
+
+	getCachedJson(filePath) {
+		return this.jsonCache.get(path.resolve(filePath)) ?? null
 	}
 
 	/**
@@ -124,8 +130,13 @@ class NpmResolver {
 	 */
 	findComponentInMiniprogramNpm(componentName, miniprogramNpmPath) {
 		const fullMiniprogramNpmPath = path.join(this.workPath, miniprogramNpmPath)
-		
-		if (!fs.existsSync(fullMiniprogramNpmPath)) {
+
+		let dirExists = this.npmDirExistsCache.get(fullMiniprogramNpmPath)
+		if (dirExists === undefined) {
+			dirExists = fs.existsSync(fullMiniprogramNpmPath)
+			this.npmDirExistsCache.set(fullMiniprogramNpmPath, dirExists)
+		}
+		if (!dirExists) {
 			return null
 		}
 
@@ -191,6 +202,7 @@ class NpmResolver {
 			if (fs.existsSync(indexJsonFile)) {
 				try {
 					const config = JSON.parse(fs.readFileSync(indexJsonFile, 'utf-8'))
+					this.jsonCache.set(path.resolve(indexJsonFile), config)
 					return config.component === true
 				} catch (e) {
 					return false
@@ -204,6 +216,7 @@ class NpmResolver {
 		if (fs.existsSync(jsonFile)) {
 			try {
 				const config = JSON.parse(fs.readFileSync(jsonFile, 'utf-8'))
+				this.jsonCache.set(path.resolve(jsonFile), config)
 				return config.component === true
 			} catch (e) {
 				return false
@@ -248,6 +261,8 @@ class NpmResolver {
 	clearCache() {
 		this.miniprogramNpmCache.clear()
 		this.packageCache.clear()
+		this.npmDirExistsCache.clear()
+		this.jsonCache.clear()
 	}
 }
 

@@ -7,16 +7,39 @@ import autoprefixer from 'autoprefixer'
 import { transform } from 'esbuild'
 import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
-import { collectAssets, isCollectableImageAsset, resolveAssetSourcePath, tagWhiteList, transformRpx } from '../common/utils.js'
+import { collectAssets, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList, transformRpx } from '../common/utils.js'
 import { getAppId, getComponent, getContentByPath, getDependencyGraph, getStyleExts, getTargetPath, getWorkPath, resetStoreInfo } from '../env.js'
 import { concatSourcemap, createLineSourcemap, remapSourcemap } from './sourcemap.js'
 
 const compileRes = new Map()
+const scopedTemplateCache = new Map()
+const stylePathCache = new Map()
+const styleContentCache = new Map()
 const builtInTagNames = new Set(tagWhiteList)
 const autoprefixerPlugin = autoprefixer({ overrideBrowserslist: ['cover 99.5%'] })
+const SCOPED_TEMPLATE_PLACEHOLDER = '__DIMINA_SCOPE_ID__'
+const EXTERNAL_SCOPE_ATTRIBUTE = 'data-dd-external-class-scope'
+const SIMPLE_ATTR_VALUE_PATTERN = /^[A-Za-z_-][\w-]*$/
+const STYLE_IMPORT_PLACEHOLDER_PATTERN = /@dimina-style-import\s+(\d+)\s*;?/g
 let cssnanoLoader
 let lessLoader
 let sassLoader
+
+function clearStyleCaches() {
+	compileRes.clear()
+	scopedTemplateCache.clear()
+	stylePathCache.clear()
+	styleContentCache.clear()
+}
+
+function readStyleContent(absolutePath) {
+	if (styleContentCache.has(absolutePath)) {
+		return styleContentCache.get(absolutePath)
+	}
+	const content = getContentByPath(absolutePath)
+	styleContentCache.set(absolutePath, content)
+	return content
+}
 
 function loadCssnano() {
 	cssnanoLoader ||= import('cssnano').then(module => module.default)
@@ -36,6 +59,8 @@ function loadSass() {
 if (!isMainThread) {
 	parentPort.on('message', async ({ pages, storeInfo, sourcemap }) => {
 		try {
+			resetAssetCache()
+			clearStyleCaches()
 			resetStoreInfo(storeInfo)
 
 			const progress = {
@@ -50,14 +75,14 @@ if (!isMainThread) {
 				},
 			}
 
-			await compileSS(pages.mainPages, null, progress, { sourcemap })
+			await compileSS(pages.mainPages, null, progress, { sourcemap, preserveCache: true })
 
 			for (const [root, subPages] of Object.entries(pages.subPages)) {
-				await compileSS(subPages.info, root, progress, { sourcemap })
+				await compileSS(subPages.info, root, progress, { sourcemap, preserveCache: true })
 			}
 
 			// Worker 任务完成后清理缓存，释放内存
-			compileRes.clear()
+			clearStyleCaches()
 
 			parentPort.postMessage({
 				success: true,
@@ -66,7 +91,7 @@ if (!isMainThread) {
 		}
 		catch (error) {
 			// 错误时也清理缓存
-			compileRes.clear()
+			clearStyleCaches()
 
 			parentPort.postMessage({
 				success: false,
@@ -88,18 +113,33 @@ if (!isMainThread) {
  *  编译样式文件
  */
 async function compileSS(pages, root, progress, options = {}) {
-	compileRes.clear()
-	// page 样式
-	for (const page of pages) {
-		const result = await buildCompileCss(page, new Set(), options)
+	if (!options.preserveCache) {
+		clearStyleCaches()
+	}
+	const outputDir = root
+		? `${getTargetPath()}/${root}`
+		: `${getTargetPath()}/main`
+	if (pages.length > 0 && !fs.existsSync(outputDir)) {
+		fs.mkdirSync(outputDir, { recursive: true })
+	}
+
+	// Collect per-page module order synchronously, then compile unique stylesheets
+	// concurrently so esbuild CSS minification overlaps with PostCSS work.
+	const pageCompileJobs = pages.map(page => ({
+		page,
+		promise: buildCompileCss(page, new Set(), options),
+	}))
+
+	// Attach noop catch handlers while awaiting in order so an early failure in a
+	// later page never causes an unhandled rejection before its await runs.
+	for (const job of pageCompileJobs) {
+		job.promise.catch(() => {})
+	}
+
+	for (const { page, promise } of pageCompileJobs) {
+		const result = await promise
 		let code = result.code
 		const filename = `${page.path.replace(/\//g, '_')}`
-		const outputDir = root
-			? `${getTargetPath()}/${root}`
-			: `${getTargetPath()}/main`
-		if (!fs.existsSync(outputDir)) {
-			fs.mkdirSync(outputDir, { recursive: true })
-		}
 
 		if (options.sourcemap) {
 			const mapFileName = `${filename}.css.map`
@@ -115,7 +155,7 @@ async function compileSS(pages, root, progress, options = {}) {
 }
 
 async function buildCompileCss(module, compiledPaths = new Set(), options = {}) {
-	const chunks = []
+	const orderedModules = []
 	const pendingModules = [module]
 
 	while (pendingModules.length > 0) {
@@ -129,10 +169,7 @@ async function buildCompileCss(module, compiledPaths = new Set(), options = {}) 
 			continue
 		}
 		compiledPaths.add(currentPath)
-		const result = await enhanceCSS(currentModule, options)
-		if (result.code) {
-			chunks.push(result)
-		}
+		orderedModules.push(currentModule)
 
 		// Preserve the original depth-first, declaration-order traversal while
 		// using an explicit stack instead of the JavaScript call stack.
@@ -148,6 +185,9 @@ async function buildCompileCss(module, compiledPaths = new Set(), options = {}) 
 		}
 	}
 
+	const results = await Promise.all(orderedModules.map(currentModule => enhanceCSS(currentModule, options)))
+	const chunks = results.filter(result => result.code)
+
 	if (options.sourcemap) {
 		const { code, sourcemap: map } = concatSourcemap(chunks)
 		return { code, map }
@@ -155,48 +195,102 @@ async function buildCompileCss(module, compiledPaths = new Set(), options = {}) 
 	return { code: chunks.map(chunk => chunk.code).join(''), map: null }
 }
 
-function createExternalClassPlugin(moduleId) {
-	const scopeAttribute = `data-v-${moduleId}`
-	const externalScopeAttribute = 'data-dd-external-class-scope'
-	const processedRules = new WeakSet()
-	const selectorProcessor = selectorParser((selectors) => {
-		for (const selector of [...selectors.nodes]) {
-			const boostedSelector = selector.clone()
-			const scopeNodes = []
-			boostedSelector.walkAttributes((attribute) => {
-				if (attribute.attribute === scopeAttribute) {
-					scopeNodes.push(attribute)
-				}
-			})
+function boostExternalClassSelector(selector, scopeAttribute) {
+	const scopeToken = `[${scopeAttribute}]`
+	if (!selector.includes(scopeToken)) {
+		return selector
+	}
 
-			const targetScope = scopeNodes.at(-1)
-			if (!targetScope) {
+	const attrValue = SIMPLE_ATTR_VALUE_PATTERN.test(scopeAttribute)
+		? scopeAttribute
+		: `"${scopeAttribute.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+	const boostedAttr = `[${EXTERNAL_SCOPE_ATTRIBUTE}~=${attrValue}]`
+
+	const boostedParts = []
+	let partStart = 0
+	let parenDepth = 0
+	let bracketDepth = 0
+	let quote = ''
+	let lastScopeEnd = -1
+	const len = selector.length
+	const tokenLen = scopeToken.length
+
+	const flushPart = (partEnd) => {
+		if (lastScopeEnd !== -1) {
+			boostedParts.push(
+				selector.slice(partStart, lastScopeEnd)
+				+ boostedAttr
+				+ selector.slice(lastScopeEnd, partEnd),
+			)
+		}
+		lastScopeEnd = -1
+		partStart = partEnd + 1
+	}
+
+	for (let i = 0; i < len; i++) {
+		const ch = selector[i]
+		if (quote) {
+			if (ch === '\\') {
+				i++
 				continue
 			}
-
-			targetScope.parent.insertAfter(targetScope, selectorParser.attribute({
-				attribute: externalScopeAttribute,
-				operator: '~=',
-				quoteMark: '"',
-				value: scopeAttribute,
-			}))
-			selectors.append(boostedSelector)
+			if (ch === quote) {
+				quote = ''
+			}
+			continue
 		}
-	})
+		if (ch === '/' && selector[i + 1] === '*') {
+			const commentEnd = selector.indexOf('*/', i + 2)
+			if (commentEnd === -1) break
+			i = commentEnd + 1
+			continue
+		}
+		if (ch === '"' || ch === "'") {
+			quote = ch
+			continue
+		}
+		if (ch === '(') {
+			parenDepth++
+			continue
+		}
+		if (ch === ')') {
+			if (parenDepth > 0) parenDepth--
+			continue
+		}
+		if (ch === '[') {
+			if (selector.startsWith(scopeToken, i)) {
+				lastScopeEnd = i + tokenLen
+				i += tokenLen - 1
+				continue
+			}
+			bracketDepth++
+			continue
+		}
+		if (ch === ']') {
+			if (bracketDepth > 0) bracketDepth--
+			continue
+		}
+		if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
+			flushPart(i)
+		}
+	}
+	flushPart(len)
+
+	return boostedParts.length > 0 ? `${selector},${boostedParts.join(',')}` : selector
+}
+
+function createExternalClassPlugin(moduleId) {
+	const scopeAttribute = `data-v-${moduleId}`
+	const scopeToken = `[${scopeAttribute}]`
+	const processedRules = new WeakSet()
 	return {
 		postcssPlugin: 'dimina-external-class',
 		Rule(rule) {
-			if (processedRules.has(rule) || !moduleId || !rule.selector.includes(`[${scopeAttribute}]`)) {
+			if (processedRules.has(rule) || !moduleId || !rule.selector.includes(scopeToken)) {
 				return
 			}
 			processedRules.add(rule)
-
-			try {
-				rule.selector = selectorProcessor.processSync(rule.selector)
-			}
-			catch (error) {
-				throw rule.error(error.message, { plugin: 'dimina-external-class' })
-			}
+			rule.selector = boostExternalClassSelector(rule.selector, scopeAttribute)
 		},
 	}
 }
@@ -274,6 +368,68 @@ function getPostcssMapOptions(sourcemap, prev) {
 	}
 }
 
+function isIdentStart(code) {
+	return (code >= 65 && code <= 90)
+		|| (code >= 97 && code <= 122)
+		|| code === 95
+		|| code === 45
+}
+
+function isIdentChar(code) {
+	return isIdentStart(code) || (code >= 48 && code <= 57)
+}
+
+/**
+ * Fast-path check for syntactically valid selectors containing only `.class`,
+ * `#id`, `:pseudo`/`::pseudo` (without arguments), `*`, and combinators
+ * (` `, `>`, `+`, `~`, `,`). Such selectors cannot contain a built-in tag name
+ * or trigger a selector syntax error, so postcss-selector-parser can be skipped.
+ */
+function isPureNonTagSelector(selector) {
+	const len = selector.length
+	let i = 0
+	let expectCompound = true
+
+	while (i < len) {
+		const ch = selector.charCodeAt(i)
+		if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 12) {
+			i++
+			continue
+		}
+		if (ch === 44 || ch === 62 || ch === 43 || ch === 126) {
+			if (expectCompound) return false
+			expectCompound = true
+			i++
+			continue
+		}
+		if (ch === 46 || ch === 35) {
+			i++
+			if (i >= len || !isIdentStart(selector.charCodeAt(i))) return false
+			i++
+			while (i < len && isIdentChar(selector.charCodeAt(i))) i++
+			expectCompound = false
+			continue
+		}
+		if (ch === 58) {
+			i++
+			if (i < len && selector.charCodeAt(i) === 58) i++
+			if (i >= len || !isIdentStart(selector.charCodeAt(i))) return false
+			i++
+			while (i < len && isIdentChar(selector.charCodeAt(i))) i++
+			expectCompound = false
+			continue
+		}
+		if (ch === 42) {
+			i++
+			expectCompound = false
+			continue
+		}
+		return false
+	}
+
+	return !expectCompound
+}
+
 function createStyleTransformPlugin(module, absolutePath, importResults, options) {
 	const processedRules = new WeakSet()
 	const selectorProcessor = selectorParser((selectors) => {
@@ -300,6 +456,7 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 				absolutePath: importFullPath,
 				id: module.id,
 				ownerPath: module.ownerPath || module.path,
+				isImport: true,
 			}, new Set(), options))
 		},
 		Rule(rule) {
@@ -316,6 +473,10 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 				rule.selector = processHostSelector(rule.selector, module.id)
 			}
 
+			if (isPureNonTagSelector(rule.selector)) {
+				return
+			}
+
 			try {
 				rule.selector = selectorProcessor.processSync(rule.selector)
 			}
@@ -327,13 +488,33 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 			comment.remove()
 		},
 		Declaration(declaration) {
-			declaration.value = normalizeCssUrlValue(
-				declaration.value,
-				absolutePath,
-				module.ownerPath || module.path,
-			)
-			declaration.value = transformRpx(declaration.value)
+			if (declaration.value.includes('url(')) {
+				declaration.value = normalizeCssUrlValue(
+					declaration.value,
+					absolutePath,
+					module.ownerPath || module.path,
+					options.collectedFiles,
+				)
+			}
+			if (declaration.value.includes('rpx')) {
+				declaration.value = transformRpx(declaration.value)
+			}
 		},
+	}
+}
+
+function recordStyleFiles(graphOwnerPath, collectedFiles, parentCollectedFiles) {
+	if (!collectedFiles) {
+		return
+	}
+	const graph = graphOwnerPath ? getDependencyGraph() : null
+	for (const file of collectedFiles) {
+		if (graph) {
+			graph.addFile(graphOwnerPath, file, 'style')
+		}
+		if (parentCollectedFiles) {
+			parentCollectedFiles.add(file)
+		}
 	}
 }
 
@@ -347,28 +528,98 @@ async function enhanceCSS(module, options = {}) {
 	if (importPaths.has(absolutePath)) {
 		throw createStyleCompileError('import', absolutePath, new Error('A WXSS file cannot import itself, directly or indirectly'))
 	}
-	const childOptions = { ...options, importPaths: new Set(importPaths).add(absolutePath) }
 	const graphOwnerPath = module.ownerPath || module.path
 	if (graphOwnerPath) {
 		getDependencyGraph().addFile(graphOwnerPath, absolutePath, 'style')
 	}
-	const cacheKey = `${absolutePath}::${module.id || ''}::${options.sourcemap ? 'map' : 'plain'}`
+	if (options.collectedFiles) {
+		options.collectedFiles.add(absolutePath)
+	}
 
-	const inputCSS = getContentByPath(absolutePath)
+	const inputCSS = readStyleContent(absolutePath)
 	if (!inputCSS) {
 		return { code: '', map: null }
 	}
 
-	if (compileRes.has(cacheKey)) {
-		return compileRes.get(cacheKey)
+	// Imported stylesheets (e.g. theme/common WXSS) are often shared by dozens of
+	// components with different scope ids. In plain mode without `:host`, compile
+	// once with a placeholder scope id and instantiate per caller via string replace.
+	const canUseScopedTemplate = Boolean(
+		module.isImport
+		&& module.id
+		&& !options.sourcemap
+		&& !inputCSS.includes(':host')
+		&& !inputCSS.includes(SCOPED_TEMPLATE_PLACEHOLDER),
+	)
+	if (canUseScopedTemplate) {
+		let templatePromise = scopedTemplateCache.get(absolutePath)
+		if (!templatePromise) {
+			const templateFiles = new Set([absolutePath])
+			const templateModule = {
+				...module,
+				id: SCOPED_TEMPLATE_PLACEHOLDER,
+				ownerPath: null,
+			}
+			const templateOptions = {
+				...options,
+				importPaths: new Set(importPaths).add(absolutePath),
+				collectedFiles: templateFiles,
+			}
+			templatePromise = compileStyleFile(templateModule, absolutePath, inputCSS, templateOptions)
+				.then(compiled => ({
+					code: compiled.code,
+					files: templateFiles,
+					hasHost: compiled.code.includes('data-dd-style-host'),
+				}))
+			scopedTemplateCache.set(absolutePath, templatePromise)
+			templatePromise.catch(() => {
+				if (scopedTemplateCache.get(absolutePath) === templatePromise) {
+					scopedTemplateCache.delete(absolutePath)
+				}
+			})
+		}
+		const templateEntry = await templatePromise
+		if (!templateEntry.hasHost) {
+			recordStyleFiles(graphOwnerPath, templateEntry.files, options.collectedFiles)
+			return {
+				code: module.id === SCOPED_TEMPLATE_PLACEHOLDER
+					? templateEntry.code
+					: templateEntry.code.replaceAll(SCOPED_TEMPLATE_PLACEHOLDER, module.id),
+				map: null,
+			}
+		}
 	}
 
+	const cacheKey = `${absolutePath}::${module.id || ''}::${options.sourcemap ? 'map' : 'plain'}`
+	let pending = compileRes.get(cacheKey)
+	if (!pending) {
+		const localFiles = new Set([absolutePath])
+		const childOptions = {
+			...options,
+			importPaths: new Set(importPaths).add(absolutePath),
+			collectedFiles: localFiles,
+		}
+		pending = compileStyleFile(module, absolutePath, inputCSS, childOptions)
+			.then(compiled => ({ ...compiled, files: localFiles }))
+		compileRes.set(cacheKey, pending)
+		pending.catch(() => {
+			if (compileRes.get(cacheKey) === pending) {
+				compileRes.delete(cacheKey)
+			}
+		})
+	}
+	const entry = await pending
+	recordStyleFiles(graphOwnerPath, entry.files, options.collectedFiles)
+	return { code: entry.code, map: entry.map }
+}
+
+async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 	// 预处理器编译
 	const ext = path.extname(absolutePath).toLowerCase()
 	let processedCSS = ['.less', '.scss', '.sass'].includes(ext)
 		? normalizeRootStyleImports(inputCSS)
 		: inputCSS
-	let processedMap = options.sourcemap
+	let processedMap = childOptions.sourcemap
 		? createLineSourcemap(processedCSS, getStyleSourcePath(absolutePath), inputCSS)
 		: null
 
@@ -378,7 +629,7 @@ async function enhanceCSS(module, options = {}) {
 			const result = await less.render(processedCSS, {
 				filename: absolutePath,
 				paths: [path.dirname(absolutePath), getWorkPath()],
-				sourceMap: options.sourcemap
+				sourceMap: childOptions.sourcemap
 					? {
 						outputSourceFiles: true,
 						disableSourcemapAnnotation: true,
@@ -386,7 +637,7 @@ async function enhanceCSS(module, options = {}) {
 					: undefined,
 			})
 			processedCSS = result.css
-			if (options.sourcemap) {
+			if (childOptions.sourcemap) {
 				processedMap = normalizePreprocessorMap(result.map, absolutePath, inputCSS)
 			}
 		}
@@ -395,12 +646,12 @@ async function enhanceCSS(module, options = {}) {
 			const result = sass.compileString(processedCSS, {
 				loadPaths: [path.dirname(absolutePath), getWorkPath()],
 				syntax: ext === '.sass' ? 'indented' : 'scss',
-				url: options.sourcemap ? pathToFileURL(absolutePath) : undefined,
-				sourceMap: !!options.sourcemap,
-				sourceMapIncludeSources: !!options.sourcemap,
+				url: childOptions.sourcemap ? pathToFileURL(absolutePath) : undefined,
+				sourceMap: !!childOptions.sourcemap,
+				sourceMapIncludeSources: !!childOptions.sourcemap,
 			})
 			processedCSS = result.css
-			if (options.sourcemap) {
+			if (childOptions.sourcemap) {
 				processedMap = normalizePreprocessorMap(result.sourceMap, absolutePath, inputCSS)
 			}
 		}
@@ -410,7 +661,7 @@ async function enhanceCSS(module, options = {}) {
 	}
 
 	const fixedCSS = ensureImportSemicolons(processedCSS)
-	if (options.sourcemap && fixedCSS !== processedCSS) {
+	if (childOptions.sourcemap && fixedCSS !== processedCSS) {
 		const normalizeMap = createLineSourcemap(fixedCSS, absolutePath, processedCSS)
 		processedMap = remapSourcemap(normalizeMap, processedMap)
 	}
@@ -425,7 +676,7 @@ async function enhanceCSS(module, options = {}) {
 			filename: getStyleSourcePath(absolutePath),
 			id: moduleId,
 			scoped: !!moduleId,
-			inMap: options.sourcemap ? processedMap : undefined,
+			inMap: childOptions.sourcemap ? processedMap : undefined,
 			postcssPlugins: [
 				createStyleTransformPlugin(module, absolutePath, importResults, childOptions),
 			],
@@ -441,55 +692,55 @@ async function enhanceCSS(module, options = {}) {
 		throw createStyleCompileError(stage, absolutePath, error)
 	}
 
-	const importedChunks = await Promise.all(importResults)
+	const importedChunks = importResults.length > 0 ? await Promise.all(importResults) : []
 
-	let result
 	try {
 		const transformed = await postcss([createExternalClassPlugin(moduleId), autoprefixerPlugin])
 			.process(scopedResult.code, {
 				from: getStyleSourcePath(absolutePath),
-				map: getPostcssMapOptions(options.sourcemap, scopedResult.map),
+				map: getPostcssMapOptions(childOptions.sourcemap, scopedResult.map),
 			})
-		const assembledRoot = transformed.root
-		assembledRoot.walkAtRules('dimina-style-import', (node) => {
-			const index = Number(node.params)
-			const imported = importedChunks[index]
-			if (!imported?.code) {
-				node.remove()
-				return
-			}
-			const importedRoot = postcss.parse(imported.code, {
-				from: getStyleSourcePath(absolutePath) + '.import-' + index,
-				map: options.sourcemap ? { prev: imported.map } : false,
-			})
-			node.replaceWith(importedRoot.nodes)
-		})
 		// Optimize only after replacing imports, so a minifier cannot merge local
 		// rules across a placeholder and move declarations past the imported CSS.
-		if (options.sourcemap) {
+		if (childOptions.sourcemap) {
+			const assembledRoot = transformed.root
+			if (importedChunks.length > 0) {
+				assembledRoot.walkAtRules('dimina-style-import', (node) => {
+					const index = Number(node.params)
+					const imported = importedChunks[index]
+					if (!imported?.code) {
+						node.remove()
+						return
+					}
+					const importedRoot = postcss.parse(imported.code, {
+						from: getStyleSourcePath(absolutePath) + '.import-' + index,
+						map: { prev: imported.map },
+					})
+					node.replaceWith(importedRoot.nodes)
+				})
+			}
 			const cssnano = await loadCssnano()
 			const finalResult = await postcss([cssnano()]).process(assembledRoot, {
 				from: getStyleSourcePath(absolutePath),
 				map: getPostcssMapOptions(true),
 			})
-			result = { code: finalResult.css, map: finalResult.map.toString() }
+			return { code: finalResult.css, map: finalResult.map.toString() }
 		}
 		else {
-			const minified = await transform(assembledRoot.toString(), { loader: 'css', minify: true })
-			result = { code: minified.code, map: null }
+			const assembledCss = importedChunks.length > 0
+				? transformed.css.replace(STYLE_IMPORT_PLACEHOLDER_PATTERN, (_, rawIndex) => importedChunks[Number(rawIndex)]?.code || '')
+				: transformed.css
+			const minified = await transform(assembledCss, { loader: 'css', minify: true })
+			return { code: minified.code, map: null }
 		}
 	}
 	catch (error) {
 		const stage = error?.plugin === 'dimina-external-class' ? 'external-class' : 'postprocess'
 		throw createStyleCompileError(stage, absolutePath, error)
 	}
-
-	compileRes.set(cacheKey, result)
-
-	return result
 }
 
-function normalizeCssUrlValue(value, absolutePath, graphOwnerPath) {
+function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles) {
 	return value.replace(/url\(([^)]+)\)/g, (fullMatch, rawUrl) => {
 		const cleanedUrl = rawUrl.trim().replace(/^['"]|['"]$/g, '')
 
@@ -505,12 +756,14 @@ function normalizeCssUrlValue(value, absolutePath, graphOwnerPath) {
 			return fullMatch
 		}
 
-		if (graphOwnerPath && isCollectableImageAsset(cleanedUrl)) {
-			getDependencyGraph().addFile(
-				graphOwnerPath,
-				resolveAssetSourcePath(getWorkPath(), absolutePath, cleanedUrl),
-				'style',
-			)
+		if (isCollectableImageAsset(cleanedUrl)) {
+			const assetPath = resolveAssetSourcePath(getWorkPath(), absolutePath, cleanedUrl)
+			if (graphOwnerPath) {
+				getDependencyGraph().addFile(graphOwnerPath, assetPath, 'style')
+			}
+			if (collectedFiles) {
+				collectedFiles.add(assetPath)
+			}
 		}
 		const realSrc = collectAssets(getWorkPath(), absolutePath, cleanedUrl, getTargetPath(), getAppId())
 		return `url(${realSrc})`
@@ -519,19 +772,27 @@ function normalizeCssUrlValue(value, absolutePath, graphOwnerPath) {
 
 function getAbsolutePath(modulePath) {
 	const workPath = getWorkPath()
+	const cacheKey = `${workPath}\0${modulePath}`
+	if (stylePathCache.has(cacheKey)) {
+		return stylePathCache.get(cacheKey)
+	}
 	const src = modulePath.startsWith('/') ? modulePath : `/${modulePath}`
 
 	for (const ssType of getStyleExts()) {
 		const ssFullPath = `${workPath}${src}${ssType}`
 		if (fs.existsSync(ssFullPath)) {
+			stylePathCache.set(cacheKey, ssFullPath)
 			return ssFullPath
 		}
 
 		const indexSsFullPath = `${workPath}${src}/index${ssType}`
 		if (fs.existsSync(indexSsFullPath)) {
+			stylePathCache.set(cacheKey, indexSsFullPath)
 			return indexSsFullPath
 		}
 	}
+	stylePathCache.set(cacheKey, undefined)
+	return undefined
 }
 
 function resolveStyleImportPath(absolutePath, importPath, workPath = getWorkPath()) {

@@ -71,4 +71,21 @@ describe('concurrent compiler builds', () => {
 			else process.env.TARGET_PATH = originalTargetPath
 		}
 	})
+
+	it('resets worker diagnostics cleanly across sequential warm-worker builds', async () => {
+		const project = createProject('warm-reuse', 'warm-reuse-id', 'pages/index/index')
+		const firstOutput = path.join(project, 'dist-1')
+		const secondOutput = path.join(project, 'dist-2')
+		fs.writeFileSync(path.join(project, 'pages/index/index.js'), 'Page({ onLoad() { wx.getUserProfile() } })\n')
+		fs.writeFileSync(path.join(project, 'pages/index/index.wxml'), '<view><live-player /></view>\n')
+
+		await build(firstOutput, project, false, { compatibilityReport: true })
+		await build(secondOutput, project, false, { compatibilityReport: true })
+
+		const firstReport = JSON.parse(fs.readFileSync(path.join(firstOutput, 'dimina-compatibility-report.json'), 'utf8'))
+		const secondReport = JSON.parse(fs.readFileSync(path.join(secondOutput, 'dimina-compatibility-report.json'), 'utf8'))
+		expect(secondReport.warnings).toEqual(firstReport.warnings)
+		expect(secondReport.apis).toEqual(firstReport.apis)
+		expect(secondReport.components).toEqual(firstReport.components)
+	})
 })
