@@ -59,6 +59,9 @@ const STYLE_ISOLATION_VALUES = new Set([
 	'isolated',
 	'apply-shared',
 	'shared',
+	'page-isolated',
+	'page-apply-shared',
+	'page-shared',
 ])
 const MINI_PROGRAM_RUNTIME_TYPE = 'miniProgram'
 const MINI_GAME_RUNTIME_TYPE = 'game'
@@ -454,13 +457,15 @@ function collectionPageJson(pages, root) {
 			np = root + np
 		}
 		const pageFilePath = `${pathInfo.workPath}/${np}.json`
-		if (fs.existsSync(pageFilePath)) {
-			const pageJsonContent = parseContentByPath(pageFilePath)
-			if (root) {
-				pageJsonContent.root = transSubDir(root)
-			}
+		const hasPageJson = fs.existsSync(pageFilePath)
+		const pageJsonContent = hasPageJson ? parseContentByPath(pageFilePath) : {}
+		if (root) {
+			pageJsonContent.root = transSubDir(root)
+		}
+		if (hasPageJson || root) {
 			configInfo.pageInfo[np] = pageJsonContent
-
+		}
+		if (hasPageJson) {
 			// 递归解析自定义组件
 			storeComponentConfig(pageJsonContent, pageFilePath)
 		}
@@ -730,6 +735,7 @@ function getPages() {
 			id: uuid(path),
 			path,
 			pureDataPattern: pageInfo[path]?.pureDataPattern,
+			styleIsolation: normalizeStyleIsolation(pageInfo[path]?.styleIsolation),
 			appStyleScopeId: getAppStyleScopeId(),
 			sharedStyleScopeIds: collectSharedStyleScopeIds(mergedComponents),
 			usingComponents: mergedComponents,
@@ -754,6 +760,7 @@ function getPages() {
 					id: uuid(fullPath),
 					path: fullPath,
 					pureDataPattern: pageInfo[fullPath]?.pureDataPattern,
+					styleIsolation: normalizeStyleIsolation(pageInfo[fullPath]?.styleIsolation),
 					appStyleScopeId: getAppStyleScopeId(),
 					sharedStyleScopeIds: collectSharedStyleScopeIds(mergedComponents),
 					usingComponents: mergedComponents,
@@ -888,7 +895,7 @@ function collectSharedStyleScopeIds(usingComponents) {
 		if (!component) {
 			return
 		}
-		if (component.styleIsolation === 'shared') {
+		if (component.styleIsolation === 'shared' || component.styleIsolation === 'page-shared') {
 			result.push(component.id)
 		}
 		for (const childPath of Object.values(component.usingComponents || {})) {

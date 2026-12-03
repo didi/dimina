@@ -134,6 +134,7 @@ interface ToastInfo {
 interface ModalCloseResult {
 	cancel: boolean
 	confirm: boolean
+	content?: string
 	errMsg: string
 }
 
@@ -158,14 +159,21 @@ interface ShowModalOptions extends ApiCallbackOptions {
 	cancelColor?: string
 	confirmText?: string
 	confirmColor?: string
+	editable?: boolean
+	placeholderText?: string
 }
 
 interface ShowActionSheetOptions {
+	alertText?: string
 	itemList?: string[]
 	itemColor?: string
 	success?: CallbackId
 	fail?: CallbackId
 	complete?: CallbackId
+}
+
+interface AlertBeforeUnloadOptions extends ApiCallbackOptions {
+	message?: string
 }
 
 interface NavigateOptions extends ApiCallbackOptions {
@@ -338,6 +346,7 @@ export class MiniApp {
 	_themeMediaQuery: MediaQueryList | null = null
 	_themeChangeHandler: ((event: MediaQueryListEvent) => void) | null = null
 	_tabBarResizeObserver: ResizeObserver | null = null
+	_alertBeforeUnloadMessages: Map<string, string> = new Map()
 	private keyboardViewport: VisualViewport | null = null
 	private keyboardHeight = 0
 
@@ -1350,6 +1359,13 @@ export class MiniApp {
 		const { query, pagePath } = queryPath(url)
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
 
+		// 微信规范：navigateTo 页面栈最多 10 层
+		if (this.navigator.size >= 10) {
+			onFail?.({ errMsg: 'navigateTo:fail webview count limit exceed' })
+			onComplete?.()
+			return
+		}
+
 		// 微信规范：navigateTo 不允许跳转到 tabBar 页面
 		if (this._isTabBarPage(pagePath)) {
 			onFail?.({ errMsg: `navigateTo:fail can not navigateTo a tabbar page` })
@@ -1603,11 +1619,13 @@ export class MiniApp {
 
 			this.updateTargetPageColorStyle(mergeConfig)
 			// 更新 bridge
+			this._alertBeforeUnloadMessages?.delete(curBridge.id)
 			curBridge.destroy()
 			curBridge.opts = {
 				...curBridge.opts,
 				pagePath,
 				query,
+				root: pageConfig?.root || 'main',
 				configInfo: mergeConfig,
 			}
 			// webview 被新页面复用：按新页面身份重刷导航栏（标题/配色/自定义导航），
@@ -1657,6 +1675,29 @@ export class MiniApp {
 			onFail?.({ errMsg: 'navigateBack:fail busy' })
 			onComplete?.()
 			return
+		}
+
+		const topBridge = this.navigator.top
+		const alertMessage = topBridge ? this._alertBeforeUnloadMessages?.get(topBridge.id) : undefined
+		if (alertMessage) {
+			const confirmed = await new Promise<boolean>((resolve) => {
+				const entry = this._mountModal({
+					content: alertMessage,
+					showCancel: true,
+				}, (result) => {
+					resolve(Boolean(result?.confirm))
+				})
+				this._modalStack.push(entry)
+				this._updateModalView()
+				entry.mask.classList.add('show')
+				entry.dialog.classList.add('show')
+			})
+			if (!confirmed) {
+				onFail?.({ errMsg: 'navigateBack:fail cancel' })
+				onComplete?.()
+				return
+			}
+			this._alertBeforeUnloadMessages.delete(topBridge!.id)
 		}
 
 		this.webviewAnimaEnd = false
@@ -1974,8 +2015,27 @@ export class MiniApp {
 			if (!item)
 				return
 			const path = item.dataset.path
+			const index = Number(item.dataset.index)
+			const tabConfig = this.tabBarConfig?.list?.[index]
+			const emitTabItemTap = () => {
+				const activeBridge = this.navigator.top
+				if (activeBridge && tabConfig) {
+					this.jscore?.postMessage({
+						type: 'onTabItemTap',
+						body: {
+							bridgeId: activeBridge.id,
+							index,
+							pagePath: this._normalizePagePath(tabConfig.pagePath),
+							text: tabConfig.text || '',
+						},
+					})
+				}
+			}
 			if (path && path !== this.navigator.activeTabPath) {
-				this.switchTab({ url: `/${path}` })
+				void Promise.resolve(this.switchTab({ url: `/${path}` })).then(emitTabItemTap)
+			}
+			else if (path) {
+				emitTabItemTap()
 			}
 		})
 
@@ -2970,18 +3030,19 @@ export class MiniApp {
 		}
 	}
 
-	showToast(opts: ShowToastOptions = {}): void {
-		const { title = '', duration = 1500, icon = 'success', mask = false, success, complete } = opts
+	_showToastInternal(opts: ShowToastOptions = {}, { apiName = 'showToast', autoHide = true }: { apiName?: string, autoHide?: boolean } = {}): void {
+		const { title = '', duration = 1500, icon = 'success', mask = false, success, fail, complete } = opts || {}
+		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
 
-		if (!title) {
+		if (title !== undefined && typeof title !== 'string') {
+			onFail?.({ errMsg: `${apiName}:fail parameter error: parameter.title should be String` })
+			onComplete?.()
 			return
 		}
 
-		this.hideToast({})
+		this._clearToastDom()
 
-		const { onSuccess, onComplete } = this._createApiCallbacks({ success, complete })
-
-		// 可选遮罩层：mask:true 时阻止用户点击下层内容（对齐 wx.showToast）
+		// 可选遮罩层：mask:true 时阻止用户点击下层内容（对齐 wx.showToast / wx.showLoading）
 		let maskEl: HTMLElement | null = null
 		if (mask) {
 			maskEl = document.createElement('div')
@@ -2995,33 +3056,35 @@ export class MiniApp {
 		if (icon === 'none') {
 			dom.classList.add('dimina-toast--text-only')
 		}
-		const p = document.createElement('p')
-		p.textContent = String(title)
-		dom.appendChild(p)
+		if (title) {
+			const p = document.createElement('p')
+			p.textContent = String(title)
+			dom.appendChild(p)
+		}
 
 		// 挂到 mini-app 根节点，避免被 webviewsContainer 的页面层级裁剪 / 遮挡
 		this.el.appendChild(dom)
 		this.toastInfo.dom = dom
 		this.toastInfo.maskEl = maskEl
 
-		this.toastInfo.timer = setTimeout(() => {
-			dom.remove()
-			maskEl?.remove()
-			if (this.toastInfo.dom === dom) {
-				this.toastInfo.dom = null
-				this.toastInfo.maskEl = null
-				this.toastInfo.timer = null
-			}
-		}, duration)
+		if (autoHide) {
+			const resolvedDuration = typeof duration === 'number' && Number.isFinite(duration) && duration >= 0 ? duration : 1500
+			this.toastInfo.timer = setTimeout(() => {
+				dom.remove()
+				maskEl?.remove()
+				if (this.toastInfo.dom === dom) {
+					this.toastInfo.dom = null
+					this.toastInfo.maskEl = null
+					this.toastInfo.timer = null
+				}
+			}, resolvedDuration)
+		}
 
-		onSuccess?.()
+		onSuccess?.({ errMsg: `${apiName}:ok` })
 		onComplete?.()
 	}
 
-	hideToast(opts: ApiCallbackOptions = {}): void {
-		const { success, complete } = opts
-		const { onSuccess, onComplete } = this._createApiCallbacks({ success, complete })
-
+	_clearToastDom(): void {
 		if (this.toastInfo.dom) {
 			this.toastInfo.dom.remove()
 			this.toastInfo.dom = null
@@ -3034,16 +3097,58 @@ export class MiniApp {
 			clearTimeout(this.toastInfo.timer)
 			this.toastInfo.timer = null
 		}
-		onSuccess?.()
+	}
+
+	showToast(opts: ShowToastOptions = {}): void {
+		this._showToastInternal(opts, { apiName: 'showToast', autoHide: true })
+	}
+
+	hideToast(opts: ApiCallbackOptions = {}): void {
+		const { success, complete } = opts || {}
+		const { onSuccess, onComplete } = this._createApiCallbacks({ success, complete })
+		this._clearToastDom()
+		onSuccess?.({ errMsg: 'hideToast:ok' })
 		onComplete?.()
 	}
 
 	showLoading(opts: Omit<ShowToastOptions, 'icon'> = {}): void {
-		this.showToast({ ...opts, icon: 'loading' })
+		this._showToastInternal({ ...opts, icon: 'loading' }, { apiName: 'showLoading', autoHide: false })
 	}
 
 	hideLoading(opts: ApiCallbackOptions = {}): void {
-		this.hideToast(opts)
+		const { success, complete } = opts || {}
+		const { onSuccess, onComplete } = this._createApiCallbacks({ success, complete })
+		this._clearToastDom()
+		onSuccess?.({ errMsg: 'hideLoading:ok' })
+		onComplete?.()
+	}
+
+	enableAlertBeforeUnload(opts: AlertBeforeUnloadOptions = {}, callerBridge?: Bridge): void {
+		const { message, success, fail, complete } = opts || {}
+		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
+		if (typeof message !== 'string' || !message) {
+			onFail?.({ errMsg: 'enableAlertBeforeUnload:fail parameter error: parameter.message should be String' })
+			onComplete?.()
+			return
+		}
+		const targetBridge = callerBridge || this.navigator.top
+		if (targetBridge) {
+			this._alertBeforeUnloadMessages ??= new Map()
+			this._alertBeforeUnloadMessages.set(targetBridge.id, message)
+		}
+		onSuccess?.({ errMsg: 'enableAlertBeforeUnload:ok' })
+		onComplete?.()
+	}
+
+	disableAlertBeforeUnload(opts: ApiCallbackOptions = {}, callerBridge?: Bridge): void {
+		const { success, complete } = opts || {}
+		const { onSuccess, onComplete } = this._createApiCallbacks({ success, complete })
+		const targetBridge = callerBridge || this.navigator.top
+		if (targetBridge) {
+			this._alertBeforeUnloadMessages?.delete(targetBridge.id)
+		}
+		onSuccess?.({ errMsg: 'disableAlertBeforeUnload:ok' })
+		onComplete?.()
 	}
 
 	/** 把当前顶层页面 iframe 的 touchmove 吞掉：modal 打开期间不让底层页面跟手滚动/手势穿透。 */
@@ -3116,7 +3221,7 @@ export class MiniApp {
 		}
 	}
 
-	_mountModal(opts: ShowModalOptions): ModalEntry {
+	_mountModal(opts: ShowModalOptions, onSettled?: (result?: ModalCloseResult) => void): ModalEntry {
 		const {
 			title = '',
 			content = '',
@@ -3125,6 +3230,8 @@ export class MiniApp {
 			cancelColor = '#000',
 			confirmText = '确定',
 			confirmColor = '#576b95',
+			editable = false,
+			placeholderText = '',
 			success,
 			complete,
 		} = opts
@@ -3148,8 +3255,17 @@ export class MiniApp {
 			dialog.appendChild(titleEl)
 		}
 
+		let inputEl: HTMLInputElement | null = null
+		if (editable) {
+			inputEl = document.createElement('input')
+			inputEl.type = 'text'
+			inputEl.className = 'dimina-dialog__input'
+			inputEl.value = content ? String(content) : ''
+			inputEl.placeholder = placeholderText ? String(placeholderText) : ''
+			dialog.appendChild(inputEl)
+		}
 		// content 为空就不渲染——避免空的 padding 占位
-		if (content) {
+		else if (content) {
 			const contentEl = document.createElement('p')
 			contentEl.className = 'dimina-dialog__content'
 			contentEl.textContent = String(content)
@@ -3188,6 +3304,7 @@ export class MiniApp {
 			if (this._modalStack.length === 0) {
 				this._unlockModalPageTouch()
 			}
+			onSettled?.(result)
 			onSuccess?.(result)
 			onComplete?.()
 		}
@@ -3211,7 +3328,11 @@ export class MiniApp {
 		confirmBtn.style.color = confirmColor
 		confirmBtn.textContent = String(confirmText)
 		confirmBtn.addEventListener('click', () => {
-			close({ cancel: false, confirm: true, errMsg: 'showModal:ok' })
+			const result: ModalCloseResult = { cancel: false, confirm: true, errMsg: 'showModal:ok' }
+			if (editable && inputEl) {
+				result.content = inputEl.value
+			}
+			close(result)
 		})
 		btnRow.appendChild(confirmBtn)
 
@@ -3225,10 +3346,15 @@ export class MiniApp {
 	}
 
 	showActionSheet(opts: ShowActionSheetOptions): void {
-		const { itemList = [], itemColor = '#000', success, fail, complete } = opts || {}
+		const { alertText = '', itemList = [], itemColor = '#000', success, fail, complete } = opts || {}
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
 		if (!Array.isArray(itemList) || itemList.length === 0) {
 			onFail?.({ errMsg: 'showActionSheet:fail' })
+			onComplete?.()
+			return
+		}
+		if (itemList.length > 6) {
+			onFail?.({ errMsg: 'showActionSheet:fail parameter error: itemList should not be large than 6' })
 			onComplete?.()
 			return
 		}
@@ -3239,18 +3365,36 @@ export class MiniApp {
 		const sheet = document.createElement('div')
 		sheet.className = 'dimina-action-sheet'
 
+		let settled = false
 		// 清理方法
 		const cleanup = () => {
 			mask.remove()
 			sheet.remove()
 		}
+		const cancel = () => {
+			if (settled) return
+			settled = true
+			cleanup()
+			onFail?.({ errMsg: 'showActionSheet:fail cancel' })
+			onComplete?.()
+		}
+
+		if (alertText) {
+			const alertEl = document.createElement('div')
+			alertEl.className = 'dimina-action-sheet-alert'
+			alertEl.textContent = String(alertText)
+			sheet.appendChild(alertEl)
+		}
+
 		// 选项
 		itemList.forEach((item, idx) => {
 			const btn = document.createElement('div')
 			btn.className = 'dimina-action-sheet-item'
 			btn.style.color = itemColor
-			btn.textContent = item
+			btn.textContent = String(item)
 			btn.onclick = () => {
+				if (settled) return
+				settled = true
 				cleanup()
 				onSuccess?.({ tapIndex: idx, errMsg: 'showActionSheet:ok' })
 				onComplete?.()
@@ -3261,14 +3405,10 @@ export class MiniApp {
 		const cancelBtn = document.createElement('div')
 		cancelBtn.className = 'dimina-action-sheet-cancel'
 		cancelBtn.textContent = '取消'
-		cancelBtn.onclick = () => {
-			cleanup()
-			onFail?.({ errMsg: 'showActionSheet:fail cancel' })
-			onComplete?.()
-		}
+		cancelBtn.onclick = cancel
 		sheet.appendChild(cancelBtn)
 
-		mask.onclick = cleanup
+		mask.onclick = cancel
 		// 挂载到 mini-app 根，避免被 webviewsContainer 的页面层级影响
 		this.el.appendChild(mask)
 		this.el.appendChild(sheet)
@@ -3277,6 +3417,49 @@ export class MiniApp {
 			sheet.classList.add('show')
 			mask.classList.add('show')
 		}))
+	}
+
+	showNavigationBarLoading(opts: ApiCallbackOptions = {}, callerBridge?: Bridge): void {
+		const { success, fail, complete } = opts || {}
+		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
+		try {
+			const targetBridge = callerBridge || this.navigator.top
+			const titleEl = targetBridge?.webview?.el?.querySelector<HTMLElement>('.dimina-native-webview__navigation-title')
+			if (titleEl) {
+				if (!titleEl.querySelector('.dimina-native-webview__navigation-loading')) {
+					const spinner = document.createElement('span')
+					spinner.className = 'dimina-native-webview__navigation-loading'
+					titleEl.prepend(spinner)
+				}
+				onSuccess?.({ errMsg: 'showNavigationBarLoading:ok' })
+			}
+			else {
+				onFail?.({ errMsg: 'showNavigationBarLoading:fail Navigation element not found' })
+			}
+		}
+		catch (error) {
+			onFail?.({ errMsg: `showNavigationBarLoading:fail ${getErrorMessage(error)}` })
+		}
+		finally {
+			onComplete?.()
+		}
+	}
+
+	hideNavigationBarLoading(opts: ApiCallbackOptions = {}, callerBridge?: Bridge): void {
+		const { success, fail, complete } = opts || {}
+		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
+		try {
+			const targetBridge = callerBridge || this.navigator.top
+			const spinner = targetBridge?.webview?.el?.querySelector<HTMLElement>('.dimina-native-webview__navigation-loading')
+			spinner?.remove()
+			onSuccess?.({ errMsg: 'hideNavigationBarLoading:ok' })
+		}
+		catch (error) {
+			onFail?.({ errMsg: `hideNavigationBarLoading:fail ${getErrorMessage(error)}` })
+		}
+		finally {
+			onComplete?.()
+		}
 	}
 
 	setNavigationBarTitle(opts: SetNavigationBarTitleOptions): void {
@@ -3305,6 +3488,12 @@ export class MiniApp {
 		const { frontColor, backgroundColor, success, fail, complete } = opts
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
 
+		if (frontColor !== undefined && !['#ffffff', '#000000'].includes(String(frontColor).toLowerCase())) {
+			onFail?.({ errMsg: 'setNavigationBarColor:fail invalid frontColor' })
+			onComplete?.()
+			return
+		}
+
 		try {
 			const currentBridge = this.navigator.top!
 			const navigation = currentBridge.webview!.el.querySelector<HTMLElement>('.dimina-native-webview__navigation')
@@ -3313,13 +3502,11 @@ export class MiniApp {
 				if (frontColor) {
 					navigation.querySelector<HTMLElement>('.dimina-native-webview__navigation-title')!.style.color = frontColor
 					const foreground = frontColor.toLowerCase()
-					if (foreground === '#ffffff' || foreground === '#000000') {
-						const color = foreground === '#ffffff' ? 'white' : 'black'
-						navigation.classList.toggle('dimina-native-webview__navigation--white', color === 'white')
-						navigation.classList.toggle('dimina-native-webview__navigation--black', color === 'black')
-						if (currentBridge.opts.configInfo) currentBridge.opts.configInfo.navigationBarTextStyle = color
-						this.updateActionColorStyle(color)
-					}
+					const color = foreground === '#ffffff' ? 'white' : 'black'
+					navigation.classList.toggle('dimina-native-webview__navigation--white', color === 'white')
+					navigation.classList.toggle('dimina-native-webview__navigation--black', color === 'black')
+					if (currentBridge.opts.configInfo) currentBridge.opts.configInfo.navigationBarTextStyle = color
+					this.updateActionColorStyle(color)
 				}
 				// 设置背景色
 				if (backgroundColor) {

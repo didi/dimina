@@ -80,10 +80,10 @@ function isScalarProperty(value) {
 }
 
 function normalizeStyleIsolation(value) {
-	if (value === 'shared') {
+	if (value === 'shared' || value === 'page-shared') {
 		return 'shared'
 	}
-	if (value === 'apply-shared') {
+	if (value === 'apply-shared' || value === 'page-apply-shared') {
 		return 'apply-shared'
 	}
 	return 'isolated'
@@ -822,6 +822,16 @@ class Runtime {
 			this.app.unmount()
 		}
 		this.app = createApp(options.app)
+		const runtimeRef = this
+		this.app.config.globalProperties.$syncModel = function (path, value) {
+			const moduleId = runtimeRef.moduleIds.get(this)
+			if (!moduleId || typeof path !== 'string' || !path) return
+			message.send({
+				type: 'modelUpdate',
+				target: 'service',
+				body: { bridgeId, moduleId, path, value },
+			})
+		}
 		this.app.mixin({
 			mounted: () => this.queueWxmlTree(bridgeId),
 			updated: () => this.queueWxmlTree(bridgeId),
@@ -951,6 +961,7 @@ class Runtime {
 							expose()
 							const vueInstance = getCurrentInstance()
 							provide('bridgeId', bridgeId)
+							provide('pagePath', path)
 							provide('path', path)
 							provide('dimina-template-components', that.createTemplateComponents(path, bridgeId))
 							provide(path, {
@@ -3909,7 +3920,8 @@ class Runtime {
 										intersectionRect: entry.intersectionRect, // 相交区域的边界
 										relativeRect: entry.rootBounds, // 相对参考区域
 										time: entry.time,
-										dataset: entry.target._ds || {},
+										id: entry.target.id || '',
+										dataset: { ...entry.target.dataset, ...entry.target._ds },
 									},
 								},
 							},

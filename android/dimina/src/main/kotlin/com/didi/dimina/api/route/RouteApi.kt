@@ -10,6 +10,11 @@ import com.didi.dimina.core.MiniApp
 import com.didi.dimina.ui.container.DiminaActivity
 import org.json.JSONObject
 
+internal const val MAX_PAGE_STACK_DEPTH = 10
+
+internal fun isPageStackLimitReached(currentStackSize: Int): Boolean =
+    currentStackSize >= MAX_PAGE_STACK_DEPTH
+
 internal fun navigationBackDelta(params: JSONObject): Int =
     (params.opt("delta") as? Number)?.toDouble()?.toInt()?.coerceAtLeast(1) ?: 1
 
@@ -120,6 +125,12 @@ class RouteApi : BaseApiHandler() {
         return when (apiName) {
             NAVIGATE_TO -> {
                 val url = params.optString("url", "")
+                if (isPageStackLimitReached(activity.pageStackSize())) {
+                    return ApiUtils.createErrorResponse(
+                        apiName,
+                        "webview count limit exceed"
+                    )
+                }
                 if (activity.isTabBarPageUrl(url)) {
                     return ApiUtils.createErrorResponse(
                         apiName,

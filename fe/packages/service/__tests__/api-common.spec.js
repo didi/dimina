@@ -101,6 +101,53 @@ describe('invokeAPI promise-like behavior', () => {
 		expect(params).toBeUndefined()
 	})
 
+	it('returns a promise when callback fields are explicitly undefined', async () => {
+		const { bridge, callback, invokeAPI } = await loadCommonApi()
+
+		const promise = invokeAPI('showModal', { title: 'Confirm', success: undefined, fail: undefined, complete: undefined })
+		const params = bridge.invoke.mock.calls[0][0].body.params
+		const result = { errMsg: 'showModal:ok', confirm: true }
+
+		expect(promise).toBeInstanceOf(Promise)
+		expect(params.success).toEqual(expect.any(String))
+		expect(params.fail).toEqual(expect.any(String))
+		expect(params).not.toHaveProperty('complete')
+
+		callback.invoke(params.success, result)
+		await expect(promise).resolves.toEqual(result)
+	})
+
+	it.each([
+		'hideNavigationBarLoading',
+		'hideHomeButton',
+		'disableAlertBeforeUnload',
+		'getSetting',
+		'getBatteryInfo',
+	])('returns a promise for 0-arg async API %s without requiring an allowlist entry', async (apiName) => {
+		const { bridge, callback, invokeAPI } = await loadCommonApi()
+
+		const promise = invokeAPI(apiName)
+		const params = bridge.invoke.mock.calls[0][0].body.params
+		const result = { errMsg: `${apiName}:ok` }
+
+		expect(promise).toBeInstanceOf(Promise)
+		callback.invoke(params.success, result)
+		await expect(promise).resolves.toEqual(result)
+	})
+
+	it.each([
+		'getAccountInfoSync',
+		'getWindowInfo',
+		'applyUpdate',
+		'offBluetoothDeviceFound',
+		'createIntersectionObserver',
+	])('does not promise-wrap non-promise 0-arg API %s', async (apiName) => {
+		const { invokeAPI } = await loadCommonApi()
+
+		const result = invokeAPI(apiName)
+		expect(result).not.toBeInstanceOf(Promise)
+	})
+
 	it('cleans the fail callback when a callback-style API succeeds', async () => {
 		const { bridge, callback, invokeAPI } = await loadCommonApi()
 		const success = vi.fn()

@@ -320,19 +320,32 @@ export struct DMPPageContainer {
     this.pageRecord.actionSheetController.setOnShowCallback((data) => {
       let menuList: ListMenu[] =
         data.items?.map((value, index) => new ListMenu(index, value, data.color)) ?? [];
+      let settled = false;
       let dialogController: CustomDialogController | undefined = undefined;
       dialogController = new CustomDialogController({
         builder: BottomSheetDialog({
-          title: data.title ?? '更多操作',
+          title: data.title ?? '',
           menuArray: menuList,
           buildController: () => {
             return dialogController!;
           },
           onItemClick: (index) => {
+            if (settled) return;
+            settled = true;
             const onSelectListener = actionSheetController.onSelectListener;
             onSelectListener?.(index)
+          },
+          onCancel: () => {
+            if (settled) return;
+            settled = true;
+            actionSheetController.onCancelListener?.()
           }
         }),
+        cancel: () => {
+          if (settled) return;
+          settled = true;
+          actionSheetController.onCancelListener?.()
+        },
         alignment: DialogAlignment.Bottom,
         autoCancel: true
       });

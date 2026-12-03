@@ -14,6 +14,11 @@ describe('transformRpx', () => {
 		expect(transformRpx('border-width:.5rpx;margin:-.5rpx +.5rpx'))
 			.toBe('border-width:0.066667vw;margin:-0.066667vw 0.066667vw')
 	})
+
+	it('does not corrupt identifier tokens containing rpx', () => {
+		expect(transformRpx('font-family:font10rpx;width:10rpx_foo;--size-10rpx:15rpx;padding:calc(100% - 15rpx)'))
+			.toBe('font-family:font10rpx;width:10rpx_foo;--size-10rpx:2vw;padding:calc(100% - 2vw)')
+	})
 })
 
 describe('collectAssets', () => {

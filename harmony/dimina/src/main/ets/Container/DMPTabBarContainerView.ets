@@ -8,6 +8,7 @@ import { DMPAppManager } from '../DApp/DMPAppManager'
 import { DMPLogger } from '../EventTrack/DMPLogger'
 import { Tags } from '../EventTrack/Tags'
 import { DMPPageRecord } from '../Navigator/DMPPageRecord'
+import { DMPChannelProxyNext } from '../Service/DMPChannelProxyNext'
 
 /**
  * TabBar container that manages multiple tab pages simultaneously
@@ -452,6 +453,20 @@ export struct DMPTabBarContainerView {
           redDots: this.redDots,
           onTabSelected: (index: number) => {
             this.handleTabSelected(index)
+            const tabItem = this.tabBarConfig?.list?.[index]
+            const currentRecord = this.tabPageRecords.get(index)
+            if (this.app && tabItem && currentRecord) {
+              const msg = new DMPMap({
+                type: 'onTabItemTap',
+                body: {
+                  bridgeId: currentRecord.webViewId,
+                  index,
+                  pagePath: tabItem.pagePath,
+                  text: tabItem.text ?? ''
+                }
+              })
+              DMPChannelProxyNext.ContainerToService(msg, this.app.appIndex)
+            }
           }
         })
       }

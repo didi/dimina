@@ -44,7 +44,8 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 		bridge.onMessage({ type: 'resourceLoaded', body: { bridgeId: 'request-page' } })
 	})
 
-	it.each(['GET', 'HEAD', 'DELETE'])('%s reaches the host with encoded query, no body and working success callbacks', (method) => {
+	it('GET reaches the host with encoded query, no body and working success callbacks', () => {
+		const method = 'GET'
 		const success = vi.fn(), fail = vi.fn(), complete = vi.fn()
 		const data = Object.freeze({ transType: '20,30', list: ['甲', 'a+b'], nil: null, absent: undefined })
 		const options = Object.freeze({
@@ -54,7 +55,7 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 		})
 		request(options)
 		const params = hostParams()
-		const list = method === 'GET' ? 'list=%5B%22%E7%94%B2%22%2C%22a%2Bb%22%5D' : 'list=%E7%94%B2&list=a%2Bb'
+		const list = 'list=%5B%22%E7%94%B2%22%2C%22a%2Bb%22%5D'
 		expect(params.url).toBe(`https://example.com/bill?existing=a%2Cb&transType=20%2C30&${list}`)
 		expect(params.method).toBe(method)
 		expect(params).not.toHaveProperty('data')
@@ -62,7 +63,7 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 		expect(params.success).toEqual(expect.any(String))
 		expect(params.fail).toEqual(expect.any(String))
 		expect(params.complete).toEqual(expect.any(String))
-		const result = { statusCode: 200, data: method === 'HEAD' ? '' : { ok: true }, header: {} }
+		const result = { statusCode: 200, data: { ok: true }, header: {} }
 		callback.invoke(params.success, result)
 		callback.invoke(params.complete, result)
 		expect(success).toHaveBeenCalledExactlyOnceWith(result)
@@ -77,6 +78,22 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 			])
 		}
 		else expect(networkRecords()).toEqual([])
+	})
+
+	it('DELETE keeps JSON body intact instead of moving data into the URL', () => {
+		const success = vi.fn()
+		const options = Object.freeze({
+			url: 'https://example.com/items',
+			method: 'DELETE',
+			data: { ids: [1, 2] },
+			header: { 'content-type': 'application/json' },
+			success,
+		})
+		request(options)
+		const params = hostParams()
+		expect(params.url).toBe('https://example.com/items')
+		expect(params.method).toBe('DELETE')
+		expect(params.data).toEqual({ ids: [1, 2] })
 	})
 
 	it('keeps repeated calls independent when the same options are reused and results arrive out of order', () => {

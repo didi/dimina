@@ -1,13 +1,28 @@
 import { filterRenderData } from '../../core/pure-data'
 import { cloneDeep, isFunction } from '@dimina/common'
+import { invokeAPI } from '../../api/common'
+import { createIntersectionObserver } from '../../api/core/wxml/intersection-observer'
+import { createMediaQueryObserver } from '../../api/core/wxml/media-query-observer'
 import { createSelectorQuery } from '../../api/core/wxml/selector-query'
 import message from '../../core/message'
 import runtime from '../../core/runtime'
 import { applyDataUpdates } from '../../core/data-update'
 import { emptyEventChannel } from '../../core/event-channel'
 import { invokeSafely, invokeSafelyAll } from '../../core/safe-callback'
-import { createUpdateCallback, enqueueUpdate } from '../../core/update-queue'
+import { beginUpdateBatch, createUpdateCallback, endUpdateBatch, enqueueUpdate } from '../../core/update-queue'
 import { isChildComponent, matchComponent, resolveComponentExport, syncUpdateChildrenProps } from '../../core/utils'
+
+const PAGE_METADATA_KEYS = new Set([
+	'data',
+	'options',
+	'behaviors',
+	'observers',
+	'behaviorLifetimes',
+	'behaviorPageLifetimes',
+	'behaviorObservers',
+	'behaviorObserverList',
+	'methods',
+])
 
 // https://developers.weixin.qq.com/miniprogram/dev/reference/api/Page.html
 // const lifecycleMethods = ['onLoad', 'onShow', 'onReady', 'onHide', 'onUnload',
@@ -24,6 +39,8 @@ export class Page {
 		this.bridgeId = opts.bridgeId
 		this.id = opts.bridgeId
 		this.query = opts.query
+		this.options = cloneDeep(opts.query || {})
+		this.behaviors = module.behaviors
 		this.data = cloneDeep(module.noReferenceData)
 		this.__type__ = module.type
 		this.__id__ = opts.moduleId
@@ -71,7 +88,7 @@ export class Page {
 
 	setData(data, callback) {
 		const update = applyDataUpdates(this, data, callback)
-		if (!update) {
+		if (!update || update.hasRenderWork === false) {
 			return
 		}
 
@@ -98,10 +115,111 @@ export class Page {
 	}
 
 	/**
+	 * 返回页面实例的唯一标识
+	 */
+	getPageId() {
+		return this.__id__
+	}
+
+	/**
+	 * 检查页面是否具有 behavior
+	 */
+	hasBehavior(behavior) {
+		const _hasBehavior = (behaviors) => {
+			if (!Array.isArray(behaviors)) {
+				return false
+			}
+			if (behaviors.includes(behavior)) {
+				return true
+			}
+			for (const b of behaviors) {
+				if (b && b.behaviors && _hasBehavior(b.behaviors)) {
+					return true
+				}
+			}
+			return false
+		}
+		return _hasBehavior(this.behaviors)
+	}
+
+	/**
 	 * 创建一个 SelectorQuery 对象，选择器选取范围为这个页面实例内
 	 */
 	createSelectorQuery() {
 		return createSelectorQuery().in(this)
+	}
+
+	createIntersectionObserver(options) {
+		return createIntersectionObserver(this, options)
+	}
+
+	createMediaQueryObserver(options) {
+		return createMediaQueryObserver(this, options)
+	}
+
+	groupSetData(callback) {
+		if (!isFunction(callback)) {
+			console.warn('[service] groupSetData callback must be a function')
+			return
+		}
+		const { bridgeId } = this
+		beginUpdateBatch(bridgeId)
+		try {
+			callback.call(this)
+		}
+		finally {
+			endUpdateBatch(bridgeId)
+		}
+	}
+
+	animate(selector, keyframes, duration, timeline, callback) {
+		if (isFunction(timeline)) {
+			callback = timeline
+			timeline = undefined
+		}
+		invokeAPI('componentAnimate', {
+			moduleId: this.__id__,
+			selector,
+			keyframes,
+			duration,
+			timeline,
+			success: callback,
+		}, 'render')
+	}
+
+	clearAnimation(selector, options, callback) {
+		if (isFunction(options)) {
+			callback = options
+			options = {}
+		}
+		invokeAPI('componentClearAnimation', {
+			moduleId: this.__id__,
+			selector,
+			options: options || {},
+			success: callback,
+		}, 'render')
+	}
+
+	replaceDataOnPath(path, value) {
+		const segments = Array.isArray(path) ? [...path] : []
+		if (!segments.length || !segments.every(part =>
+			(typeof part === 'string' && part !== '__proto__') || (Number.isInteger(part) && part >= 0),
+		)) {
+			console.warn('[service] invalid replaceDataOnPath path')
+			return
+		}
+		const key = segments.map((part, index) => {
+			if (typeof part === 'number') return index === 0 ? String(part) : `[${part}]`
+			return (index === 0 ? '' : '.') + part.replace(/[.\[\]\\]/g, '\\$&')
+		}).join('')
+		this.__pendingDataReplacements__ ||= []
+		this.__pendingDataReplacements__.push({ key, path: segments, value })
+	}
+
+	applyDataUpdates() {
+		if (this.__pendingDataReplacements__?.length) {
+			Page.prototype.setData.call(this, {})
+		}
 	}
 
 	getOpenerEventChannel() {
@@ -112,13 +230,17 @@ export class Page {
 	 * 返回当前 tab 页直属的自定义 tabBar 组件实例。
 	 * https://developers.weixin.qq.com/miniprogram/dev/framework/ability/custom-tabbar.html
 	 */
-	getTabBar() {
+	getTabBar(callback) {
 		const instances = Object.values(runtime.instances[this.bridgeId] || {})
-		return instances.find(item =>
+		const tabBar = instances.find(item =>
 			item?.__isComponent__
 			&& item.__isCustomTabBar__
 			&& isChildComponent(item, this.__id__, instances),
 		) || null
+		if (isFunction(callback)) {
+			callback(tabBar)
+		}
+		return tabBar
 	}
 
 	/**
@@ -161,8 +283,8 @@ export class Page {
 	// 开发者自定义函数
 	#initMembers() {
 		for (const attr in this.__info__) {
-			// The constructor already creates an instance-owned copy of data.
-			if (attr === 'data') {
+			// Skip internal/metadata keys so page.options (route query) and data are never overwritten.
+			if (PAGE_METADATA_KEYS.has(attr)) {
 				continue
 			}
 			const member = this.__info__[attr]
@@ -170,7 +292,7 @@ export class Page {
 				this[attr] = member.bind(this)
 			}
 			else {
-				this[attr] = member
+				this[attr] = cloneDeep(member)
 			}
 		}
 	}

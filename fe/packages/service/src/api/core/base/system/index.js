@@ -1,15 +1,13 @@
 import { invokeAPI } from '@/api/common'
-import { isFunction } from '@dimina/common'
+import { emitThemeChange, offThemeChangeEvent, onThemeChangeEvent } from '@/core/app-events'
 import hostEnv from '@/core/host-env'
-
-const themeChangeCallbacks = new Set()
 
 hostEnv.onUpdate((patch) => {
 	const theme = patch.systemInfo?.theme
 	if (!theme) {
 		return
 	}
-	themeChangeCallbacks.forEach(callback => callback({ theme }))
+	emitThemeChange({ theme })
 })
 
 /**
@@ -41,7 +39,7 @@ export function openAppAuthorizeSetting(opts) {
  */
 export function getSystemInfo(opts) {
 	const result = invokeAPI('getSystemInfo', opts)
-	if (opts && ['success', 'fail', 'complete'].some(key => Object.hasOwn(opts, key))) return
+	if (opts && ['success', 'fail', 'complete'].some(key => typeof opts[key] === 'function' || (typeof opts[key] === 'string' && opts[key].length > 0))) return
 	return result
 }
 
@@ -68,16 +66,9 @@ export function getDeviceInfo() {
 }
 
 export function onThemeChange(callback) {
-	if (isFunction(callback)) {
-		themeChangeCallbacks.add(callback)
-	}
+	onThemeChangeEvent(callback)
 }
 
 export function offThemeChange(callback) {
-	if (isFunction(callback)) {
-		themeChangeCallbacks.delete(callback)
-	}
-	else {
-		themeChangeCallbacks.clear()
-	}
+	offThemeChangeEvent(callback)
 }

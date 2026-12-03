@@ -81,12 +81,13 @@ export function setDataPathValue(target, path, value) {
 		const key = path[index]
 		const nextKey = path[index + 1]
 		const hasOwnValue = Object.prototype.hasOwnProperty.call(current, key)
+		const isDottedArrayIndex = Array.isArray(current[key]) && typeof nextKey === 'string' && /^(?:0|[1-9]\d*)$/.test(nextKey)
 		if (typeof nextKey === 'number') {
 			if (!hasOwnValue || !Array.isArray(current[key])) {
 				current[key] = []
 			}
 		}
-		else if (!hasOwnValue || current[key] === null || typeof current[key] !== 'object' || Array.isArray(current[key])) {
+		else if (!isDottedArrayIndex && (!hasOwnValue || current[key] === null || typeof current[key] !== 'object' || Array.isArray(current[key]))) {
 			current[key] = {}
 		}
 		current = current[key]
@@ -250,6 +251,10 @@ export function applyDataUpdates(ctx, data, callback) {
 			console.warn(`[service] invalid setData path: ${key}`)
 			continue
 		}
+		if (data[key] === undefined) {
+			console.warn(`Setting data field "${key}" to undefined is invalid.`)
+			continue
+		}
 
 		applyDataChange(ctx, transaction, key, path, data[key])
 	}
@@ -259,7 +264,14 @@ export function applyDataUpdates(ctx, data, callback) {
 	}
 
 	try {
+		const MAX_OBSERVER_ITERATIONS = 100
+		let iterations = 0
 		while (transaction.pendingObservers.size > 0) {
+			if (++iterations > MAX_OBSERVER_ITERATIONS) {
+				console.error('[service] Maximum observer recursion depth exceeded')
+				transaction.pendingObservers.clear()
+				break
+			}
 			for (const descriptor of transaction.observers) {
 				if (transaction.pendingObservers.delete(descriptor)) {
 					invokeDataObserver(ctx, descriptor, ctx.data)
@@ -271,8 +283,10 @@ export function applyDataUpdates(ctx, data, callback) {
 		delete ctx.__dataUpdateTransaction__
 	}
 
+	const propertyChanges = collectPropertyChanges(ctx, transaction.changes)
 	const renderChanges = transaction.changes.filter(change => !isPureDataField(ctx.__info__?.options?.pureDataPattern, change.path[0]))
-	if (transaction.changes.length && !renderChanges.length && !transaction.callbacks.length) return null
+	const hasRenderWork = !(transaction.changes.length && !renderChanges.length && !transaction.callbacks.length)
+	if (!hasRenderWork && !propertyChanges.length) return null
 
 	return {
 		callbacks: transaction.callbacks,
@@ -281,7 +295,8 @@ export function applyDataUpdates(ctx, data, callback) {
 			path: change.path,
 			value: change.value,
 		})),
-		propertyChanges: collectPropertyChanges(ctx, transaction.changes),
+		hasRenderWork,
+		propertyChanges,
 	}
 }
 
@@ -289,7 +304,6 @@ export function invokePropertyChanges(ctx, propertyChanges) {
 	const properties = ctx.__info__?.properties || {}
 
 	for (const change of propertyChanges) {
-		if (isPureDataField(ctx.__info__?.options?.pureDataPattern, change.propertyName)) continue
 		const definition = properties[change.propertyName]
 		const observer = definition?.observer
 		const path = change.path

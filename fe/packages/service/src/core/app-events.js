@@ -2,17 +2,28 @@ const listeners = {
 	error: [],
 	show: [],
 	hide: [],
+	unhandledRejection: [],
+	pageNotFound: [],
+	themeChange: [],
 }
 
 let appErrorHandler
+let appUnhandledRejectionHandler
+let appPageNotFoundHandler
+let appThemeChangeHandler
 let reportingError = false
 let globalErrorHandlerInstalled = false
 
 function eventMethodName(type, prefix) {
-	const suffix = type === 'error'
-		? 'Error'
-		: type === 'show' ? 'AppShow' : 'AppHide'
-	return `${prefix}${suffix}`
+	const suffixMap = {
+		error: 'Error',
+		show: 'AppShow',
+		hide: 'AppHide',
+		unhandledRejection: 'UnhandledRejection',
+		pageNotFound: 'PageNotFound',
+		themeChange: 'ThemeChange',
+	}
+	return `${prefix}${suffixMap[type] || type}`
 }
 
 function addListener(type, listener) {
@@ -84,6 +95,30 @@ export function offAppHideEvent(listener) {
 	removeListener('hide', listener)
 }
 
+export function onUnhandledRejectionEvent(listener) {
+	addListener('unhandledRejection', listener)
+}
+
+export function offUnhandledRejectionEvent(listener) {
+	removeListener('unhandledRejection', listener)
+}
+
+export function onPageNotFoundEvent(listener) {
+	addListener('pageNotFound', listener)
+}
+
+export function offPageNotFoundEvent(listener) {
+	removeListener('pageNotFound', listener)
+}
+
+export function onThemeChangeEvent(listener) {
+	addListener('themeChange', listener)
+}
+
+export function offThemeChangeEvent(listener) {
+	removeListener('themeChange', listener)
+}
+
 export function emitAppShow(options) {
 	emit('show', [options], 'wx.onAppShow')
 }
@@ -92,8 +127,55 @@ export function emitAppHide() {
 	emit('hide', [], 'wx.onAppHide')
 }
 
+export function emitUnhandledRejection(payload = {}) {
+	const res = {
+		reason: payload?.reason,
+		promise: payload?.promise,
+	}
+	if (appUnhandledRejectionHandler) {
+		invokeListener(appUnhandledRejectionHandler, [res], 'App.onUnhandledRejection')
+	}
+	emit('unhandledRejection', [res], 'wx.onUnhandledRejection')
+}
+
+export function emitPageNotFound(payload = {}) {
+	const res = {
+		path: payload?.path || '',
+		query: payload?.query || {},
+		isEntryPage: Boolean(payload?.isEntryPage),
+	}
+	if (appPageNotFoundHandler) {
+		invokeListener(appPageNotFoundHandler, [res], 'App.onPageNotFound')
+	}
+	emit('pageNotFound', [res], 'wx.onPageNotFound')
+}
+
+export function emitThemeChange(payload = {}) {
+	const theme = typeof payload === 'string' ? payload : payload?.theme
+	if (!theme) {
+		return
+	}
+	const res = { theme }
+	if (appThemeChangeHandler) {
+		invokeListener(appThemeChangeHandler, [res], 'App.onThemeChange')
+	}
+	emit('themeChange', [res], 'wx.onThemeChange')
+}
+
 export function setAppErrorHandler(handler) {
 	appErrorHandler = typeof handler === 'function' ? handler : undefined
+}
+
+export function setAppUnhandledRejectionHandler(handler) {
+	appUnhandledRejectionHandler = typeof handler === 'function' ? handler : undefined
+}
+
+export function setAppPageNotFoundHandler(handler) {
+	appPageNotFoundHandler = typeof handler === 'function' ? handler : undefined
+}
+
+export function setAppThemeChangeHandler(handler) {
+	appThemeChangeHandler = typeof handler === 'function' ? handler : undefined
 }
 
 export function formatAppError(error) {
@@ -147,8 +229,15 @@ export function installGlobalErrorHandler() {
 	const handleError = (eventOrMessage) => {
 		reportAppError(eventOrMessage?.error || eventOrMessage?.message || eventOrMessage)
 	}
+	const handleUnhandledRejection = (event) => {
+		emitUnhandledRejection({
+			reason: event?.reason,
+			promise: event?.promise,
+		})
+	}
 	if (typeof globalThis.addEventListener === 'function') {
 		globalThis.addEventListener('error', handleError)
+		globalThis.addEventListener('unhandledrejection', handleUnhandledRejection)
 		return
 	}
 
@@ -160,6 +249,15 @@ export function installGlobalErrorHandler() {
 		}
 		return false
 	}
+
+	const previousOnUnhandledRejection = globalThis.onunhandledrejection
+	globalThis.onunhandledrejection = function (event) {
+		handleUnhandledRejection(event)
+		if (typeof previousOnUnhandledRejection === 'function') {
+			return previousOnUnhandledRejection.call(this, event)
+		}
+		return false
+	}
 }
 
 // 仅供 runtime 重建和单元测试清理同一个 service 上下文中的全局状态。
@@ -167,6 +265,12 @@ export function resetAppEvents() {
 	listeners.error = []
 	listeners.show = []
 	listeners.hide = []
+	listeners.unhandledRejection = []
+	listeners.pageNotFound = []
+	listeners.themeChange = []
 	appErrorHandler = undefined
+	appUnhandledRejectionHandler = undefined
+	appPageNotFoundHandler = undefined
+	appThemeChangeHandler = undefined
 	reportingError = false
 }

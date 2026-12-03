@@ -60,6 +60,11 @@ public class RouteAPI: DMPContainerApi {
             ) else { return }
             guard RouteAPI.validatePage(RouteAPI.NAVIGATE_TO, app: app, pagePath: pagePath, url: url, callback: callback)
             else { return }
+            if navigator.pageCount >= 10 {
+                RouteAPI.invokeFailure(api: RouteAPI.NAVIGATE_TO, callback: callback,
+                                       reason: "webview count limit exceed")
+                return
+            }
             if app?.getBundleAppConfig()?.isTabBarPage(pagePath: pagePath) == true {
                 RouteAPI.invokeFailure(api: RouteAPI.NAVIGATE_TO, callback: callback,
                                        reason: "can not navigateTo a tabbar page: \(url)")

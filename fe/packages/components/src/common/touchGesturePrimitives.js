@@ -81,13 +81,19 @@ export function sharedSequenceState(nativeEvent) {
  * microtask 再按 listener 实际到达顺序统一派发，DOM 同步移除和 document 级 pointerup
  * 都不会让某个 owner 提前收口或永久滞留后续任务。
  */
-export function enqueueAfterTouchEnd(nativeEvent, task) {
-	const state = nativeEvent.__ddAfterTouchEnd || { jobs: [], scheduled: false }
+export function enqueueAfterTouchEnd(nativeEvent, task, captureTask = null) {
+	const state = nativeEvent.__ddAfterTouchEnd || { captureJobs: [], jobs: [], scheduled: false }
 	nativeEvent.__ddAfterTouchEnd = state
-	state.jobs.push(task)
+	if (captureTask) {
+		state.captureJobs.push(captureTask)
+	}
+	if (task) {
+		state.jobs.push(task)
+	}
 	if (state.scheduled) return
 	state.scheduled = true
 	queueMicrotask(() => {
+		for (const job of state.captureJobs.splice(0).reverse()) job()
 		for (const job of state.jobs.splice(0)) job()
 		state.scheduled = false
 	})
@@ -105,6 +111,20 @@ export function markStopped(nativeEvent, type) {
 
 export function isStopped(nativeEvent, type) {
 	return Boolean(nativeEvent && nativeEvent.__ddStoppedTypes && nativeEvent.__ddStoppedTypes.has(type))
+}
+
+export function markMutBound(nativeEvent, type) {
+	if (!nativeEvent) {
+		return
+	}
+	if (!nativeEvent.__ddMutBoundTypes) {
+		nativeEvent.__ddMutBoundTypes = new Set()
+	}
+	nativeEvent.__ddMutBoundTypes.add(type)
+}
+
+export function isMutBound(nativeEvent, type) {
+	return Boolean(nativeEvent && nativeEvent.__ddMutBoundTypes && nativeEvent.__ddMutBoundTypes.has(type))
 }
 
 /**

@@ -1,8 +1,23 @@
 import { isFunction } from '@dimina/common'
-import { emitAppHide, emitAppShow, setAppErrorHandler } from '../../core/app-events'
+import {
+	emitAppHide,
+	emitAppShow,
+	setAppErrorHandler,
+	setAppPageNotFoundHandler,
+	setAppThemeChangeHandler,
+	setAppUnhandledRejectionHandler,
+} from '../../core/app-events'
 import { invokeSafely } from '../../core/safe-callback'
 
-const lifecycleMethods = ['onLaunch', 'onShow', 'onHide', 'onError']
+const lifecycleMethods = [
+	'onLaunch',
+	'onShow',
+	'onHide',
+	'onError',
+	'onPageNotFound',
+	'onUnhandledRejection',
+	'onThemeChange',
+]
 const reservedProperties = ['globalData']
 
 export class App {
@@ -17,6 +32,9 @@ export class App {
 		this.initLifecycle()
 		this.initCustomMethods()
 		setAppErrorHandler(this.onError)
+		setAppUnhandledRejectionHandler(this.onUnhandledRejection)
+		setAppPageNotFoundHandler(this.onPageNotFound)
+		setAppThemeChangeHandler(this.onThemeChange)
 		this.invokeSomeLifecycle()
 	}
 

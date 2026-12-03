@@ -1,11 +1,13 @@
-import { hasCatchEvent, hasEvent, triggerEvent } from './events'
+import { hasCaptureEvent, hasCatchEvent, hasEvent, triggerEvent } from './events'
 import {
 	ACTIVATION_TAP_EVENT,
 	DEFAULT_MOVE_THRESHOLD,
 	enqueueAfterTouchEnd,
 	eventIdentifiers,
 	firstPoint,
+	isMutBound,
 	isStopped,
+	markMutBound,
 	markStopped,
 	ORIGIN_POINT,
 	pointerToTouch,
@@ -113,6 +115,8 @@ export function attachTouchEvents(info, element, options = {}) {
 				// 按类型标记只抑制祖先派发当前事件，不阻断原生监听器执行。
 				markStopped(nativeEvent, type)
 			},
+			isMutBound: () => isMutBound(nativeEvent, type),
+			markMutBound: () => markMutBound(nativeEvent, type),
 			composedPath: () => nativeEvent?.composedPath?.() || [],
 		}
 	}
@@ -127,6 +131,14 @@ export function attachTouchEvents(info, element, options = {}) {
 			return
 		}
 		triggerEvent(type, { event, detail, info })
+	}
+
+	function emitCapture(type, nativeEvent, payload, detail) {
+		if (!attached || isStopped(nativeEvent, type) || !hasCaptureEvent(info, type)) {
+			return
+		}
+		const event = makeEvent(type, nativeEvent, payload)
+		triggerEvent(type, { event, detail, info, capture: true })
 	}
 
 	function clearLongPressTimer() {
@@ -237,10 +249,16 @@ export function attachTouchEvents(info, element, options = {}) {
 		if (shouldSendCancelTap) {
 			emit('canceltap', nativeEvent, tapPayload)
 		}
-		// 每个 owner 都登记任务，让路径上最后一个 owner 能统一收口；被抑制的 owner 登记空任务。
-		enqueueAfterTouchEnd(nativeEvent, () => {
-			if (shouldTap) emit('tap', nativeEvent, tapPayload)
-		})
+		// 每个 owner 都登记捕获与冒泡任务，微任务里先按祖先→目标跑 capture，再按目标→祖先跑 bubble。
+		enqueueAfterTouchEnd(
+			nativeEvent,
+			() => {
+				if (shouldTap) emit('tap', nativeEvent, tapPayload)
+			},
+			() => {
+				if (shouldTap) emitCapture('tap', nativeEvent, tapPayload)
+			},
+		)
 	}
 
 	function cancelSequence(nativeEvent, touches, changedTouches, point) {
@@ -492,8 +510,49 @@ export function attachTouchEvents(info, element, options = {}) {
 	const hasCatchTouchEnd = hasCatchEvent(info, 'touchend')
 	const hasCatchTouchCancel = hasCatchEvent(info, 'touchcancel')
 
+	function onCaptureRawTouch(type, event) {
+		if (!hasCaptureEvent(info, type)) return
+		const point = firstPoint(event.changedTouches, event.touches)
+		emitCapture(type, event, {
+			target: event.target,
+			touches: toPoints(event.touches),
+			changedTouches: toPoints(event.changedTouches),
+			clientX: point?.clientX,
+			clientY: point?.clientY,
+			pageX: point?.pageX,
+			pageY: point?.pageY,
+		})
+	}
+	const onTouchStartCapture = event => onCaptureRawTouch('touchstart', event)
+	const onTouchMoveCapture = event => onCaptureRawTouch('touchmove', event)
+	const onTouchEndCapture = event => onCaptureRawTouch('touchend', event)
+	const onTouchCancelCapture = event => onCaptureRawTouch('touchcancel', event)
+	const onClickCapture = (event) => {
+		if (event.detail > 0 || !hasCaptureEvent(info, 'tap')) return
+		const touch = pointerToTouch(event)
+		const points = toPoints([touch])
+		emitCapture('tap', event, {
+			target: event.target,
+			touches: points,
+			changedTouches: points,
+			pageX: event.pageX,
+			pageY: event.pageY,
+		})
+	}
+
+	const hasCaptureTouchStart = hasCaptureEvent(info, 'touchstart')
+	const hasCaptureTouchMove = hasCaptureEvent(info, 'touchmove')
+	const hasCaptureTouchEnd = hasCaptureEvent(info, 'touchend')
+	const hasCaptureTouchCancel = hasCaptureEvent(info, 'touchcancel')
+	const hasCaptureTap = hasCaptureEvent(info, 'tap')
+
 	// catch 只阻止事件冒泡，不阻止默认行为：在 touchstart 上 preventDefault 会连带取消
 	// 浏览器的兼容鼠标事件，子树里的原生 input 将再也无法靠触摸聚焦。
+	if (hasCaptureTouchStart) element.addEventListener('touchstart', onTouchStartCapture, { capture: true, passive: true })
+	if (hasCaptureTouchMove) element.addEventListener('touchmove', onTouchMoveCapture, { capture: true, passive: true })
+	if (hasCaptureTouchEnd) element.addEventListener('touchend', onTouchEndCapture, { capture: true, passive: true })
+	if (hasCaptureTouchCancel) element.addEventListener('touchcancel', onTouchCancelCapture, { capture: true, passive: true })
+	if (hasCaptureTap) element.addEventListener('click', onClickCapture, { capture: true })
 	element.addEventListener('touchstart', onTouchStart, { passive: true })
 	element.addEventListener('touchmove', onTouchMove, { passive: !hasCatchTouchMove && !hasDisabledScroll })
 	element.addEventListener('touchend', onTouchEnd, { passive: !hasCatchTouchEnd })
@@ -515,6 +574,11 @@ export function attachTouchEvents(info, element, options = {}) {
 		if (element.__ddGestureDetach === detach) {
 			delete element.__ddGestureDetach
 		}
+		if (hasCaptureTouchStart) element.removeEventListener('touchstart', onTouchStartCapture, { capture: true, passive: true })
+		if (hasCaptureTouchMove) element.removeEventListener('touchmove', onTouchMoveCapture, { capture: true, passive: true })
+		if (hasCaptureTouchEnd) element.removeEventListener('touchend', onTouchEndCapture, { capture: true, passive: true })
+		if (hasCaptureTouchCancel) element.removeEventListener('touchcancel', onTouchCancelCapture, { capture: true, passive: true })
+		if (hasCaptureTap) element.removeEventListener('click', onClickCapture, { capture: true })
 		element.removeEventListener('touchstart', onTouchStart, { passive: true })
 		element.removeEventListener('touchmove', onTouchMove, { passive: !hasCatchTouchMove && !hasDisabledScroll })
 		element.removeEventListener('touchend', onTouchEnd, { passive: !hasCatchTouchEnd })

@@ -117,4 +117,12 @@ class RouteApiTest {
         assertTrue(failure.completeCarriesResult)
         assertEquals(listOf("root"), registry.snapshot("app"))
     }
+
+    @Test
+    fun `navigateTo enforces the WeChat 10-page stack depth limit`() {
+        assertFalse(isPageStackLimitReached(1))
+        assertFalse(isPageStackLimitReached(9))
+        assertTrue(isPageStackLimitReached(10))
+        assertTrue(isPageStackLimitReached(11))
+    }
 }

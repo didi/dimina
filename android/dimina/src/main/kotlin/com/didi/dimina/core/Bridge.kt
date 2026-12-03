@@ -447,6 +447,16 @@ class Bridge(
         pageVisibilityLedger.onHide()
     }
 
+    fun onTabItemTap(index: Int, pagePath: String, text: String) {
+        val body = JSONObject().apply {
+            put("bridgeId", id)
+            put("index", index)
+            put("pagePath", pagePath)
+            put("text", text)
+        }
+        options.jscore.postMessage("onTabItemTap", body)
+    }
+
     fun destroy(
         keepHandler: Boolean = false,
         reason: PageStateTeardown = PageStateTeardown.ROUTING,

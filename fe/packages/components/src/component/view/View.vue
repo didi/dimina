@@ -43,7 +43,7 @@ const viewRef = ref(null)
 // owner 常驻，运行期新增或切换 bind/catch 时无需等待组件重建。
 useTouchEvents(info, viewRef)
 
-useNativeEvents(info, viewRef, ['transitionend', 'animationend'])
+useNativeEvents(info, viewRef, ['transitionend', 'animationstart', 'animationiteration', 'animationend'])
 
 const { isHover, onHoverCancel, onHoverEnd, onHoverMove, onHoverStart } = useHover(props)
 </script>

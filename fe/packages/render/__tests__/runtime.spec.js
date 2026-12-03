@@ -1988,3 +1988,75 @@ describe('canvas element resolution', () => {
 		await expect(pending).resolves.toBe(canvas)
 	})
 })
+
+describe('addIntersectionObserver dataset and id payload', () => {
+	afterEach(() => {
+		document.body.innerHTML = ''
+		vi.restoreAllMocks()
+		vi.unstubAllGlobals()
+	})
+
+	it('includes id and both static DOM dataset and dynamic _ds in callback result', async () => {
+		const runtime = (await import('../src/core/runtime.js')).default
+		const message = (await import('../src/core/message.js')).default
+		const sendSpy = vi.spyOn(message, 'send').mockImplementation(() => {})
+		let observerCallback
+		class FakeIntersectionObserver {
+			constructor(cb) {
+				observerCallback = cb
+			}
+			observe() {}
+			disconnect() {}
+		}
+		vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+
+		const container = document.createElement('div')
+		const target = document.createElement('div')
+		target.id = 'card-1'
+		target.className = 'observe-card'
+		target.dataset.staticKey = 'from-attr'
+		target._ds = { dynamicKey: 42 }
+		container.appendChild(target)
+		document.body.appendChild(container)
+		runtime.instance.set('io-page', { $el: container })
+
+		try {
+			runtime.addIntersectionObserver({
+				bridgeId: 'bridge-io',
+				params: {
+					moduleId: 'io-page',
+					targetSelector: '.observe-card',
+					options: { initialRatio: 0, thresholds: [0] },
+					relativeInfo: [{ selector: null, margins: '0px' }],
+					success: 'cb-io',
+				},
+			})
+
+			await vi.waitFor(() => expect(observerCallback).toBeTypeOf('function'))
+			observerCallback([{
+				target,
+				isIntersecting: true,
+				intersectionRatio: 0.75,
+				boundingClientRect: { top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100 },
+				intersectionRect: { top: 0, bottom: 75, left: 0, right: 100, width: 100, height: 75 },
+				rootBounds: { top: 0, bottom: 800, left: 0, right: 400, width: 400, height: 800 },
+				time: 123,
+			}])
+
+			const infoCall = sendSpy.mock.calls
+				.map(([payload]) => payload)
+				.find(payload => payload?.type === 'triggerCallback' && payload?.body?.args?.info)
+			expect(infoCall?.body?.args?.info).toMatchObject({
+				id: 'card-1',
+				dataset: {
+					staticKey: 'from-attr',
+					dynamicKey: 42,
+				},
+				intersectionRatio: 0.75,
+			})
+		}
+		finally {
+			runtime.instance.delete('io-page')
+		}
+	})
+})

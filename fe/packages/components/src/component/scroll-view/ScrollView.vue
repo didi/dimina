@@ -2,6 +2,30 @@
 // 可滚动视图区域。使用竖向滚动时，需要给scroll-view一个固定高度，通过 WXSS 设置 height。组件属性的长度单位默认为px
 // https://developers.weixin.qq.com/miniprogram/dev/component/scroll-view.html
 import { triggerEvent, useInfo } from '@/common/events'
+import { useTouchEvents } from '@/common/useTouchEvents'
+
+function parseLengthToPx(value, fallback = 0) {
+	if (typeof value === 'number') {
+		return Number.isFinite(value) ? value : fallback
+	}
+	if (typeof value !== 'string') {
+		return fallback
+	}
+	const trimmed = value.trim()
+	if (!trimmed) {
+		return fallback
+	}
+	const rpxMatch = trimmed.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))rpx$/i)
+	if (rpxMatch) {
+		const screenWidth = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 375
+		return (Number(rpxMatch[1]) * screenWidth) / 750
+	}
+	const pxMatch = trimmed.match(/^([+-]?(?:\d+(?:\.\d+)?|\.\d+))(?:px)?$/i)
+	if (pxMatch) {
+		return Number(pxMatch[1])
+	}
+	return fallback
+}
 
 const props = defineProps({
 	/**
@@ -220,9 +244,12 @@ function handleScroll(event) {
 		},
 	})
 
+	const upperThresholdPx = parseLengthToPx(props.upperThreshold, 50)
+	const lowerThresholdPx = parseLengthToPx(props.lowerThreshold, 50)
+
 	if (props.scrollY) {
 		// 垂直滚动到顶部
-		if (scrollTop <= props.upperThreshold && deltaY > 0 && event.timeStamp - lastScrollToUpperTime > 200) {
+		if (scrollTop <= upperThresholdPx && deltaY > 0 && event.timeStamp - lastScrollToUpperTime > 200) {
 			lastScrollToUpperTime = event.timeStamp
 
 			triggerEvent('scrolltoupper', {
@@ -235,7 +262,7 @@ function handleScroll(event) {
 		}
 
 		// 垂直滚动到底部
-		if (scrollTop + clientHeight >= scrollHeight - props.lowerThreshold && deltaY < 0 && event.timeStamp - lastScrollToLowerTime > 200) {
+		if (scrollTop + clientHeight >= scrollHeight - lowerThresholdPx && deltaY < 0 && event.timeStamp - lastScrollToLowerTime > 200) {
 			lastScrollToLowerTime = event.timeStamp
 
 			triggerEvent('scrolltolower', {
@@ -250,7 +277,7 @@ function handleScroll(event) {
 
 	if (props.scrollX) {
 		// 横行滚动到顶部
-		if (scrollLeft <= props.upperThreshold && deltaX > 0 && event.timeStamp - lastScrollToUpperTime > 200) {
+		if (scrollLeft <= upperThresholdPx && deltaX > 0 && event.timeStamp - lastScrollToUpperTime > 200) {
 			lastScrollToUpperTime = event.timeStamp
 
 			triggerEvent('scrolltoupper', {
@@ -263,7 +290,7 @@ function handleScroll(event) {
 		}
 
 		// 横向滚动到底部
-		if (scrollLeft + clientWidth >= scrollWidth - props.lowerThreshold && deltaX < 0 && event.timeStamp - lastScrollToLowerTime > 200) {
+		if (scrollLeft + clientWidth >= scrollWidth - lowerThresholdPx && deltaX < 0 && event.timeStamp - lastScrollToLowerTime > 200) {
 			lastScrollToLowerTime = event.timeStamp
 
 			triggerEvent('scrolltolower', {
@@ -277,16 +304,9 @@ function handleScroll(event) {
 	}
 }
 
-// 添加新的事件处理函数
+// 仅在启用了滚动方向但显式禁用滚动时阻断默认滚动；未开启 scroll-x/scroll-y 时不拦截外层页面滚动。
 function handleTouchMove(event) {
-	if (props.scrollEnabled && (props.scrollX || props.scrollY)) {
-		// 触发自定义的 touchmove 事件
-		triggerEvent('touchmove', {
-			event,
-			info,
-		})
-	}
-	else {
+	if (!props.scrollEnabled && (props.scrollX || props.scrollY) && event.cancelable) {
 		event.preventDefault()
 	}
 }
@@ -379,14 +399,16 @@ watch(() => props.refresherTriggered, (triggered, previous) => {
 	}
 })
 
+useTouchEvents(info, scrollView)
+
 // 监听滚动位置的变化
 watch(
 	() => [props.scrollTop, props.scrollLeft],
 	([newScrollTop, newScrollLeft]) => {
 		if (scrollView.value) {
 			scrollView.value.scrollTo({
-				top: newScrollTop === undefined ? scrollView.value.scrollTop : Number(newScrollTop) || 0,
-				left: newScrollLeft === undefined ? scrollView.value.scrollLeft : Number(newScrollLeft) || 0,
+				top: newScrollTop === undefined ? scrollView.value.scrollTop : parseLengthToPx(newScrollTop, 0),
+				left: newScrollLeft === undefined ? scrollView.value.scrollLeft : parseLengthToPx(newScrollLeft, 0),
 				behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
 			})
 		}
@@ -415,8 +437,8 @@ onMounted(() => {
 	if (scrollView.value) {
 		if (props.scrollTop !== undefined || props.scrollLeft !== undefined) {
 			scrollView.value.scrollTo({
-				top: props.scrollTop === undefined ? scrollView.value.scrollTop : Number(props.scrollTop) || 0,
-				left: props.scrollLeft === undefined ? scrollView.value.scrollLeft : Number(props.scrollLeft) || 0,
+				top: props.scrollTop === undefined ? scrollView.value.scrollTop : parseLengthToPx(props.scrollTop, 0),
+				left: props.scrollLeft === undefined ? scrollView.value.scrollLeft : parseLengthToPx(props.scrollLeft, 0),
 				behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
 			})
 		}

@@ -133,6 +133,17 @@ describe('parseBraceExp - 解析双花括号表达式', () => {
 			'\'background:url(\\\'\'+imageList+\'\\\')\'',
 		)
 	})
+
+	it('包含单个花括号的静态文本 - 应该完整保留而不生成非法 ++', () => {
+		expect(parseBraceExp('prefix {mid} {{x}}')).toEqual('\'prefix {mid} \'+x')
+		expect(parseBraceExp('{only-braces}')).toEqual('\'{only-braces}\'')
+		expect(parseBraceExp('a } b { c {{val}} d')).toEqual('\'a } b { c \'+val+\' d\'')
+	})
+
+	it('包含换行和字符串内花括号的表达式 - 应该正确转义且不提前闭合', () => {
+		expect(parseBraceExp('line1\nline2 {{x}}')).toEqual('\'line1\\nline2 \'+x')
+		expect(parseBraceExp('{{ ok ? "}}" : "{" }}')).toEqual('(ok ? "}}" : "{")')
+	})
 })
 
 describe('parseTemplateDataExp - 解析 template data 对象表达式', () => {
@@ -179,6 +190,11 @@ describe('splitWithBraces - 按空格分割字符串（保留花括号）', () =
 	it('花括号内前后空格 - 应该保留所有空格', () => {
 		expect(splitWithBraces('a b-{{ c }}')).toEqual(['a', 'b-{{ c }}'])
 	})
+
+	it('多行与制表符空白 - 应该按任意空白切分并保留花括号内空白', () => {
+		expect(splitWithBraces('a\n  {{b ? \'x\' : \'y\'}}\n\tc')).toEqual(['a', '{{b ? \'x\' : \'y\'}}', 'c'])
+		expect(splitWithBraces('a {{b ? "}}" : ""}}\n  c')).toEqual(['a', '{{b ? "}}" : ""}}', 'c'])
+	})
 })
 
 describe('parseClassRules - 解析 CSS 类名规则', () => {
@@ -199,6 +215,12 @@ describe('parseClassRules - 解析 CSS 类名规则', () => {
 	it('文本和表达式拼接 - 应该返回数组格式', () => {
 		expect(parseClassRules('item-container item-container-{{index}}')).toEqual(
 			'[\'item-container\',\'item-container-\'+index]',
+		)
+	})
+
+	it('多行 class 属性 - 应该生成合法数组表达式', () => {
+		expect(parseClassRules('a\n  {{b ? \'x\' : \'y\'}}\n  c')).toEqual(
+			'[\'a\',(b ? \'x\' : \'y\'),\'c\']',
 		)
 	})
 })
@@ -234,6 +256,11 @@ describe('generateVModelTemplate - 生成 v-model 模板', () => {
 
 	it('简短变量名 - 应该正确处理', () => {
 		expect(generateVModelTemplate('a || b')).to.equal('a ? (a = $event) : (b = $event)')
+	})
+
+	it('包含字面量或不可赋值目标时返回 false', () => {
+		expect(generateVModelTemplate('a || \'\'')).to.equal(false)
+		expect(generateVModelTemplate('a ? b : \'fallback\'')).to.equal(false)
 	})
 })
 

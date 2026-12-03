@@ -1,4 +1,5 @@
 <script setup>
+import { Fragment, Text as VNodeText, h, useSlots } from 'vue'
 import { useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 // 文本
@@ -40,6 +41,7 @@ const props = defineProps({
 })
 
 const textRef = ref(null)
+const slots = useSlots()
 
 function htmlDecode(e) {
 	// 处理空格替换
@@ -68,47 +70,47 @@ function htmlDecode(e) {
 	return e
 }
 
-function transformTextNodes() {
-	if (textRef.value) {
-		const walker = document.createTreeWalker(textRef.value, NodeFilter.SHOW_TEXT)
-		const nodes = []
-		let node = walker.nextNode()
-		while (node) {
-			nodes.push(node)
-			node = walker.nextNode()
+function formatTextString(text) {
+	const decodedText = htmlDecode(text)
+	const parts = decodedText.split(/\\n|\r?\n/)
+	if (parts.length <= 1) {
+		return [decodedText]
+	}
+	const nodes = []
+	for (let i = 0; i < parts.length; i++) {
+		if (parts[i]) {
+			nodes.push(parts[i])
 		}
-		for (const textNode of nodes) {
-				// 获取文本内容
-				const text = textNode.nodeValue
-				// 解码文本内容
-				const decodedText = htmlDecode(text)
-				const splitText = decodedText.split('\\n')
-				// 存在换行符
-				if (splitText.length > 1) {
-					const newNode = document.createDocumentFragment()
-					for (let i = 0; i < splitText.length; i++) {
-						newNode.appendChild(document.createTextNode(splitText[i]))
-						if (i < splitText.length - 1) {
-							newNode.appendChild(document.createElement('br'))
-						}
-					}
-					textNode.parentNode.replaceChild(newNode, textNode)
-				}
-				else {
-					// 如果解码后的文本不同，则替换原始文本节点
-					if (decodedText !== text) {
-						// 创建一个新的文本节点
-						const newNode = document.createTextNode(decodedText)
-						// 替换原始文本节点
-						textNode.parentNode.replaceChild(newNode, textNode)
-					}
-				}
+		if (i < parts.length - 1) {
+			nodes.push(h('br'))
 		}
 	}
+	return nodes
 }
 
-onMounted(transformTextNodes)
-onUpdated(transformTextNodes)
+function formatVNodes(vnodes) {
+	const result = []
+	for (const vnode of vnodes || []) {
+		if (vnode == null) {
+			continue
+		}
+		if (typeof vnode === 'string' || typeof vnode === 'number') {
+			result.push(...formatTextString(String(vnode)))
+		}
+		else if (vnode.type === VNodeText && typeof vnode.children === 'string') {
+			result.push(...formatTextString(vnode.children))
+		}
+		else if (vnode.type === Fragment && Array.isArray(vnode.children)) {
+			result.push(...formatVNodes(vnode.children))
+		}
+		else {
+			result.push(vnode)
+		}
+	}
+	return result
+}
+
+const FormattedTextContent = () => formatVNodes(slots.default?.() || [])
 
 const info = useInfo()
 
@@ -122,7 +124,7 @@ const canSelect = computed(() => props.userSelect || props.selectable)
 	<span
 		ref="textRef" v-bind="$attrs" class="dd-text" :class="{ 'dd-text-selectable': canSelect }"
 	>
-		<slot />
+		<FormattedTextContent />
 	</span>
 </template>
 

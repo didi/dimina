@@ -6,6 +6,9 @@ import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.ui.container.DiminaActivity
 import org.json.JSONObject
 
+internal fun isValidNavigationBarFrontColor(frontColor: String): Boolean =
+    frontColor.lowercase() in setOf("#ffffff", "#000000")
+
 /**
  * Author: Doslin
  */
@@ -48,6 +51,11 @@ class NavigationBarApi : BaseApiHandler() {
                 if (frontColor.isEmpty()) {
                     return AsyncResult(JSONObject().apply {
                         put("errMsg", "$SET_NAVIGATION_BAR_COLOR:fail frontColor is required")
+                    })
+                }
+                if (!isValidNavigationBarFrontColor(frontColor)) {
+                    return AsyncResult(JSONObject().apply {
+                        put("errMsg", "$SET_NAVIGATION_BAR_COLOR:fail invalid frontColor")
                     })
                 }
                 val backgroundColor = params.optString("backgroundColor")

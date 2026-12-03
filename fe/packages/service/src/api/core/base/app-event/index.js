@@ -2,9 +2,13 @@ import {
 	offAppError,
 	offAppHideEvent,
 	offAppShowEvent,
+	offPageNotFoundEvent,
+	offUnhandledRejectionEvent,
 	onAppError,
 	onAppHideEvent,
 	onAppShowEvent,
+	onPageNotFoundEvent,
+	onUnhandledRejectionEvent,
 } from '@/core/app-events'
 
 /**
@@ -71,4 +75,20 @@ export function onHide(callback) {
 
 export function offHide(callback) {
 	offAppHideEvent(callback)
+}
+
+export function onUnhandledRejection(callback) {
+	onUnhandledRejectionEvent(callback)
+}
+
+export function offUnhandledRejection(callback) {
+	offUnhandledRejectionEvent(callback)
+}
+
+export function onPageNotFound(callback) {
+	onPageNotFoundEvent(callback)
+}
+
+export function offPageNotFound(callback) {
+	offPageNotFoundEvent(callback)
 }

@@ -87,6 +87,8 @@ const computedStyle = computed(() => {
 	}
 })
 
+const emit = defineEmits(['update:checked'])
+
 const info = useInfo()
 const rootRef = ref(null)
 // 被 label 激活时只切换并派发 change，不补发控件自己的 tap
@@ -95,6 +97,7 @@ function activate(event) {
 		return
 	}
 	isOn.value = !isOn.value
+	emit('update:checked', isOn.value)
 	collectFormValue?.(props.name, isOn.value)
 	triggerEvent('change', {
 		event,

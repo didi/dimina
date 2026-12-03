@@ -56,6 +56,12 @@ export class DMPNavigator {
 
   async navigateTo(stackId: number, params: DMPMap) {
     if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
+    const currentPageCount = typeof this.app.navigatorManager.navigationPageCount === 'function'
+      ? this.app.navigatorManager.navigationPageCount()
+      : this.pageCount()
+    if (currentPageCount >= 10) {
+      throw new Error('navigateTo:fail webview count limit exceed')
+    }
     DMPLogger.d(Tags.NAVIGATOR, 'navigateTo')
     const pagePath: string = params.get('pagePath')
 

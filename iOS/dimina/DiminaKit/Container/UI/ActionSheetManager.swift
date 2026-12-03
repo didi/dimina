@@ -28,6 +28,9 @@ public class ActionSheetManager {
     
     /// Background view for dimming
     private var backgroundView: UIView?
+
+    /// Active completion handler (invoked at most once, including on background mask tap)
+    private var currentCompletion: ActionSheetCompletionHandler?
     
     /// Private initializer to enforce singleton pattern
     private init() {}
@@ -38,10 +41,12 @@ public class ActionSheetManager {
     /// - Parameters:
     ///   - itemList: List of items to display in the action sheet
     ///   - itemColor: Color for the item text
-    ///   - completion: Completion handler called when an item is selected
+    ///   - alertText: Optional header alert text
+    ///   - completion: Completion handler called when an item is selected (-1 indicates cancel)
     public func showActionSheet(
         itemList: [String],
         itemColor: String = "#000000",
+        alertText: String? = nil,
         completion: @escaping ActionSheetCompletionHandler
     ) {
         // Ensure UI updates happen on the main thread
@@ -55,6 +60,7 @@ public class ActionSheetManager {
             self.createActionSheetContent(
                 itemList: itemList,
                 itemColor: itemColor,
+                alertText: alertText,
                 completion: completion
             )
             
@@ -70,7 +76,9 @@ public class ActionSheetManager {
     }
     
     /// Hide the currently displayed action sheet
-    private func hideActionSheet(selectedIndex: Int, completion: ActionSheetCompletionHandler?) {
+    private func hideActionSheet(selectedIndex: Int) {
+        guard let handler = self.currentCompletion else { return }
+        self.currentCompletion = nil
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             
@@ -87,7 +95,7 @@ public class ActionSheetManager {
                 self.backgroundView = nil
                 
                 // Call completion handler
-                completion?(selectedIndex)
+                handler(selectedIndex)
             }
         }
     }
@@ -121,9 +129,11 @@ public class ActionSheetManager {
     private func createActionSheetContent(
         itemList: [String],
         itemColor: String,
+        alertText: String? = nil,
         completion: @escaping ActionSheetCompletionHandler
     ) {
         guard let window = self.actionSheetWindow, let rootView = window.rootViewController?.view else { return }
+        self.currentCompletion = completion
         
         // Create background view for dimming and tap to dismiss
         let backgroundView = UIView(frame: rootView.bounds)
@@ -167,6 +177,19 @@ public class ActionSheetManager {
         
         // Debug print
         DMPLogger.debug("Creating action sheet with \(itemList.count) items")
+
+        if let alertText = alertText, !alertText.isEmpty {
+            let alertLabel = UILabel()
+            alertLabel.text = alertText
+            alertLabel.textColor = UIColor(white: 0.5, alpha: 1.0)
+            alertLabel.font = UIFont.systemFont(ofSize: 13)
+            alertLabel.textAlignment = .center
+            alertLabel.numberOfLines = 0
+            alertLabel.backgroundColor = .white
+            alertLabel.translatesAutoresizingMaskIntoConstraints = false
+            alertLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
+            optionsStackView.addArrangedSubview(alertLabel)
+        }
         
         // Add item buttons
         for (index, item) in itemList.enumerated() {
@@ -180,9 +203,6 @@ public class ActionSheetManager {
             button.translatesAutoresizingMaskIntoConstraints = false
             button.addTarget(self, action: #selector(itemButtonTapped(_:)), for: .touchUpInside)
             button.heightAnchor.constraint(equalToConstant: 50).isActive = true
-            
-            // Store completion handler in button for later use
-            button.layer.setValue(completion, forKey: "completionHandler")
             
             optionsStackView.addArrangedSubview(button)
         }
@@ -198,9 +218,6 @@ public class ActionSheetManager {
         cancelButton.translatesAutoresizingMaskIntoConstraints = false
         cancelButton.addTarget(self, action: #selector(cancelButtonTapped(_:)), for: .touchUpInside)
         cancelButton.heightAnchor.constraint(equalToConstant: 55).isActive = true
-        
-        // Store completion handler in button for later use
-        cancelButton.layer.setValue(completion, forKey: "completionHandler")
         
         mainStackView.addArrangedSubview(cancelButton)
         
@@ -227,18 +244,14 @@ public class ActionSheetManager {
     // MARK: - Button Actions
     
     @objc private func itemButtonTapped(_ sender: UIButton) {
-        if let completion = sender.layer.value(forKey: "completionHandler") as? ActionSheetCompletionHandler {
-            hideActionSheet(selectedIndex: sender.tag, completion: completion)
-        }
+        hideActionSheet(selectedIndex: sender.tag)
     }
     
     @objc private func cancelButtonTapped(_ sender: UIButton) {
-        if let completion = sender.layer.value(forKey: "completionHandler") as? ActionSheetCompletionHandler {
-            hideActionSheet(selectedIndex: -1, completion: completion) // -1 indicates cancel
-        }
+        hideActionSheet(selectedIndex: -1) // -1 indicates cancel
     }
     
     @objc private func backgroundTapped() {
-        hideActionSheet(selectedIndex: -1, completion: nil) // -1 indicates cancel
+        hideActionSheet(selectedIndex: -1) // -1 indicates cancel
     }
 }

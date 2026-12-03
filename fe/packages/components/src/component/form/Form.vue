@@ -65,12 +65,23 @@ function handleEvent(event, formType) {
 	// 转发过来的这个事件的 currentTarget 还停在触发它的那个 button 上。
 	const currentTarget = rootRef.value
 	if (formType === 'submit') {
+		const submitter = event?.currentTarget || event?.target
+		const submitTarget = submitter
+			? {
+					id: submitter.id || '',
+					dataset: { ...submitter.dataset, ...submitter._ds },
+					offsetLeft: submitter.offsetLeft || 0,
+					offsetTop: submitter.offsetTop || 0,
+				}
+			: {}
 		triggerEvent('submit', {
 			event,
 			info,
 			currentTarget,
 			detail: {
 				value: readFormValues(),
+				target: submitTarget,
+				formId: '',
 			},
 		})
 	}

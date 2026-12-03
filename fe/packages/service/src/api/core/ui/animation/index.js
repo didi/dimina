@@ -202,7 +202,7 @@ class Animation {
 		return this
 	}
 
-	scale(x = 1, y = 1) {
+	scale(x = 1, y = x) {
 		this.currentStepAnimates.push({
 			type: 'scale',
 			args: [x, y],
@@ -301,6 +301,14 @@ class Animation {
 	translateY(translation = 0) {
 		this.currentStepAnimates.push({
 			type: 'translateY',
+			args: [translation],
+		})
+		return this
+	}
+
+	translateZ(translation = 0) {
+		this.currentStepAnimates.push({
+			type: 'translateZ',
 			args: [translation],
 		})
 		return this

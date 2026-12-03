@@ -128,5 +128,53 @@ extension DMPUIIntegrationTests {
             try await settleAnimations(expectingHidden: true)
             #expect(windows().isEmpty)
         }
+
+        @Test func showActionSheetRejectsEmptyAndOverSixItems() {
+            var emptyCallbacks: [(DMPBridgeCallbackType, String)] = []
+            _ = api.showActionSheet(DMPBridgeParam(value: ["itemList": []]), env) { result, type in
+                emptyCallbacks.append((type, result.get("errMsg") as? String ?? ""))
+            }
+            #expect(emptyCallbacks.contains { $0.0 == .fail && $0.1.contains("itemList is empty") })
+
+            var tooManyCallbacks: [(DMPBridgeCallbackType, String)] = []
+            _ = api.showActionSheet(
+                DMPBridgeParam(value: ["itemList": ["1", "2", "3", "4", "5", "6", "7"]]),
+                env
+            ) { result, type in
+                tooManyCallbacks.append((type, result.get("errMsg") as? String ?? ""))
+            }
+            #expect(tooManyCallbacks.contains { $0.0 == .fail && $0.1.contains("itemList should not be large than 6") })
+        }
+
+        @Test func showActionSheetCancelInvokesFailCancelAndRendersAlertText() async throws {
+            var callbacks: [(DMPBridgeCallbackType, String)] = []
+            _ = api.showActionSheet(
+                DMPBridgeParam(value: ["itemList": ["A", "B"], "alertText": "请选择操作"]),
+                env
+            ) { result, type in
+                callbacks.append((type, result.get("errMsg") as? String ?? ""))
+            }
+            await drainMainQueue()
+            try await settleAnimations()
+
+            let sheetWindow = try #require(windows().first { contains($0, title: "请选择操作") })
+            func findButton(in view: UIView, title: String) -> UIButton? {
+                if let button = view as? UIButton, button.title(for: .normal) == title {
+                    return button
+                }
+                for subview in view.subviews {
+                    if let found = findButton(in: subview, title: title) {
+                        return found
+                    }
+                }
+                return nil
+            }
+            let cancelButton = try #require(findButton(in: sheetWindow, title: "取消"))
+            cancelButton.sendActions(for: .touchUpInside)
+
+            try await settleAnimations(expectingHidden: true)
+            #expect(!callbacks.contains { $0.0 == .success })
+            #expect(callbacks.contains { $0.0 == .fail && $0.1 == "showActionSheet:fail cancel" })
+        }
     }
 }

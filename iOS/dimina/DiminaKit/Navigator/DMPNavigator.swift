@@ -604,6 +604,9 @@ public class DMPNavigator: NSObject {
 
     /// wx.navigateBack preserves the first mini-program page.
     @MainActor
+    var pageCount: Int { pageRecords.count }
+
+    @MainActor
     var hasPreviousPage: Bool { pageRecords.count > 1 }
 
     @MainActor

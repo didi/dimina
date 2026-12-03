@@ -627,6 +627,14 @@
 	transform: translateY(100%);
 	transition: transform 0.2s;
 	padding-bottom: env(safe-area-inset-bottom, 12px);
+	.dimina-action-sheet-alert {
+	  padding: 14px 16px;
+	  text-align: center;
+	  font-size: 13px;
+	  color: #888;
+	  border-bottom: 1px solid #f2f2f2;
+	  background: #fff;
+	}
 	.dimina-action-sheet-item {
 	  padding: 18px 0;
 	  text-align: center;

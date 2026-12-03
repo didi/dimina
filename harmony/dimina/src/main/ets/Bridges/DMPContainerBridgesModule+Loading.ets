@@ -16,6 +16,7 @@ export default class DMPContainerBridgesModuleLoading extends DMPContainerBridge
       return
     }
     record.showLoadingTitle = data.get('title') ?? '加载中...'
+    record.showLoadingMask = data.getBoolean('mask') ?? false
     record.isShowLoading = true
     // Commit state before success so a callback can immediately call hideLoading.
     if (callback) this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'showLoading:ok' }))
@@ -28,6 +29,7 @@ export default class DMPContainerBridgesModuleLoading extends DMPContainerBridge
       return
     }
     record.isShowLoading = false
+    record.showLoadingMask = false
     if (callback) this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'hideLoading:ok' }))
   }
 }

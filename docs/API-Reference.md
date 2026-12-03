@@ -268,6 +268,10 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | openDocument                     | ✓       | ✓   | ✓       | ✗   |
 | 基础 - 应用事件 | onError                         | ✓       | ✓   | ✓       | ✓   |
 |               | offError                         | ✓       | ✓   | ✓       | ✓   |
+|               | onUnhandledRejection             | ✓       | ✓   | ✓       | ✓   |
+|               | offUnhandledRejection            | ✓       | ✓   | ✓       | ✓   |
+|               | onPageNotFound                   | ✓       | ✓   | ✓       | ✓   |
+|               | offPageNotFound                  | ✓       | ✓   | ✓       | ✓   |
 |               | onAppShow                        | ✓       | ✓   | ✓       | ✓   |
 |               | offAppShow                       | ✓       | ✓   | ✓       | ✓   |
 |               | onAppHide                        | ✓       | ✓   | ✓       | ✓   |
@@ -333,6 +337,10 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | hideLoading                      | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 导航栏 | setNavigationBarTitle            | ✓       | ✓   | ✓       | ✓   |
 |               | setNavigationBarColor            | ✓       | ✓   | ✓       | ✓   |
+|               | showNavigationBarLoading         | ✗       | ✗   | ✗       | ✓   |
+|               | hideNavigationBarLoading         | ✗       | ✗   | ✗       | ✓   |
+|               | enableAlertBeforeUnload          | ✗       | ✗   | ✗       | ✓   |
+|               | disableAlertBeforeUnload         | ✗       | ✗   | ✗       | ✓   |
 | 界面 - 滚动   | pageScrollTo                     | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 下拉刷新 | startPullDownRefresh             | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 下拉刷新 | stopPullDownRefresh              | ✓       | ✓   | ✓       | ✓   |
@@ -440,6 +448,10 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | clearStorage                     | ✓       | ✓   | ✓       | ✓   |
 |               | getStorageInfoSync               | ✓       | ✓   | ✓       | ✗   |
 |               | getStorageInfo                   | ✓       | ✓   | ✓       | ✓   |
+|               | batchSetStorageSync              | ✓       | ✓   | ✓       | ✗   |
+|               | batchGetStorageSync              | ✓       | ✓   | ✓       | ✗   |
+|               | batchSetStorage                  | ✓       | ✓   | ✓       | ✓   |
+|               | batchGetStorage                  | ✓       | ✓   | ✓       | ✓   |
 | 媒体 - 图片   | saveImageToPhotosAlbum           | ✓       | ✓   | ✓       | ✗   |
 |               | previewImage                     | ✓       | ✓   | ✓       | ✗   |
 |               | getImageInfo                     | ✓       | ✓   | ✓       | ✓   |

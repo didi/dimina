@@ -3,12 +3,39 @@ import { invokeAPI } from '@/api/common'
 import { createNavigationEventChannel, takeOpenerEventChannel } from '@/core/event-channel'
 import router from '@/core/router'
 
+function hasRouteCallback(opts) {
+	if (!opts || typeof opts !== 'object') return false
+	return ['success', 'fail', 'complete'].some(key => typeof opts[key] === 'function' || (typeof opts[key] === 'string' && opts[key].length > 0))
+}
+
+function failInvalidRouteUrl(name, opts) {
+	const rawUrl = opts && typeof opts === 'object' ? opts.url : undefined
+	const typeName = rawUrl === undefined ? 'Undefined' : rawUrl === null ? 'Null' : typeof rawUrl
+	const errMsg = typeof rawUrl === 'string'
+		? `${name}:fail invalid url ""`
+		: `${name}:fail parameter error: parameter.url should be String instead of ${typeName};`
+	const error = { errMsg }
+	if (hasRouteCallback(opts)) {
+		if (typeof opts.fail === 'function') opts.fail(error)
+		if (typeof opts.complete === 'function') opts.complete(error)
+		return
+	}
+	return Promise.reject(error)
+}
+
+function isValidRouteUrl(opts) {
+	return Boolean(opts && typeof opts === 'object' && typeof opts.url === 'string' && opts.url.trim().length > 0)
+}
+
 /**
  * 跳转到 tabBar 页面，并关闭其他所有非 tabBar 页面
  * https://developers.weixin.qq.com/miniprogram/dev/api/route/wx.switchTab.html
  * @param {*} opts
  */
 export function switchTab(opts) {
+	if (!isValidRouteUrl(opts)) {
+		return failInvalidRouteUrl('switchTab', opts)
+	}
 	const url = parsePath(router.getPageInfo().route, opts.url.split('?', 1)[0])
 	return invokeAPI('switchTab', { ...opts, url })
 }
@@ -19,8 +46,11 @@ export function switchTab(opts) {
  * @param {*} opts
  */
 export function reLaunch(opts) {
-	opts.url = parsePath(router.getPageInfo().route, opts.url)
-	return invokeAPI('reLaunch', opts)
+	if (!isValidRouteUrl(opts)) {
+		return failInvalidRouteUrl('reLaunch', opts)
+	}
+	const url = parsePath(router.getPageInfo().route, opts.url)
+	return invokeAPI('reLaunch', { ...opts, url })
 }
 
 /**
@@ -29,6 +59,9 @@ export function reLaunch(opts) {
  * @param {*} opts
  */
 export function redirectTo(opts) {
+	if (!isValidRouteUrl(opts)) {
+		return failInvalidRouteUrl('redirectTo', opts)
+	}
 	const url = parsePath(router.getPageInfo().route, opts.url)
 	return invokeAPI('redirectTo', { ...opts, url })
 }
@@ -39,6 +72,9 @@ export function redirectTo(opts) {
  * @param {*} opts
  */
 export function navigateTo(opts) {
+	if (!isValidRouteUrl(opts)) {
+		return failInvalidRouteUrl('navigateTo', opts)
+	}
 	const { events, success, fail, complete, ...params } = opts
 	params.url = parsePath(router.getPageInfo().route, opts.url)
 	const { id, channel } = createNavigationEventChannel(events)
@@ -51,7 +87,7 @@ export function navigateTo(opts) {
 		return result
 	}
 	try {
-		if (['success', 'fail', 'complete'].some(key => Object.hasOwn(opts, key))) {
+		if (hasRouteCallback(opts)) {
 			return invokeAPI('navigateTo', {
 				...params,
 				success(result) {

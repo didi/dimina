@@ -110,6 +110,7 @@ const props = defineProps({
 const { isHover, onHoverCancel, onHoverEnd, onHoverMove, onHoverStart } = useHover(props)
 
 const info = useInfo()
+const pagePath = inject('pagePath', info.path)
 function invokeNavigationAPI(apiName, params, event) {
 	const preservedEvent = { ...event, currentTarget: event.currentTarget, target: event.target }
 	invokeAPIWithCallback(apiName, {
@@ -127,7 +128,7 @@ function navigate(event) {
 		return
 	}
 	if (redirect) {
-		invokeNavigationAPI('redirectTo', { url: parsePath(info.path, url) }, event)
+		invokeNavigationAPI('redirectTo', { url: parsePath(pagePath, url) }, event)
 		return
 	}
 	if (target === 'miniProgram') {
@@ -153,19 +154,19 @@ function navigate(event) {
 
 	switch (openType) {
 		case 'navigate': {
-			invokeNavigationAPI('navigateTo', { url: parsePath(info.path, url) }, event)
+			invokeNavigationAPI('navigateTo', { url: parsePath(pagePath, url) }, event)
 			break
 		}
 		case 'redirect': {
-			invokeNavigationAPI('redirectTo', { url: parsePath(info.path, url) }, event)
+			invokeNavigationAPI('redirectTo', { url: parsePath(pagePath, url) }, event)
 			break
 		}
 		case 'switchTab': {
-			invokeNavigationAPI('switchTab', { url: parsePath(info.path, url) }, event)
+			invokeNavigationAPI('switchTab', { url: parsePath(pagePath, url) }, event)
 			break
 		}
 		case 'reLaunch': {
-			invokeNavigationAPI('reLaunch', { url: parsePath(info.path, url) }, event)
+			invokeNavigationAPI('reLaunch', { url: parsePath(pagePath, url) }, event)
 			break
 		}
 		case 'navigateBack': {

@@ -43,14 +43,7 @@ export function filterData(obj) {
 	}
 
 	return Object.entries(obj).reduce((acc, [key, value]) => {
-		if (key.startsWith('$')) {
-			// 过滤以 $ 开头的内部属性
-			return acc
-		}
-		else {
-			acc[key] = filterData(value)
-		}
-
+		acc[key] = filterData(value)
 		return acc
 	}, {})
 }

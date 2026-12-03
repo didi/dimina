@@ -1,4 +1,4 @@
-import { getDataFunctionReferenceId, isDataFunctionReference } from '@dimina/common'
+import { callback as callbackRegistry, getDataFunctionReferenceId, isDataFunctionReference } from '@dimina/common'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resolveDataFunction } from '../src/core/data-function'
 import { resetUpdateQueues } from '../src/core/update-queue'
@@ -55,6 +55,38 @@ describe('Skyline/exparser setData semantics', () => {
 			objectValue: { name: 'object-field' },
 		})
 		expect(warn).toHaveBeenCalledTimes(2)
+		warn.mockRestore()
+	})
+
+	it('skips undefined setData fields with WeChat warning without mutating data or firing observers', async () => {
+		const calls = []
+		const page = makePage({
+			observers: {
+				a(value) { calls.push(['a', value]) },
+				b(value) { calls.push(['b', value]) },
+			},
+		})
+		page.data = { a: 'keep', b: 1 }
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const done = vi.fn()
+
+		page.setData({ a: undefined, b: 2 }, done)
+
+		expect(page.data).toEqual({ a: 'keep', b: 2 })
+		expect(calls).toEqual([['b', 2]])
+		expect(warn).toHaveBeenCalledWith('Setting data field "a" to undefined is invalid.')
+
+		await Promise.resolve()
+		expect(sentMessages[0].body.updates[0].changes).toEqual([{ path: ['b'], value: 2 }])
+
+		const onlyUndefinedDone = vi.fn()
+		page.setData({ a: undefined }, onlyUndefinedDone)
+		expect(page.data.a).toBe('keep')
+		await Promise.resolve()
+		expect(sentMessages).toHaveLength(2)
+		expect(sentMessages[1].body.callbackIds).toHaveLength(1)
+		callbackRegistry.invoke(sentMessages[1].body.callbackIds[0])
+		expect(onlyUndefinedDone).toHaveBeenCalledTimes(1)
 		warn.mockRestore()
 	})
 

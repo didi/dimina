@@ -177,6 +177,7 @@ class DiminaActivity : ComponentActivity() {
     // State for ActionSheet
     private val showActionSheet = mutableStateOf(false)
     private val showMiniProgramMenu = mutableStateOf(false)
+    private var actionSheetTitle = ""
     private var actionTextColor = "#000000"
     private var actionSheetOptions = listOf<String>()
     private var actionSheetCallback: ((Int) -> Unit)? = null
@@ -387,8 +388,10 @@ class DiminaActivity : ComponentActivity() {
     fun showActionSheet(
         options: List<String>,
         itemColor: String = "#000000",
+        alertText: String = "",
         callback: (Int) -> Unit,
     ) {
+        actionSheetTitle = alertText
         actionTextColor = itemColor
         actionSheetOptions = options
         actionSheetCallback = callback
@@ -945,6 +948,8 @@ class DiminaActivity : ComponentActivity() {
         }
         homeButtonHiddenForPage.value = true
     }
+
+    fun pageStackSize(): Int = activityRegistry.snapshot(miniProgram.appId).size
 
     fun navigateBack(delta: Int = 1): Boolean =
         activityRegistry.navigateBack(miniProgram.appId, delta) { activity ->
@@ -1750,6 +1755,7 @@ class DiminaActivity : ComponentActivity() {
     ) {
         if (showActionSheet.value) {
             ActionSheet(
+                title = actionSheetTitle,
                 buttonLabelsColor = actionTextColor,
                 buttonLabels = actionSheetOptions,
                 onButtonClick = { index ->
@@ -1943,6 +1949,9 @@ class DiminaActivity : ComponentActivity() {
                             onSelected = { index ->
                                 visibleTabBarConfig.list.getOrNull(index)?.let { item ->
                                     switchTab(item.pagePath)
+                                    runOnUiThread {
+                                        getActiveBridge()?.onTabItemTap(index, item.pagePath, item.text)
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth()

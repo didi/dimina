@@ -54,3 +54,9 @@ const componentName = computed(() => {
 		<slot />
 	</component>
 </template>
+
+<style lang="scss">
+[data-dd-component-host][hidden] {
+	display: none !important;
+}
+</style>

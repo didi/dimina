@@ -67,9 +67,21 @@ final class DMPTabBarContainerController: UIViewController {
                   index < self.tabBarConfig.list.count
             else { return }
 
-            let targetPath = self.tabBarConfig.list[index].pagePath
+            let item = self.tabBarConfig.list[index]
             Task { @MainActor [weak self] in
-                await self?.navigator?.switchTab(to: targetPath)
+                await self?.navigator?.switchTab(to: item.pagePath)
+                guard let self, let app = self.app else { return }
+                let webViewId = self.tabPageRecords[index]?.webViewId ?? app.getCurrentWebViewId()
+                let msg = DMPMap([
+                    "type": "onTabItemTap",
+                    "body": [
+                        "bridgeId": webViewId,
+                        "index": index,
+                        "pagePath": item.pagePath,
+                        "text": item.text,
+                    ],
+                ])
+                DMPChannelProxy.containerToService(msg: msg, app: app)
             }
         }
     }

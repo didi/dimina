@@ -4,6 +4,7 @@
 
 import { transformRpx } from '@dimina/common'
 import { triggerEvent, useInfo } from '@/common/events'
+import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
 	/**
@@ -885,6 +886,9 @@ onMounted(() => {
 	startAutoplay() // 组件挂载后开始自动播放
 })
 
+const swiperRoot = ref(null)
+useTouchEvents(info, swiperRoot)
+
 onBeforeUnmount(() => {
 	stopAutoplay() // 组件卸载时停止自动播放
 	cancelAnimationFrame(rafId)
@@ -893,7 +897,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<div v-bind="$attrs" class="dd-swiper" :class="{ 'dd-swiper-skip-hidden': skipHiddenItemLayout }">
+	<div ref="swiperRoot" v-bind="$attrs" class="dd-swiper" :class="{ 'dd-swiper-skip-hidden': skipHiddenItemLayout }">
 		<div
 			class="dd-swiper-wrapper" :style="wrapperEventStyle"
 			:aria-label="Boolean(props.vertical) ? '可竖向滚动' : '可横向滚动'" @touchstart="startDrag"

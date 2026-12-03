@@ -17,6 +17,18 @@ const componentLifetimes = ['created', 'attached', 'ready', 'moved', 'detached',
 // 组件所在页面的生命周期
 const pageLifetimes = ['show', 'hide', 'resize', 'routeDone']
 
+function decodeQueryValue(value) {
+	if (typeof value !== 'string') {
+		return value
+	}
+	try {
+		return decodeURIComponent(value)
+	}
+	catch {
+		return value
+	}
+}
+
 /**
  * https://developers.weixin.qq.com/miniprogram/dev/reference/api/Component.html
  */
@@ -25,17 +37,20 @@ export class Component {
 		this.initd = false
 		this.opts = opts
 		if (opts.targetInfo) {
-			this.id = opts.targetInfo.id
+			this.id = opts.targetInfo.id ?? ''
 			this.dataset = opts.targetInfo.dataset
 			this.__targetInfo__ = opts.targetInfo
 		}
 		this.is = opts.path
 		this.route = opts.path
 		this.query = opts.query
+		if (!module.isComponent) {
+			this.options = cloneDeep(opts.query || {})
+		}
 		this.renderer = 'webview'
 		this.bridgeId = opts.bridgeId
-		if (!this.id) {
-			this.id = opts.bridgeId
+		if (this.id === undefined) {
+			this.id = module.isComponent ? '' : opts.bridgeId
 		}
 		this.behaviors = module.behaviors
 		this.data = cloneDeep(module.noReferenceData)
@@ -95,6 +110,26 @@ export class Component {
 					this.__initialPropertyChanges__.push({
 						propertyName: key,
 						oldValue: undefined,
+						path: [key],
+						value,
+					})
+				}
+			}
+		}
+		else if (Object.keys(this.__propertySchemas__).length > 0) {
+			const pageQuery = this.opts.query || {}
+			for (const [key, schema] of Object.entries(this.__propertySchemas__)) {
+				const absentValue = resolvePropertyValue(schema, undefined, { absent: true })
+				this.data[key] = absentValue
+				if (Object.prototype.hasOwnProperty.call(pageQuery, key)) {
+					const decoded = decodeQueryValue(pageQuery[key])
+					const value = this.normalizePropertyValue(key, decoded, {
+						applyFilter: false,
+					})
+					this.__initialPropertyValues__[key] = value
+					this.__initialPropertyChanges__.push({
+						propertyName: key,
+						oldValue: absentValue,
 						path: [key],
 						value,
 					})
@@ -258,26 +293,30 @@ export class Component {
 		}
 
 		if (!this.initd) {
-			this.__pendingInitSetDataCallbacks__.push(...update.callbacks)
+			if (update.hasRenderWork !== false) {
+				this.__pendingInitSetDataCallbacks__.push(...update.callbacks)
+			}
 			invokePropertyChanges(this, update.propertyChanges)
 			return
 		}
 
-		// 同步更新子组件的 properties，确保与微信小程序时序一致
-		const syncedChildren = syncUpdateChildrenProps(this, runtime.instances[this.bridgeId], update.changedData, update.changes)
+		if (update.hasRenderWork !== false) {
+			// 同步更新子组件的 properties，确保与微信小程序时序一致
+			const syncedChildren = syncUpdateChildrenProps(this, runtime.instances[this.bridgeId], update.changedData, update.changes)
 
-		enqueueUpdate(
-			this.bridgeId,
-			this.__id__,
-			update.changedData,
-			createUpdateCallback(this, update.callbacks),
-			update.changes,
-			syncedChildren,
-		)
+			enqueueUpdate(
+				this.bridgeId,
+				this.__id__,
+				update.changedData,
+				createUpdateCallback(this, update.callbacks),
+				update.changes,
+				syncedChildren,
+			)
 
-		syncedChildren.forEach(({ child, data }) => {
-			enqueueUpdate(this.bridgeId, child.__id__, data, undefined, [], [])
-		})
+			syncedChildren.forEach(({ child, data }) => {
+				enqueueUpdate(this.bridgeId, child.__id__, data, undefined, [], [])
+			})
+		}
 
 		// exparser runs property observers after the data observer/update phase.
 		invokePropertyChanges(this, update.propertyChanges)
@@ -341,7 +380,7 @@ export class Component {
 	}
 
 	#invokeInitialPropertyObservers() {
-		if (!this.__isComponent__ || !this.__info__.properties || this.__initialPropertyObserversInvoked__) {
+		if (!this.__info__.properties || this.__initialPropertyObserversInvoked__) {
 			return
 		}
 
@@ -377,6 +416,8 @@ export class Component {
 		else {
 			// 使用 Component 构造器创建的页面生命周期
 			this.componentCreated()
+			this.#applyInitialProperties()
+			this.#invokeInitialPropertyObservers()
 			// Component 构造的页面根实例在页面节点树创建阶段进入 attached。
 			this.componentAttached()
 
@@ -495,7 +536,24 @@ export class Component {
 	}
 
 	getPageId() {
+		if (this.__isComponent__) {
+			return this.__pageId__ || runtime.getPageInstance(this.bridgeId)?.__id__ || this.__id__
+		}
 		return this.__id__
+	}
+
+	getTabBar(callback) {
+		const pageId = this.getPageId()
+		const instances = Object.values(runtime.instances[this.bridgeId] || {})
+		const tabBar = instances.find(item =>
+			item?.__isComponent__
+			&& item.__isCustomTabBar__
+			&& isChildComponent(item, pageId, instances),
+		) || null
+		if (isFunction(callback)) {
+			callback(tabBar)
+		}
+		return tabBar
 	}
 
 	/**

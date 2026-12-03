@@ -498,9 +498,27 @@ function publishInput(event) {
 			keyCode: keyCode.value,
 		},
 		success: (data) => {
-			const nextValue = data.value ?? data
-			applyExternalValue(nextValue)
-			emit('update:value', nextValue)
+			if (data === undefined || data === null) {
+				return
+			}
+			if (typeof data === 'object') {
+				if (data.value !== undefined) {
+					applyExternalValue(data.value)
+					emit('update:value', data.value)
+				}
+				if (typeof data.cursor === 'number') {
+					nextTick(() => {
+						const el = textareaRef.value
+						if (el && typeof el.setSelectionRange === 'function') {
+							const pos = Math.max(0, Math.min(data.cursor, String(el.value).length))
+							el.setSelectionRange(pos, pos)
+						}
+					})
+				}
+				return
+			}
+			applyExternalValue(data)
+			emit('update:value', data)
 		},
 	})
 }

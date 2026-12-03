@@ -55,6 +55,23 @@ import org.json.JSONObject
 private const val MODAL_MAX_HEIGHT_FRACTION = 0.9f
 private val MODAL_DIVIDER_COLOR = Color.Black.copy(alpha = 0.1f)
 private val MODAL_DIVIDER_THICKNESS = 0.5.dp
+internal const val MAX_ACTION_SHEET_ITEMS = 6
+
+internal fun parseActionSheetItems(params: JSONObject): Result<List<String>> {
+    val itemList = params.optJSONArray("itemList")
+    val list = itemList?.let {
+        (0 until it.length()).map { index -> it.getString(index) }
+    } ?: emptyList()
+    if (list.isEmpty()) {
+        return Result.failure(IllegalArgumentException("itemList is empty"))
+    }
+    if (list.size > MAX_ACTION_SHEET_ITEMS) {
+        return Result.failure(
+            IllegalArgumentException("parameter error: itemList should not be large than $MAX_ACTION_SHEET_ITEMS")
+        )
+    }
+    return Result.success(list)
+}
 
 /**
  * Author: Doslin
@@ -89,7 +106,7 @@ class InteractionApi : BaseApiHandler() {
     ): APIResult {
         return when (apiName) {
             SHOW_TOAST -> {
-                val title = params.getString("title") // Required
+                val title = params.optString("title", "")
                 val icon = params.optString("icon", "success") // Optional, default "success"
                 val duration = params.optInt("duration", 1500) // Optional, default 1500
                 val mask = params.optBoolean("mask", false) // Optional, default false
@@ -138,7 +155,7 @@ class InteractionApi : BaseApiHandler() {
             }
 
             SHOW_LOADING -> {
-                val title = params.getString("title") // Required
+                val title = params.optString("title", "")
                 val mask = params.optBoolean("mask", false) // Optional, default false
                 showToast(
                     context = activity,
@@ -170,12 +187,12 @@ class InteractionApi : BaseApiHandler() {
 
             SHOW_ACTION_SHEET-> {
                 val itemColor = params.optString("itemColor", "#000000")
-                val itemList = params.optJSONArray("itemList")
-                val list = itemList?.let {
-                    (0 until it.length()).map { index -> it.getString(index) }
-                } ?: emptyList<String>()
+                val alertText = params.optString("alertText", "")
+                val list = parseActionSheetItems(params).getOrElse { error ->
+                    return ApiUtils.createErrorResponse(apiName, error.message ?: "invalid itemList")
+                }
 
-                activity.showActionSheet(list, itemColor) { index ->
+                activity.showActionSheet(list, itemColor, alertText) { index ->
                     if (index == -1) {
                         val resultData = JSONObject().apply {
                             put("errMsg", "$SHOW_ACTION_SHEET:fail cancel")

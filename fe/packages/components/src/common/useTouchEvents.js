@@ -1,3 +1,4 @@
+import { hasCaptureEvent, hasCatchEvent } from './events'
 import { attachTouchEvents } from './touchGestures'
 
 /**
@@ -20,9 +21,9 @@ export function useTouchEvents(info, elementRef, options = {}) {
 	let installedElement = null
 	let pendingReinstall = false
 
-	const currentCatchSignature = () => ['touchstart', 'touchmove', 'touchend', 'touchcancel']
-		.map(type => Boolean(info.attrs?.[`catch${type}`] || info.attrs?.[`catch:${type}`]))
-		.join(':')
+	const currentCatchSignature = () => ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'tap']
+		.map(type => `${hasCatchEvent(info, type)}:${hasCaptureEvent(info, type)}`)
+		.join('|')
 
 	const install = () => {
 		if (!elementRef.value) return

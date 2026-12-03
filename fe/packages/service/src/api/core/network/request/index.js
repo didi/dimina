@@ -16,20 +16,19 @@ function decodeBinaryResponse(response) {
 function normalizeQuery(options) {
 	if (!options || typeof options.url !== 'string') return options
 	const method = (options.method || 'GET').toUpperCase()
-	if (!['GET', 'HEAD', 'DELETE'].includes(method)
+	if (method !== 'GET'
 		|| Object.prototype.toString.call(options.data) !== '[object Object]') return options
 
-	// Normalize once before the bridge so every host receives the same URL and no body.
+	// WeChat only converts object data into query string for GET; DELETE and
+	// other methods preserve data in the request body.
 	const pairs = []
 	for (const [key, value] of Object.entries(options.data)) {
-		if (method === 'GET' && value !== null && typeof value === 'object') {
+		if (value !== null && typeof value === 'object') {
 			pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(JSON.stringify(value))}`)
 			continue
 		}
-		for (const item of Array.isArray(value) ? value : [value]) {
-			if (item !== null && item !== undefined) {
-				pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(item))}`)
-			}
+		if (value !== null && value !== undefined) {
+			pairs.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`)
 		}
 	}
 

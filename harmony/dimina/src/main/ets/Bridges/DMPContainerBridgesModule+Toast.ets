@@ -12,41 +12,60 @@ export class DMPContainerBridgesModuleToast extends DMPContainerBridgesModule {
     return ['showToast', 'hideToast'];
   }
 
-  showToast(data: DMPMap, callback: DMPBridgeCallback) {
-    let duration: number = parseInt(data.get('duration')) / 1000.0;
-    if (duration < 0 || duration > 1000) {
-      duration = 1.5;
+  private dismissActiveLoading(webViewId?: number) {
+    const record = (webViewId && webViewId > 0
+      ? this.app?.navigatorManager?.getPageRecordById(webViewId)
+      : undefined) ?? this.app?.navigatorManager?.getActivePageRecord?.();
+    if (record) {
+      record.isShowLoading = false;
+      record.showLoadingMask = false;
     }
+  }
+
+  showToast(data: DMPMap, callback: DMPBridgeCallback, webViewId?: number) {
+    const rawDuration = data.getNumber('duration');
+    const duration: number = typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration >= 0
+      ? rawDuration
+      : 1500;
+    const title: string = data.getString('title') ?? '';
+
+    this.dismissActiveLoading(webViewId);
 
     if (deviceInfo.sdkApiVersion >= 18) {
       promptAction.openToast({
-        message: data.get('title'),
+        message: title,
         duration: duration,
         alignment: Alignment.Center,
       }).then((toastId: number) => {
         this.toastId = toastId;
-        this.invokeSuccessCallback(callback, null)
+        this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'showToast:ok' }))
       }).catch((error: BusinessError) => {
         this.invokeFailureCallback(callback, null, error.message)
       })
     } else {
       promptAction.showToast({
-        message: data.get('title'),
+        message: title,
         duration: duration,
         alignment: Alignment.Center,
       })
-      this.invokeSuccessCallback(callback, null)
+      this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'showToast:ok' }))
     }
   }
 
-  hideToast(_data: DMPMap, callback: DMPBridgeCallback) {
+  hideToast(_data: DMPMap, callback: DMPBridgeCallback, webViewId?: number) {
+    this.dismissActiveLoading(webViewId);
     if (deviceInfo.sdkApiVersion >= 18) {
       try {
-        promptAction.closeToast(this.toastId);
-        this.invokeSuccessCallback(callback, null)
+        if (this.toastId) {
+          promptAction.closeToast(this.toastId);
+          this.toastId = 0;
+        }
+        this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'hideToast:ok' }))
       } catch (error) {
         this.invokeFailureCallback(callback, null, error.message)
       }
+    } else {
+      this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'hideToast:ok' }))
     }
   }
 }

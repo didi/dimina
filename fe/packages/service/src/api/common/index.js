@@ -21,70 +21,52 @@ const hostEnvResolvers = {
 }
 
 const promiseUnsupportedApis = new Set([
+	'applyUpdate',
+	'canIUse',
 	'connectSocket',
 	'downloadFile',
+	'getAppAuthorizeSetting',
+	'getAppBaseInfo',
+	'getBackgroundAudioManager',
+	'getDeviceInfo',
+	'getEnv',
+	'getFileSystemManager',
+	'getLogManager',
+	'getMenuButtonBoundingClientRect',
+	'getPerformance',
+	'getRealtimeLogManager',
+	'getRecorderManager',
+	'getSystemSetting',
+	'getUpdateManager',
+	'getWindowInfo',
 	'loadSubpackage',
 	'preDownloadSubpackage',
+	'reportAnalytics',
+	'reportEvent',
+	'reportMonitor',
+	'reportPerformance',
 	'request',
 	'uploadFile',
 ])
 
-const optionalParamPromiseApis = new Set([
-	'FileSystemManager.getSavedFileList',
-	'clearStorage',
-	'closeSocket',
-	'chooseImage',
-	'chooseMedia',
-	'chooseVideo',
-	'closeBluetoothAdapter',
-	'exitMiniProgram',
-	'getClipboardData',
-	'getBluetoothAdapterState',
-	'getBluetoothDevices',
-	'getLocation',
-	'getNetworkType',
-	'getPrivacySetting',
-	'getStorageInfo',
-	'getSystemInfo',
-	'getSystemInfoAsync',
-	'getUserInfo',
-	'hideKeyboard',
-	'hideLoading',
-	'hideShareMenu',
-	'hideTabBar',
-	'hideToast',
-	'login',
-	'navigateBack',
-	'navigateBackMiniProgram',
-	'openAppAuthorizeSetting',
-	'openBluetoothAdapter',
-	'openSetting',
-	'openSystemBluetoothSetting',
-	'showNavigationBarLoading',
-	'showShareMenu',
-	'showTabBar',
-	'startPullDownRefresh',
-	'startRecord',
-	'stopPullDownRefresh',
-	'stopBluetoothDevicesDiscovery',
-	'stopLocationUpdate',
-	'stopRecord',
-	'vibrateLong',
-	'vibrateShort',
-])
+const nonPromiseApiPattern = /^(?:[A-Za-z]+\.)?(?:on|off|create)[A-Z]/
 
-function hasCallbackField(data) {
-	return Object.prototype.hasOwnProperty.call(data, 'success')
-		|| Object.prototype.hasOwnProperty.call(data, 'fail')
-		|| Object.prototype.hasOwnProperty.call(data, 'complete')
+function hasCallbackValue(value) {
+	return isFunction(value) || (typeof value === 'string' && value.length > 0)
 }
 
-function canReturnPromise(name, data) {
-	if (promiseUnsupportedApis.has(name) || (typeof name === 'string' && name.endsWith('Sync'))) {
+function hasCallbackField(data) {
+	return hasCallbackValue(data.success)
+		|| hasCallbackValue(data.fail)
+		|| hasCallbackValue(data.complete)
+}
+
+function canReturnPromise(name) {
+	if (typeof name !== 'string') {
 		return false
 	}
-	if (data === undefined) {
-		return optionalParamPromiseApis.has(name)
+	if (promiseUnsupportedApis.has(name) || name.endsWith('Sync') || nonPromiseApiPattern.test(name)) {
+		return false
 	}
 	return true
 }
@@ -300,7 +282,7 @@ export function invokeAPI(name, data, target = 'container', allowPromise = true)
 		}
 	}
 	else {
-		const { keep, ...rest } = data
+		const { keep, success: _success, fail: _fail, complete: _complete, ...rest } = data
 		delete rest.evtId
 		if (!keep && allowPromise && canReturnPromise(name, data)) {
 			params = { ...rest }

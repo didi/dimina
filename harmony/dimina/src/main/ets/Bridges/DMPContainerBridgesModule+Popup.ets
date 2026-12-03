@@ -36,11 +36,11 @@ export class DMPContainerBridgesModulePopUp extends DMPContainerBridgesModule {
       confirmColor: data.getString('confirmColor') ?? '#576B95',
       cancel: () => {
         unblockPage()
-        this.invokeSuccessCallback(callback, new DMPMap({ "cancel": true }))
+        this.invokeSuccessCallback(callback, new DMPMap({ "confirm": false, "cancel": true, "errMsg": "showModal:ok" }))
       },
       confirm: () => {
         unblockPage()
-        this.invokeSuccessCallback(callback, new DMPMap({ "confirm": true }))
+        this.invokeSuccessCallback(callback, new DMPMap({ "confirm": true, "cancel": false, "errMsg": "showModal:ok" }))
       },
       fail: () => {
         unblockPage()

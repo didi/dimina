@@ -194,7 +194,7 @@ function transformRpx(styleText) {
 		return styleText
 	}
 
-	return styleText.replace(/([+-]?(?:\d+(?:\.\d+)?|\.\d+))rpx/g, (_, pixel) => {
+	return styleText.replace(/(?<![a-zA-Z0-9_.-])([+-]?(?:\d+(?:\.\d+)?|\.\d+))rpx(?![a-zA-Z0-9_-])/g, (_, pixel) => {
 		const viewportWidth = Number((Number(pixel) / 7.5).toFixed(6))
 		return `${Object.is(viewportWidth, -0) ? 0 : viewportWidth}vw`
 	})

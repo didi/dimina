@@ -42,3 +42,54 @@ it.each([
 		...(name === 'navigateTo' && { eventChannelId: expect.any(String) }),
 	})
 })
+
+it('does not mutate caller options in reLaunch', () => {
+	vi.spyOn(router, 'getPageInfo').mockReturnValue({ route: 'pages/detail/index' })
+	const options = Object.freeze({ url: '../home/index?from=1' })
+
+	expect(() => reLaunch(options)).not.toThrow()
+	expect(invokeAPI).toHaveBeenCalledWith('reLaunch', { url: 'pages/home/index?from=1' })
+	expect(options.url).toBe('../home/index?from=1')
+})
+
+it.each([
+	['switchTab', switchTab],
+	['reLaunch', reLaunch],
+	['redirectTo', redirectTo],
+	['navigateTo', navigateTo],
+])('rejects missing or non-string url for %s instead of throwing synchronously', async (name, invoke) => {
+	vi.spyOn(router, 'getPageInfo').mockReturnValue({ route: 'pages/detail/index' })
+
+	await expect(invoke()).rejects.toMatchObject({
+		errMsg: expect.stringContaining(`${name}:fail`),
+	})
+	await expect(invoke({ url: 123 })).rejects.toMatchObject({
+		errMsg: expect.stringContaining(`${name}:fail`),
+	})
+
+	const fail = vi.fn()
+	const complete = vi.fn()
+	const result = invoke({ url: '', fail, complete })
+	expect(result).toBeUndefined()
+	expect(fail).toHaveBeenCalledWith(expect.objectContaining({
+		errMsg: expect.stringContaining(`${name}:fail`),
+	}))
+	expect(complete).toHaveBeenCalledWith(expect.objectContaining({
+		errMsg: expect.stringContaining(`${name}:fail`),
+	}))
+	expect(invokeAPI).not.toHaveBeenCalled()
+})
+
+it('treats navigateTo with undefined callback fields as promise mode', async () => {
+	vi.spyOn(router, 'getPageInfo').mockReturnValue({ route: 'pages/detail/index' })
+	invokeAPI.mockResolvedValue({ errMsg: 'navigateTo:ok' })
+
+	const res = await navigateTo({ url: '../item/index', success: undefined, fail: undefined })
+	expect(res.errMsg).toBe('navigateTo:ok')
+	expect(res.eventChannel).toBeDefined()
+	expect(invokeAPI).toHaveBeenCalledWith('navigateTo', expect.objectContaining({
+		url: 'pages/item/index',
+		eventChannelId: expect.any(String),
+	}))
+	expect(invokeAPI.mock.calls[0][1]).not.toHaveProperty('success')
+})

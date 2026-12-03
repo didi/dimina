@@ -182,7 +182,7 @@ describe('globalApi enumerability contract', () => {
 	})
 
 	it('does not expose unimplemented application event listeners as callable APIs', () => {
-		const unimplementedEvents = ['onUnhandledRejection', 'onPageNotFound', 'onAppRoute']
+		const unimplementedEvents = ['onAppRoute']
 		registerEnumerableApiNames(unimplementedEvents)
 
 		for (const name of unimplementedEvents) {

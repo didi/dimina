@@ -2,6 +2,7 @@ import './core/webassembly'
 import { callback, uuid } from '@dimina/common'
 import { navigateBack, navigateTo, redirectTo, reLaunch, switchTab } from './api/core/route'
 import env from './core/env'
+import { emitPageNotFound, emitThemeChange } from './core/app-events'
 import { takeOpenerEventChannel } from './core/event-channel'
 import { emitGameTouch } from './core/game-events'
 import hostEnv from './core/host-env'
@@ -305,6 +306,21 @@ class Service {
 
 		this.message.on('onTabItemTap', (msg) => {
 			runtime.pageTabItemTap(msg)
+		})
+
+		this.message.on('pageNotFound', (msg) => {
+			emitPageNotFound(msg)
+		})
+
+		this.message.on('themeChange', (msg) => {
+			emitThemeChange(msg)
+		})
+
+		this.message.on('modelUpdate', ({ bridgeId, moduleId, path, value } = {}) => {
+			const instance = runtime.instances?.[bridgeId]?.[moduleId]
+			if (instance && typeof instance.setData === 'function' && typeof path === 'string' && path) {
+				instance.setData({ [path]: value })
+			}
 		})
 
 		// 组件所在页面路由动画完成时执行

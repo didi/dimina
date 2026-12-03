@@ -34,18 +34,75 @@ function useInfo() {
 	}
 }
 
+function getCaptureCatchHandler(attrs, type) {
+	return attrs[`capture-catch${type}`] || attrs[`capture-catch:${type}`]
+}
+
+function getCaptureMutBindHandler(attrs, type) {
+	return attrs[`capture-mut-bind${type}`] || attrs[`capture-mut-bind:${type}`]
+}
+
+function getCaptureBindHandler(attrs, type) {
+	return attrs[`capture-bind${type}`] || attrs[`capture-bind:${type}`]
+}
+
+function getMutBindHandler(attrs, type) {
+	return attrs[`mut-bind${type}`] || attrs[`mut-bind:${type}`]
+}
+
 /**
  * touchstart, touchmove, touchcancel, touchend, tap, longpress
  * @param {*} type
  * @param {*} any
  */
-function triggerEvent(type, { event, detail, info, success, currentTarget }) {
+function triggerEvent(type, { event, detail, info, success, currentTarget, capture = false }) {
 	if (!info.attrs) {
 		return
 	}
 
-	// 遍历一次attrs，分别获取bind和catch的处理方法
+	if (capture) {
+		const captureCatch = getCaptureCatchHandler(info.attrs, type)
+		if (captureCatch) {
+			event?.stopPropagation()
+			sendTriggerEvent(captureCatch, {
+				type,
+				detail,
+				info,
+				success,
+				event,
+				currentTarget,
+			})
+			return
+		}
+		const captureMutBind = getCaptureMutBindHandler(info.attrs, type)
+		if (captureMutBind && !event?.isMutBound?.()) {
+			event?.markMutBound?.()
+			sendTriggerEvent(captureMutBind, {
+				type,
+				detail,
+				info,
+				success,
+				event,
+				currentTarget,
+			})
+		}
+		const captureBind = getCaptureBindHandler(info.attrs, type)
+		if (captureBind) {
+			sendTriggerEvent(captureBind, {
+				type,
+				detail,
+				info,
+				success,
+				event,
+				currentTarget,
+			})
+		}
+		return
+	}
+
+	// 遍历一次attrs，分别获取bind、mut-bind和catch的处理方法
 	const bindHandler = info.attrs[`bind${type}`] || info.attrs[`bind:${type}`]
+	const mutBindHandler = getMutBindHandler(info.attrs, type)
 	const catchHandler = info.attrs[`catch${type}`] || info.attrs[`catch:${type}`]
 
 	// 如果有catch处理器，阻止冒泡并只执行catch
@@ -62,6 +119,18 @@ function triggerEvent(type, { event, detail, info, success, currentTarget }) {
 			currentTarget,
 		})
 		return
+	}
+
+	if (mutBindHandler && !event?.isMutBound?.()) {
+		event?.markMutBound?.()
+		sendTriggerEvent(mutBindHandler, {
+			type,
+			detail,
+			info,
+			success,
+			event,
+			currentTarget,
+		})
 	}
 
 	// 没有catch时，执行bind
@@ -226,18 +295,48 @@ function offEvent(eventName, callback) {
  */
 function hasEvent(info, eventType = 'tap') {
 	const attrs = info.attrs || {}
-	return !!(attrs[`bind${eventType}`] || attrs[`bind:${eventType}`] || attrs[`catch${eventType}`] || attrs[`catch:${eventType}`])
+	return !!(
+		attrs[`bind${eventType}`]
+		|| attrs[`bind:${eventType}`]
+		|| attrs[`catch${eventType}`]
+		|| attrs[`catch:${eventType}`]
+		|| attrs[`mut-bind${eventType}`]
+		|| attrs[`mut-bind:${eventType}`]
+		|| attrs[`capture-bind${eventType}`]
+		|| attrs[`capture-bind:${eventType}`]
+		|| attrs[`capture-catch${eventType}`]
+		|| attrs[`capture-catch:${eventType}`]
+		|| attrs[`capture-mut-bind${eventType}`]
+		|| attrs[`capture-mut-bind:${eventType}`]
+	)
 }
 
 /**
- * 检查元素是否有指定事件类型的catch属性，支持写法：catchtouchstart、catch:touchstart
+ * 检查元素是否有指定事件类型的catch属性，支持写法：catchtouchstart、catch:touchstart、capture-catch:touchstart
  * @param {object} info 组件信息对象
  * @param {string} eventType 事件类型，默认为 'tap'
  * @returns {boolean} 是否有catch属性
  */
 function hasCatchEvent(info, eventType = 'tap') {
 	const attrs = info.attrs || {}
-	return !!(attrs[`catch${eventType}`] || attrs[`catch:${eventType}`])
+	return !!(
+		attrs[`catch${eventType}`]
+		|| attrs[`catch:${eventType}`]
+		|| attrs[`capture-catch${eventType}`]
+		|| attrs[`capture-catch:${eventType}`]
+	)
+}
+
+function hasCaptureEvent(info, eventType = 'tap') {
+	const attrs = info.attrs || {}
+	return !!(
+		attrs[`capture-bind${eventType}`]
+		|| attrs[`capture-bind:${eventType}`]
+		|| attrs[`capture-catch${eventType}`]
+		|| attrs[`capture-catch:${eventType}`]
+		|| attrs[`capture-mut-bind${eventType}`]
+		|| attrs[`capture-mut-bind:${eventType}`]
+	)
 }
 
 // 全部由 useTouchEvents 统一派发的手势事件
@@ -252,4 +351,4 @@ function hasInteractionEvent(info) {
 	return INTERACTION_EVENTS.some(eventType => hasEvent(info, eventType))
 }
 
-export { hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerEvent, useInfo }
+export { hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerEvent, useInfo }

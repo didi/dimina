@@ -170,16 +170,31 @@ function transformTextInterpolation(text) {
 		return text
 	}
 
-	return text.replace(braceRegex, (match, bracePart) => {
-		if (!bracePart) {
-			return match
+	let output = ''
+	let staticStart = 0
+	let i = 0
+
+	while (i < text.length) {
+		if (text[i] === '{' && text[i + 1] === '{') {
+			const closeIndex = findClosingMustache(text, i)
+			if (closeIndex !== -1) {
+				if (i > staticStart) {
+					output += text.slice(staticStart, i)
+				}
+				output += `{{${addOptionalChaining(text.slice(i + 2, closeIndex).trim())}}}`
+				i = closeIndex + 2
+				staticStart = i
+				continue
+			}
 		}
-		const matchResult = bracePart.match(noBraceRegex)
-		if (!matchResult) {
-			return match
-		}
-		return `{{${addOptionalChaining(matchResult[1].trim())}}}`
-	})
+		i++
+	}
+
+	if (staticStart < text.length) {
+		output += text.slice(staticStart)
+	}
+
+	return output
 }
 
 const TEMPLATE_SCOPE_PROP = 'dimina-template-scope'
@@ -1265,7 +1280,7 @@ function getProps(attrs, tag, components, scopes, scope) {
 	const isCustomComponent = Boolean(components && components[tag])
 	// 用于记录属性绑定关系：{ 子组件属性名: 父组件数据路径 }
 	const propBindings = {}
-	const hasEventBindings = Object.keys(attrs).some(name => /^(?:capture-)?(?:bind|catch)(?::)?.+/.test(name))
+	const hasEventBindings = Object.keys(attrs).some(name => /^(?:capture-)?(?:mut-)?(?:bind|catch)(?::)?.+/.test(name))
 
 	// New packages use vw as the rpx transport unit. Keep that contract on the
 	// compiled node so PageMeta can distinguish them from legacy rem packages.
@@ -1379,28 +1394,65 @@ function getProps(attrs, tag, components, scopes, scope) {
 				value: parseSafeBraceExp(value),
 			})
 		}
-		else if ((name === 'value' && (tag === 'input' || tag === 'textarea'))
-			|| ((name === 'x' || name === 'y') && tag === 'movable-view')
-		) {
-			const parsedValue = parseSafeBraceExp(value)
-			const conditionExp = generateVModelTemplate(parsedValue)
-			if (conditionExp) {
-				// v-model 不支持表达式
+		else if (name.startsWith('model:') && name.length > 6) {
+			const propName = name.slice(6)
+			if (!isWrappedByBraces(value)) {
 				attrsList.push({
-					name: `:${name}`,
-					value: parsedValue,
-				})
-
-				attrsList.push({
-					name: `update:${name}`,
-					value: conditionExp,
+					name: propName,
+					value,
 				})
 			}
 			else {
+				const parsedValue = parseSafeBraceExp(value)
+				if (isCustomComponent && parsedValue && typeof parsedValue === 'string') {
+					propBindings[propName] = parsedValue
+				}
 				attrsList.push({
-					name: `v-model:${name}`,
+					name: `:${propName}`,
 					value: parsedValue,
 				})
+				const rawExpr = extractSingleMustacheExpression(value)
+				const safeUpdate = rawExpr ? buildSafeAssignableUpdate(rawExpr) : null
+				if (safeUpdate) {
+					attrsList.push({
+						name: `@update:${propName}`,
+						value: `${safeUpdate}; $syncModel?.(${serializeSingleQuotedString(rawExpr)}, $event)`,
+					})
+				}
+			}
+		}
+		else if ((name === 'value' && (tag === 'input' || tag === 'textarea'))
+			|| ((name === 'x' || name === 'y') && tag === 'movable-view')
+		) {
+			if (!isWrappedByBraces(value)) {
+				attrsList.push({
+					name,
+					value,
+				})
+			}
+			else {
+				const parsedValue = parseSafeBraceExp(value)
+				const rawExpr = extractSingleMustacheExpression(value)
+				if (rawExpr && isAssignableIdentifier(rawExpr)) {
+					attrsList.push({
+						name: `v-model:${name}`,
+						value: rawExpr,
+					})
+				}
+				else {
+					const safeMemberUpdate = rawExpr ? buildSafeAssignableUpdate(rawExpr) : null
+					const conditionExp = safeMemberUpdate || generateVModelTemplate(parsedValue)
+					attrsList.push({
+						name: `:${name}`,
+						value: parsedValue,
+					})
+					if (conditionExp) {
+						attrsList.push({
+							name: `@update:${name}`,
+							value: conditionExp,
+						})
+					}
+				}
 			}
 		}
 		else if (name.startsWith('data-')) {
@@ -1550,28 +1602,85 @@ function serializePropertyBindings(bindings, scopes = []) {
 	}).join(',') + '}'
 }
 
+const NON_ASSIGNABLE_IDENTIFIERS = new Set([
+	'true',
+	'false',
+	'null',
+	'undefined',
+	'NaN',
+	'Infinity',
+	'this',
+	'arguments',
+])
+
+function isAssignableIdentifier(expr) {
+	return typeof expr === 'string'
+		&& /^[A-Za-z_$][\w$]*$/.test(expr)
+		&& !NON_ASSIGNABLE_IDENTIFIERS.has(expr)
+}
+
+function isAssignableTarget(expr) {
+	if (typeof expr !== 'string') return false
+	const trimmed = expr.trim()
+	if (isAssignableIdentifier(trimmed)) return true
+	if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(trimmed)) {
+		return isAssignableIdentifier(trimmed.split('.')[0])
+	}
+	return false
+}
+
+function extractSingleMustacheExpression(value) {
+	if (typeof value !== 'string') return null
+	const trimmed = value.trim()
+	if (!trimmed.startsWith('{{')) return null
+	const closeIdx = findClosingMustache(trimmed, 0)
+	if (closeIdx !== trimmed.length - 2) return null
+	return trimmed.slice(2, closeIdx).trim()
+}
+
+function buildSafeAssignableUpdate(rawExpr) {
+	const trimmed = typeof rawExpr === 'string' ? rawExpr.trim() : ''
+	if (isAssignableIdentifier(trimmed)) {
+		return `${trimmed} = $event`
+	}
+	if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(trimmed)) {
+		const parts = trimmed.split('.')
+		if (!isAssignableIdentifier(parts[0])) return null
+		const parentGuard = parts.slice(0, -1).join('?.')
+		return `(${parentGuard} && (${trimmed} = $event))`
+	}
+	return null
+}
+
 function generateVModelTemplate(expression) {
+	if (typeof expression !== 'string') return false
 	let var1, var2, updateExpression
 
 	if (expression.includes('&&')) {
 		// 处理 "x && y"
-		[var1, var2] = expression.split('&&').map(v => v.trim())
+		const parts = expression.split('&&').map(v => v.trim())
+		if (parts.length !== 2) return false
+		;[var1, var2] = parts
+		if (!isAssignableTarget(var1) || !isAssignableTarget(var2)) return false
 		// 对于 x && y，x 为真时更新 y，x 为假时更新 x
 		updateExpression = `${var1} ? (${var2} = $event) : (${var1} = $event)`
 	}
 	else if (expression.includes('||')) {
 		// 处理 "x || y"
-		[var1, var2] = expression.split('||').map(v => v.trim())
+		const parts = expression.split('||').map(v => v.trim())
+		if (parts.length !== 2) return false
+		;[var1, var2] = parts
+		if (!isAssignableTarget(var1) || !isAssignableTarget(var2)) return false
 		// 对于 x || y，x 为真时更新 x，x 为假时更新 y
 		updateExpression = `${var1} ? (${var1} = $event) : (${var2} = $event)`
 	}
-	else if (expression.includes('?')) {
-		// 处理 "x ? x : y"
+	else if (expression.includes('?') && expression.includes(':')) {
+		// 处理 "cond ? a : b"
 		const parts = expression.split(/[?:]/).map(v => v.trim())
-		var1 = parts[0]
-		var2 = parts[2]
-		// 对于 x ? x : y，x 为真时更新 x，x 为假时更新 y
-		updateExpression = `${var1} ? (${var1} = $event) : (${var2} = $event)`
+		if (parts.length !== 3) return false
+		const [cond, truthyTarget, falsyTarget] = parts
+		if (!isAssignableTarget(truthyTarget) || !isAssignableTarget(falsyTarget)) return false
+		updateExpression = `${cond} ? (${truthyTarget} = $event) : (${falsyTarget} = $event)`
 	}
 	else {
 		return false
@@ -1682,55 +1791,84 @@ function resolveTemplateDependencyPath(workPath, ownerPath, src) {
 }
 
 /**
- * 将字符串内部的双引号进行替换
+ * 将 HTML 属性值内部的双引号转义为实体，避免破坏表达式内字符串字面量
  * @param {*} input
  */
 function escapeQuotes(input) {
-	return input.replace(/"/g, '\'')
+	return input.replace(/"/g, '&quot;')
 }
 
 /**
- * 判断字符串是不是被{{}}包裹
+ * 判断字符串是不是包含 {{}} 表达式
  * @param {*} str
  */
 function isWrappedByBraces(str) {
-	return /\{\{.*\}\}/.test(str)
+	return /\{\{[\s\S]*\}\}/.test(str)
 }
 
 function splitWithBraces(str) {
 	const result = []
 	let temp = ''
 	let inBraces = false
+	let braceDepth = 0
+	let quote = null
 
 	for (let i = 0; i < str.length; i++) {
 		const char = str[i]
 
-		// 如果遇到左大括号'{{'，进入大括号模式
-		if (char === '{' && i + 1 < str.length && str[i + 1] === '{') {
-			inBraces = true
-			temp += '{{' // 添加'{{'到temp
-			i++ // 跳过下一个字符（即另一个'{'）
-		}
-		// 如果遇到右大括号'}}'，退出大括号模式
-		else if (char === '}' && i + 1 < str.length && str[i + 1] === '}') {
-			inBraces = false
-			temp += '}}' // 添加'}}'到temp
-			i++ // 跳过下一个字符（即另一个'}'）
-		}
-		// 如果不在大括号内且遇到空格，则当前temp是一个分割部分
-		else if (!inBraces && char === ' ') {
-			if (temp) {
-				result.push(temp)
-				temp = '' // 重置temp以开始新的单词
+		if (inBraces) {
+			if (quote) {
+				if (char === '\\' && i + 1 < str.length) {
+					temp += char + str[i + 1]
+					i++
+					continue
+				}
+				if (char === quote) {
+					quote = null
+				}
+				temp += char
+				continue
+			}
+
+			if (char === '\'' || char === '"' || char === '`') {
+				quote = char
+				temp += char
+			}
+			else if (char === '{') {
+				braceDepth++
+				temp += char
+			}
+			else if (char === '}' && braceDepth > 0) {
+				braceDepth--
+				temp += char
+			}
+			else if (char === '}' && braceDepth === 0 && i + 1 < str.length && str[i + 1] === '}') {
+				inBraces = false
+				temp += '}}'
+				i++
+			}
+			else {
+				temp += char
 			}
 		}
-		// 否则，将字符添加到temp
+		else if (char === '{' && i + 1 < str.length && str[i + 1] === '{') {
+			inBraces = true
+			braceDepth = 0
+			quote = null
+			temp += '{{'
+			i++
+		}
+		else if (/\s/.test(char)) {
+			if (temp) {
+				result.push(temp)
+				temp = ''
+			}
+		}
 		else {
 			temp += char
 		}
 	}
 
-	// 如果temp还有剩余内容（即最后一个单词或在大括号内的内容），则将其添加到结果中
 	if (temp) {
 		result.push(temp)
 	}
@@ -1789,12 +1927,58 @@ function parseForExp(exp, attrs, captureIndex) {
 	return `(${item}, ${index}${captureIndex ? `, ${captureIndex}` : ''}) in ${listVariableName}`
 }
 
-// 使用正则表达式匹配{{}}内的内容，并放入第一个分组
-// 使用正则表达式匹配非{{}}内的内容，并放入第二个分组
-// 使用全局标志g，表示匹配所有符合条件的部分
-const braceRegex = /(\{\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}\})|([^{}]+)/g
-const noBraceRegex = /\{\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}\}/
 const lineTerminatorRegex = /[\r\n\u2028\u2029]/
+
+function serializeSingleQuotedString(str) {
+	const escaped = str
+		.replace(/\\/g, '\\\\')
+		.replace(/'/g, '\\\'')
+		.replace(/\r/g, '\\r')
+		.replace(/\n/g, '\\n')
+		.replace(/\t/g, '\\t')
+		.replace(/\u2028/g, '\\u2028')
+		.replace(/\u2029/g, '\\u2029')
+	return `'${escaped}'`
+}
+
+function findClosingMustache(exp, openIndex) {
+	let j = openIndex + 2
+	let braceDepth = 0
+	let quote = null
+
+	while (j < exp.length) {
+		const char = exp[j]
+		if (quote) {
+			if (char === '\\' && j + 1 < exp.length) {
+				j += 2
+				continue
+			}
+			if (char === quote) {
+				quote = null
+			}
+			j++
+			continue
+		}
+
+		if (char === '\'' || char === '"' || char === '`') {
+			quote = char
+		}
+		else if (char === '{') {
+			braceDepth++
+		}
+		else if (char === '}') {
+			if (braceDepth === 0 && exp[j + 1] === '}') {
+				return j
+			}
+			if (braceDepth > 0) {
+				braceDepth--
+			}
+		}
+		j++
+	}
+
+	return -1
+}
 
 // Preserve the old ternary grouping heuristic without restarting a regex
 // search at every character of a long expression.
@@ -1831,34 +2015,38 @@ function encodeReservedTemplateContextIdentifier(expression) {
  * @param {*} exp
  */
 function parseBraceExp(exp) {
-	// 定义两个数组，分别存放两个分组的匹配结果
-	// 使用exec方法，循环执行正则表达式，直到返回null为止
-	let result
-	const group = []
-	// eslint-disable-next-line no-cond-assign
-	while ((result = braceRegex.exec(exp))) {
-		// 如果第一个分组有匹配结果，移除 {{}}
-		if (result[1]) {
-			const matchResult = result[1].match(noBraceRegex)
+	if (!exp) {
+		return ''
+	}
 
-			if (matchResult) {
-				const statement = encodeReservedTemplateContextIdentifier(matchResult[1].trim())
-				if (hasTernaryPattern(statement)) {
-					// 三目表达式用 () 包裹，防止影响优先级
-					group.push(`(${statement})`)
+	const parts = []
+	let staticStart = 0
+	let i = 0
+
+	while (i < exp.length) {
+		if (exp[i] === '{' && exp[i + 1] === '{') {
+			const closeIndex = findClosingMustache(exp, i)
+			if (closeIndex !== -1) {
+				if (i > staticStart) {
+					parts.push(serializeSingleQuotedString(exp.slice(staticStart, i)))
 				}
-				else {
-					group.push(statement)
+				const statement = encodeReservedTemplateContextIdentifier(exp.slice(i + 2, closeIndex).trim())
+				if (statement) {
+					parts.push(hasTernaryPattern(statement) ? `(${statement})` : statement)
 				}
+				i = closeIndex + 2
+				staticStart = i
+				continue
 			}
 		}
-		// 如果第二个分组有匹配结果，内联字符串拼接
-		if (result[2]) {
-			group.push(`+'${result[2].replace(/'/g, '\\\'')}'+`)
-		}
+		i++
 	}
-	// 去掉字符串首尾的加号，返回转换后的字符串
-	return group.join('').replace(/^\+|\+$/g, '')
+
+	if (staticStart < exp.length) {
+		parts.push(serializeSingleQuotedString(exp.slice(staticStart)))
+	}
+
+	return parts.join('+')
 }
 
 /**

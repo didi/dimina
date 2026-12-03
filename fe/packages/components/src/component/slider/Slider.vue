@@ -301,11 +301,14 @@ function applyValue(event) {
 	return disV
 }
 
+const emit = defineEmits(['update:value'])
+
 function updateValue(event, eventType = 'changing') {
 	const disV = applyValue(event)
 	if (disV === null) {
 		return
 	}
+	emit('update:value', disV)
 
 	// 拖动过程中触发的事件（值未变化也照常上报，对齐微信 _onTrack 语义）
 	triggerEvent(eventType, {
@@ -330,6 +333,7 @@ function endDrag(event) {
 	if (disV === null || disV === startValue) {
 		return
 	}
+	emit('update:value', disV)
 
 	// 完成一次拖动后触发的事件
 	triggerEvent('change', {
@@ -351,6 +355,7 @@ function applyTapValue(event) {
 	if (disV === null || disV === previousValue) {
 		return
 	}
+	emit('update:value', disV)
 	triggerEvent('change', {
 		event: bridgeEvent(event),
 		info,

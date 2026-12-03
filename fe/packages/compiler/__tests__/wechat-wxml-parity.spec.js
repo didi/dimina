@@ -3,7 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { getPages, storeInfo } from '../src/env.js'
+import { getPageConfigInfo, getPages, storeInfo } from '../src/env.js'
 import { compileML } from '../src/core/view-compiler.js'
 
 // Execute the emitted AMD factories and render expressions, including WXS require.
@@ -226,5 +226,100 @@ describe('WeChat WXML compiler parity', () => {
 		})
 		const tree = modules.get('pages/home').render({ items: [1, '1', null] }, {})
 		expect(tree.children.map(node => node.props.key)).toEqual([1, '1', null])
+	})
+
+	it('compiles multi-line class, single braces, and double-quoted strings containing apostrophes', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': `<view class="a\n  {{active ? 'on' : 'off'}}\n  c" data-label="prefix {mid} {{name}}" title="{{ ok ? &quot;it's&quot; : 'no' }}">ok</view>`,
+		})
+		const tree = modules.get('pages/home').render({ active: true, name: 'wx', ok: true }, {})
+		expect(tree.props.class).toEqual(['a', 'on', 'c'])
+		expect(tree.props['data-label']).toBe('prefix {mid} wx')
+		expect(tree.props.title).toBe("it's")
+	})
+
+	it('records subpackage root metadata even when a subpackage page has no .json file', () => {
+		write('app.json', JSON.stringify({
+			pages: ['pages/home'],
+			subPackages: [{ root: 'pkgA', pages: ['detail/index'] }],
+		}))
+		write('project.config.json', JSON.stringify({ appid: 'wechat-parity' }))
+		write('pages/home.wxml', '<view>home</view>')
+		write('pkgA/detail/index.wxml', '<view>detail</view>')
+		storeInfo(tempDir)
+		expect(getPageConfigInfo()['pkgA/detail/index']).toEqual({ root: 'sub_pkgA' })
+	})
+
+	it('recognizes page-level styleIsolation values on pages and components', () => {
+		write('app.json', JSON.stringify({
+			pages: ['pages/home'],
+		}))
+		write('project.config.json', JSON.stringify({ appid: 'wechat-parity' }))
+		write('pages/home.json', JSON.stringify({
+			styleIsolation: 'page-isolated',
+			usingComponents: { 'c-box': '/components/box' },
+		}))
+		write('pages/home.wxml', '<c-box />')
+		write('components/box.json', JSON.stringify({
+			component: true,
+			styleIsolation: 'page-apply-shared',
+		}))
+		write('components/box.wxml', '<view />')
+		storeInfo(tempDir)
+		const { mainPages } = getPages()
+		expect(mainPages[0].styleIsolation).toBe('page-isolated')
+	})
+
+	it('compiles static, member-path, expression, and model:* bindings on input/textarea/movable-view', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': `
+				<view>
+					<input id="static" value="hello" />
+					<textarea id="expr" value="{{a || ''}}" />
+					<input id="member" value="{{form.name}}" />
+					<input id="cond" value="{{primary || secondary}}" />
+					<input id="twoway" model:value="{{username}}" />
+					<movable-view id="mv" x="10" y="{{pos.y}}" />
+				</view>
+			`,
+		})
+		const syncCalls = []
+		const ctx = {
+			a: '',
+			form: { name: 'Ada' },
+			primary: '',
+			secondary: 'fallback',
+			username: 'bob',
+			pos: { y: 24 },
+			$syncModel: (p, v) => syncCalls.push([p, v]),
+		}
+		const tree = modules.get('pages/home').render(ctx, {})
+		const children = tree.children.default()
+		const byId = Object.fromEntries(children.map(node => [node.props.id, node]))
+
+		expect(byId.static.props.value).toBe('hello')
+		expect(byId.expr.props.value).toBe('')
+		expect(byId.expr.props['onUpdate:value']).toBeUndefined()
+
+		expect(byId.member.props.value).toBe('Ada')
+		expect(typeof byId.member.props['onUpdate:value']).toBe('function')
+		byId.member.props['onUpdate:value']('Grace')
+		expect(ctx.form.name).toBe('Grace')
+
+		expect(byId.cond.props.value).toBe('fallback')
+		expect(typeof byId.cond.props['onUpdate:value']).toBe('function')
+		byId.cond.props['onUpdate:value']('updated')
+		expect(ctx.secondary).toBe('updated')
+
+		expect(byId.twoway.props.value).toBe('bob')
+		expect(typeof byId.twoway.props['onUpdate:value']).toBe('function')
+		byId.twoway.props['onUpdate:value']('carol')
+		expect(ctx.username).toBe('carol')
+		expect(syncCalls).toEqual([['username', 'carol']])
+
+		expect(byId.mv.props.x).toBe('10')
+		expect(byId.mv.props.y).toBe(24)
+		byId.mv.props['onUpdate:y'](48)
+		expect(ctx.pos.y).toBe(48)
 	})
 })

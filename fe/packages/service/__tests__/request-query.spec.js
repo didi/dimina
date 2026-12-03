@@ -17,14 +17,14 @@ describe('request query parameters (#341)', () => {
 		for (const id of Object.keys(callback.callbacks)) callback.remove(id)
 	})
 
-	it.each([undefined, 'GET', 'HEAD', 'DELETE', 'get', 'head', 'delete'])('serializes object data for method %s before invoking the host', (method) => {
+	it.each([undefined, 'GET', 'get'])('serializes object data for method %s before invoking the host', (method) => {
 		const params = dispatched({
 			url: 'https://example.com/GetEmployeeBill', method,
 			data: { dateBegin: '2026-09', transType: '20,30,40', pageIndex: 1, pageSize: 10 },
 		})
 		expect(params.url).toBe('https://example.com/GetEmployeeBill?dateBegin=2026-09&transType=20%2C30%2C40&pageIndex=1&pageSize=10')
 		expect(params).not.toHaveProperty('data')
-		expect(params.method).toBe((method || 'GET').toUpperCase())
+		expect(params.method).toBe('GET')
 	})
 
 	it.each([
@@ -44,9 +44,11 @@ describe('request query parameters (#341)', () => {
 		expect(params.url).toBe('https://example.com?a%20%26=%E4%B8%AD%E6%96%87%20%2B%23%3D%3F%25&list=%5B%2220%2C30%22%2Cnull%2Cnull%2C0%2Cfalse%2C%22%22%5D&empty=%5B%5D&nested=%7B%22x%22%3A%5B%22%E7%94%B2%22%5D%7D&zero=0&bool=false&blank=')
 	})
 
-	it.each(['HEAD', 'DELETE'])('retains repeated query keys for %s', (method) => {
-		const params = dispatched({ url: 'https://example.com', method, data: { list: [1, null, 2], empty: [] } })
-		expect(params.url).toBe('https://example.com?list=1&list=2')
+	it.each(['DELETE', 'delete', 'POST', 'PUT', 'PATCH', 'HEAD'])('preserves %s payload in body instead of rewriting URL (WeChat parity)', (method) => {
+		const options = { url: 'https://example.com', method, data: { key: 'value', ids: [1, 2] } }
+		const params = dispatched(options)
+		expect(params.url).toBe('https://example.com')
+		expect(params.data).toEqual({ key: 'value', ids: [1, 2] })
 	})
 
 	it.each([{}, { nil: null, absent: undefined }])('removes empty object payload %j without appending a separator', (data) => {

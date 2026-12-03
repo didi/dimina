@@ -5,16 +5,19 @@ export struct BottomSheetDialog {
   controller: CustomDialogController;
   buildController?: () => CustomDialogController;
   onItemClick?: (index: number) => void;
+  onCancel?: () => void;
 
   build() {
     Column() {
-      Text(this.title)
-        .fontSize(16)
-        .fontWeight(FontWeight.Bold)
-        .margin({ top: 15, bottom: 15 });
-      Divider()
-        .height(1)
-        .backgroundColor('#F8F8F8')
+      if (this.title) {
+        Text(this.title)
+          .fontSize(16)
+          .fontWeight(FontWeight.Bold)
+          .margin({ top: 15, bottom: 15 });
+        Divider()
+          .height(1)
+          .backgroundColor('#F8F8F8')
+      }
       ForEach(this.menuArray, (item: ListMenu, index: number) => {
         this.MenuItem(item, index);
         Divider()
@@ -25,6 +28,9 @@ export struct BottomSheetDialog {
         .fontSize(16).padding({ top: 15, bottom: 15 }).width('100%').textAlign(TextAlign.Center).onClick(() => {
         if (this.buildController) {
           this.buildController().close();
+        }
+        if (this.onCancel) {
+          this.onCancel();
         }
       })
     }

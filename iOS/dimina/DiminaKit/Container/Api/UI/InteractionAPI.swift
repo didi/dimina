@@ -191,6 +191,7 @@ public class InteractionAPI: DMPContainerApi {
         let param = param.getMap()
         // 获取可选参数
         let itemColor = param.get("itemColor") as? String ?? "#000000"
+        let alertText = param.get("alertText") as? String
         
         // 获取选项列表
         var itemList: [String] = []
@@ -205,11 +206,17 @@ public class InteractionAPI: DMPContainerApi {
             }
         }
         
-        // 如果选项列表为空，返回错误
+        // 如果选项列表为空或超过 6 项，返回错误（对齐微信规范）
         if itemList.isEmpty {
             let errorMap = DMPMap()
             errorMap.set("errMsg", "\(InteractionAPI.SHOW_ACTION_SHEET):fail itemList is empty")
             DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "itemList is empty")
+            return DMPAsyncResult()
+        }
+        if itemList.count > 6 {
+            let errorMap = DMPMap()
+            errorMap.set("errMsg", "\(InteractionAPI.SHOW_ACTION_SHEET):fail parameter error: itemList should not be large than 6")
+            DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "parameter error: itemList should not be large than 6")
             return DMPAsyncResult()
         }
         
@@ -218,8 +225,15 @@ public class InteractionAPI: DMPContainerApi {
             // 调用 ActionSheetManager 显示操作表
             ActionSheetManager.shared.showActionSheet(
                 itemList: itemList,
-                itemColor: itemColor
+                itemColor: itemColor,
+                alertText: alertText
             ) { selectedIndex in
+                if selectedIndex < 0 {
+                    let errorMap = DMPMap()
+                    errorMap.set("errMsg", "\(InteractionAPI.SHOW_ACTION_SHEET):fail cancel")
+                    DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "cancel")
+                    return
+                }
                 // 返回结果
                 let result = DMPMap()
                 result.set("tapIndex", selectedIndex)

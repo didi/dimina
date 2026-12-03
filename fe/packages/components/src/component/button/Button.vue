@@ -197,6 +197,26 @@ function invokeOpenTypeAPI(apiName, eventName, event, params = {}) {
 
 function handleOpenType(event) {
 	switch (props.openType) {
+		case 'share': {
+			const el = rootRef.value
+			window.__message?.send?.({
+				type: 'pageShareAppMessage',
+				target: 'service',
+				body: {
+					bridgeId: info.bridgeId,
+					from: 'button',
+					target: el
+						? {
+								id: el.id || '',
+								dataset: { ...el.dataset, ...el._ds },
+								offsetLeft: el.offsetLeft || 0,
+								offsetTop: el.offsetTop || 0,
+							}
+						: {},
+				},
+			})
+			break
+		}
 		case 'openSetting':
 			invokeOpenTypeAPI('openSetting', 'opensetting', event)
 			break

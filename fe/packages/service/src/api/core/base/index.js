@@ -25,6 +25,12 @@ const builtInAPIs = new Set([
 	'stopPullDownRefresh',
 	'onError',
 	'offError',
+	'onUnhandledRejection',
+	'offUnhandledRejection',
+	'onPageNotFound',
+	'offPageNotFound',
+	'onThemeChange',
+	'offThemeChange',
 	'onAppShow',
 	'onAppHide',
 	'offAppShow',
@@ -66,6 +72,10 @@ const nativeBackedFactorySchemas = {
 	UDPSocket: 'UDPSocket.bind',
 	createTCPSocket: 'TCPSocket.connect',
 	TCPSocket: 'TCPSocket.connect',
+	batchSetStorage: 'setStorage',
+	batchSetStorageSync: 'setStorageSync',
+	batchGetStorage: 'getStorage',
+	batchGetStorageSync: 'getStorageSync',
 }
 
 function webApiCapabilities() {
@@ -113,6 +123,7 @@ function isApiAvailable(schema) {
 		const nativeSchema = Object.hasOwn(nativeBackedFactorySchemas, schema)
 			? nativeBackedFactorySchemas[schema]
 			: schema
+		if (supportedWebApis.has(nativeSchema)) return true
 		return invokeAPI('canIUse', nativeSchema) === true
 	} catch (error) {
 		console.warn(`[canIUse] check ${schema} error:`, error)

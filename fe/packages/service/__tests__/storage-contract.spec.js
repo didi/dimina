@@ -1,6 +1,18 @@
 import { callback } from '@dimina/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearStorage, clearStorageSync, getStorage, getStorageSync, removeStorageSync, setStorage, setStorageSync } from '../src/api/core/storage'
+import {
+	batchGetStorage,
+	batchGetStorageSync,
+	batchSetStorage,
+	batchSetStorageSync,
+	clearStorage,
+	clearStorageSync,
+	getStorage,
+	getStorageSync,
+	removeStorageSync,
+	setStorage,
+	setStorageSync,
+} from '../src/api/core/storage'
 
 describe('storage public contract', () => {
 	let records
@@ -15,6 +27,12 @@ describe('storage public contract', () => {
 				return
 			}
 			if (name === 'getStorage') {
+				if (!records.has(params.key)) {
+					const failResult = { errMsg: 'getStorage:fail data not found' }
+					callback.invoke(params.fail, failResult)
+					callback.invoke(params.complete, failResult)
+					return
+				}
 				const result = { data: { __diminaStorageResult: 1, record: records.get(params.key) }, errMsg: 'getStorage:ok' }
 				callback.invoke(params.success, result)
 				callback.invoke(params.complete, result)
@@ -87,5 +105,62 @@ describe('storage public contract', () => {
 		if (mode === 'sync') setStorageSync('unsupported', 1n)
 		else await setStorage({ key: 'unsupported', data: 1n })
 		expect(getStorageSync('unsupported')).toBe('')
+	})
+
+	it('supports batchSetStorageSync and batchGetStorageSync with typed values and missing keys', () => {
+		const when = new Date(1700000000000)
+		expect(batchSetStorageSync([
+			{ key: 'a', value: { count: 1 } },
+			{ key: 'b', value: when },
+			{ key: 'c', value: false },
+		])).toBeUndefined()
+
+		expect(batchGetStorageSync(['a', 'missing', 'b', 'c'])).toEqual([
+			{ count: 1 },
+			'',
+			when,
+			false,
+		])
+
+		expect(() => batchSetStorageSync('not-array')).toThrow('batchSetStorageSync:fail')
+		expect(() => batchGetStorageSync([123])).toThrow('batchGetStorageSync:fail')
+	})
+
+	it('supports batchSetStorage and batchGetStorage in callback and Promise forms', async () => {
+		const when = new Date(1700000000000)
+		await expect(batchSetStorage({
+			kvList: [
+				{ key: 'k1', value: 'v1' },
+				{ key: 'k2', value: when },
+			],
+		})).resolves.toEqual({ errMsg: 'batchSetStorage:ok' })
+
+		const success = vi.fn()
+		const complete = vi.fn()
+		batchGetStorage({ keyList: ['k1', 'absent', 'k2'], success, complete })
+		await vi.waitFor(() => expect(complete).toHaveBeenCalledTimes(1))
+		expect(success).toHaveBeenCalledWith({
+			dataList: ['v1', '', when],
+			errMsg: 'batchGetStorage:ok',
+		})
+		expect(complete).toHaveBeenCalledWith({
+			dataList: ['v1', '', when],
+			errMsg: 'batchGetStorage:ok',
+		})
+
+		await expect(batchGetStorage({ keyList: ['k1', 'k2'] })).resolves.toEqual({
+			dataList: ['v1', when],
+			errMsg: 'batchGetStorage:ok',
+		})
+
+		const fail = vi.fn()
+		const failComplete = vi.fn()
+		batchSetStorage({ kvList: [{ key: 123, value: 'x' }], fail, complete: failComplete })
+		expect(fail).toHaveBeenCalledWith(expect.objectContaining({ errMsg: expect.stringContaining('batchSetStorage:fail') }))
+		expect(failComplete).toHaveBeenCalledWith(fail.mock.calls[0][0])
+
+		await expect(batchGetStorage({ keyList: 'bad' })).rejects.toMatchObject({
+			errMsg: expect.stringContaining('batchGetStorage:fail'),
+		})
 	})
 })
