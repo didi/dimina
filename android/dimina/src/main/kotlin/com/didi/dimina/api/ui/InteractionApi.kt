@@ -26,11 +26,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,6 +76,19 @@ internal fun parseActionSheetItems(params: JSONObject): Result<List<String>> {
         )
     }
     return Result.success(list)
+}
+
+internal fun buildShowModalResult(
+    confirmed: Boolean,
+    editable: Boolean,
+    editedContent: String? = null,
+): JSONObject = JSONObject().apply {
+    put("confirm", confirmed)
+    put("cancel", !confirmed)
+    if (editable && confirmed) {
+        put("content", editedContent ?: "")
+    }
+    put("errMsg", "showModal:ok")
 }
 
 /**
@@ -130,6 +148,8 @@ class InteractionApi : BaseApiHandler() {
                 val cancelColor = params.optString("cancelColor", "#000000")
                 val confirmText = params.optString("confirmText", "确定")
                 val confirmColor = params.optString("confirmColor", "#576B95")
+                val editable = params.optBoolean("editable", false)
+                val placeholderText = params.optString("placeholderText", "")
 
                 activity.cancelActiveWebViewTouch()
                 showModal(
@@ -140,13 +160,15 @@ class InteractionApi : BaseApiHandler() {
                     cancelText = cancelText,
                     cancelColor = cancelColor,
                     confirmText = confirmText,
-                    confirmColor = confirmColor
-                ) { isConfirmed ->
-                    val resultData = JSONObject().apply {
-                        put("confirm", isConfirmed)
-                        put("cancel", !isConfirmed)
-                        put("errMsg", "$SHOW_MODAL:ok")
-                    }
+                    confirmColor = confirmColor,
+                    editable = editable,
+                    placeholderText = placeholderText,
+                ) { isConfirmed, editedContent ->
+                    val resultData = buildShowModalResult(
+                        confirmed = isConfirmed,
+                        editable = editable,
+                        editedContent = editedContent,
+                    )
                     ApiUtils.invokeSuccess(params, resultData, responseCallback)
                     ApiUtils.invokeComplete(params, responseCallback)
                     return@showModal
@@ -226,7 +248,9 @@ class InteractionApi : BaseApiHandler() {
         cancelColor: String,
         confirmText: String,
         confirmColor: String,
-        onResult: (Boolean) -> Unit,
+        editable: Boolean = false,
+        placeholderText: String = "",
+        onResult: (Boolean, String?) -> Unit,
     ) {
         handler.post {
             val rootView = (context as Activity).window.decorView.rootView as ViewGroup
@@ -272,17 +296,19 @@ class InteractionApi : BaseApiHandler() {
                             cancelColor = Color(cancelColor.toColorInt()),
                             confirmText = confirmText,
                             confirmColor = Color(confirmColor.toColorInt()),
+                            editable = editable,
+                            placeholderText = placeholderText,
                             onCancel = {
                                 rootView.removeView(maskView)
                                 rootView.removeView(currentModalView)
                                 currentModalView = null
-                                onResult(false)
+                                onResult(false, null)
                             },
-                            onConfirm = {
+                            onConfirm = { editedText ->
                                 rootView.removeView(maskView)
                                 rootView.removeView(currentModalView)
                                 currentModalView = null
-                                onResult(true)
+                                onResult(true, editedText)
                             }
                         )
                     }
@@ -465,9 +491,12 @@ fun ModalContent(
     cancelColor: Color,
     confirmText: String,
     confirmColor: Color,
+    editable: Boolean = false,
+    placeholderText: String = "",
     onCancel: () -> Unit,
-    onConfirm: () -> Unit,
+    onConfirm: (String?) -> Unit,
 ) {
+    var inputText by remember(content) { mutableStateOf(content) }
     BoxWithConstraints {
         val contentScrollState = rememberScrollState()
         Column(
@@ -494,8 +523,27 @@ fun ModalContent(
                 )
             }
 
-            // Content
-            if (content.isNotEmpty()) {
+            // Content or editable input
+            if (editable) {
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { inputText = it },
+                    placeholder = if (placeholderText.isNotEmpty()) {
+                        { Text(text = placeholderText, color = Color.Black.copy(alpha = 0.35f)) }
+                    } else {
+                        null
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 24.dp,
+                            top = if (title.isEmpty()) 8.dp else 0.dp,
+                            end = 24.dp,
+                            bottom = 24.dp
+                        ),
+                    singleLine = true,
+                )
+            } else if (content.isNotEmpty()) {
                 Box(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -555,7 +603,7 @@ fun ModalContent(
                 }
 
                 TextButton(
-                    onClick = onConfirm,
+                    onClick = { onConfirm(if (editable) inputText else null) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()

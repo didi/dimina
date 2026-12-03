@@ -12,7 +12,8 @@ import { DMPWindowUtil } from '../Utils/DMPWindowUtils';
 export class DMPContainerBridgesModuleNavigationBar extends DMPContainerBridgesModule {
   getExportMethods(): string[] {
     return ['setNavigationBarTitle', 'setNavigationBarColor', 'setNavigationTitleColor', 'showNavigationBar',
-      'hideNavigationBar', 'hideHomeButton'];
+      'hideNavigationBar', 'showNavigationBarLoading', 'hideNavigationBarLoading', 'hideHomeButton',
+      'enableAlertBeforeUnload', 'disableAlertBeforeUnload'];
   }
 
   setNavigationBarTitle(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {
@@ -83,6 +84,55 @@ export class DMPContainerBridgesModuleNavigationBar extends DMPContainerBridgesM
     navStyle.set('hideHomeButton', true)
     record.pageStyle = new DMPPageStyle(navStyle ?? new DMPMap(), this.app.appIndex)
     this.invokeSuccessCallback(callback, null)
+  }
+
+  showNavigationBarLoading(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {
+    const record = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!record) {
+      this.invokeFailureCallback(callback, null, 'showNavigationBarLoading:fail page not found')
+      return
+    }
+    const navStyle = DMPMap.createFromDMPMap(record.pageStyle?.navStyle)
+    navStyle.set('navigationBarLoading', true)
+    record.pageStyle = new DMPPageStyle(navStyle ?? new DMPMap(), this.app.appIndex)
+    this.invokeSuccessCallback(callback, new DMPMap({ errMsg: 'showNavigationBarLoading:ok' }))
+  }
+
+  hideNavigationBarLoading(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {
+    const record = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!record) {
+      this.invokeFailureCallback(callback, null, 'hideNavigationBarLoading:fail page not found')
+      return
+    }
+    const navStyle = DMPMap.createFromDMPMap(record.pageStyle?.navStyle)
+    navStyle.set('navigationBarLoading', false)
+    record.pageStyle = new DMPPageStyle(navStyle ?? new DMPMap(), this.app.appIndex)
+    this.invokeSuccessCallback(callback, new DMPMap({ errMsg: 'hideNavigationBarLoading:ok' }))
+  }
+
+  enableAlertBeforeUnload(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {
+    const rawMessage: Object | undefined = data.get('message')
+    if (typeof rawMessage !== 'string' || rawMessage.length === 0) {
+      this.invokeFailureCallback(callback, new DMPMap({ errMsg: 'enableAlertBeforeUnload:fail parameter.message should be String' }), 'parameter.message should be String')
+      return
+    }
+    const record = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!record) {
+      this.invokeFailureCallback(callback, null, 'enableAlertBeforeUnload:fail page not found')
+      return
+    }
+    record.alertBeforeUnloadMessage = rawMessage
+    this.invokeSuccessCallback(callback, new DMPMap({ errMsg: 'enableAlertBeforeUnload:ok' }))
+  }
+
+  disableAlertBeforeUnload(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {
+    const record = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!record) {
+      this.invokeFailureCallback(callback, null, 'disableAlertBeforeUnload:fail page not found')
+      return
+    }
+    record.alertBeforeUnloadMessage = null
+    this.invokeSuccessCallback(callback, new DMPMap({ errMsg: 'disableAlertBeforeUnload:ok' }))
   }
 }
 

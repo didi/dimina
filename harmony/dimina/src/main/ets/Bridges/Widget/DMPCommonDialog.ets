@@ -5,6 +5,11 @@ export const MODAL_DIVIDER_WIDTH: number = 0.5
 export struct DMPCommonDialog {
   controller: CustomDialogController
   option?: ModalOption
+  @State inputText: string = ''
+
+  aboutToAppear(): void {
+    this.inputText = this.option?.content ?? ''
+  }
 
   build() {
     Flex({ direction: FlexDirection.Column }) {
@@ -18,19 +23,33 @@ export struct DMPCommonDialog {
         .padding({ top: 32, bottom: 16, left: 24, right: 24 })
         .flexShrink(0)
 
-      Scroll() {
-        Text(this.option?.content ?? '')
-          .fontSize(17)
-          .fontColor('#80000000')
-          .lineHeight('23.8fp')
-          .textAlign(TextAlign.Center)
-          .padding({ left: 24, right: 24 })
-          .width('100%')
+      if (this.option?.editable) {
+        TextInput({ text: this.inputText, placeholder: this.option?.placeholderText ?? '' })
+          .fontSize(15)
+          .fontColor('#E6000000')
+          .placeholderColor('#59000000')
+          .backgroundColor('#F5F5F5')
+          .borderRadius(6)
+          .height(40)
+          .margin({ left: 24, right: 24, bottom: 24 })
+          .onChange((val: string) => {
+            this.inputText = val;
+          })
+      } else {
+        Scroll() {
+          Text(this.option?.content ?? '')
+            .fontSize(17)
+            .fontColor('#80000000')
+            .lineHeight('23.8fp')
+            .textAlign(TextAlign.Center)
+            .padding({ left: 24, right: 24 })
+            .width('100%')
+        }
+        .width('100%')
+        .margin({ bottom: 32 })
+        .flexShrink(1)
+        .edgeEffect(EdgeEffect.None)
       }
-      .width('100%')
-      .margin({ bottom: 32 })
-      .flexShrink(1)
-      .edgeEffect(EdgeEffect.None)
 
       Divider()
         .strokeWidth(MODAL_DIVIDER_WIDTH)
@@ -64,7 +83,7 @@ export struct DMPCommonDialog {
           .height('100%')
           .layoutWeight(1)
           .onClick(() => {
-            this.option?.confirm?.();
+            this.option?.confirm?.(this.option?.editable ? this.inputText : undefined);
           })
       }
       .width('100%')
@@ -83,7 +102,7 @@ export struct DMPCommonDialog {
 export declare interface ModalOption {
   dialogId?: string;
   cancel?: () => void;
-  confirm?: () => void;
+  confirm?: (content?: string) => void;
   fail?: () => void;
   title?: string;
   content?: string;
@@ -92,4 +111,6 @@ export declare interface ModalOption {
   cancelColor?: string;
   confirmText?: string;
   confirmColor?: string;
+  editable?: boolean;
+  placeholderText?: string;
 }

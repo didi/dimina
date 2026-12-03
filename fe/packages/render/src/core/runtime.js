@@ -57,6 +57,7 @@ const COMPONENT_HOST_ATTRIBUTE = 'data-dd-component-host'
 const STYLE_ISOLATION_ATTRIBUTE = 'data-dd-style-isolation'
 const STYLE_HOST_ATTRIBUTE = 'data-dd-style-host'
 const WXML_STYLE_PROP = 'diminaWxmlStyle'
+const GENERICS_PROP = 'diminaGenerics'
 
 // 小程序 data 允许在运行期新增顶层字段。让 Vue 将尚不存在的公开字段视为可读，
 // 既能在首次访问时建立响应式依赖，也不会产生“未定义实例属性”的无效告警。
@@ -697,6 +698,7 @@ class Runtime {
 		this.wxmlNativeIds = new WeakMap()
 		this.wxmlPublishPending = false
 		window.__diminaEventInfo = (target, currentTarget, moduleId) => this.nativeEventInfo(target, currentTarget, moduleId)
+		window.__diminaGetWxsScope = moduleId => this.resolveInstanceElementScope(this.instance.get(moduleId)) || document.body
 		this.setupData = new Map()
 		this.initializedModules = new Set()
 		this.preInitUpdates = new Map()
@@ -1417,23 +1419,42 @@ class Runtime {
 				id,
 				usingComponents: subUsing,
 				componentPlaceholder: subPlaceholder = {},
+				componentGenerics: subGenerics = {},
 				customTabBar,
 			} = module.moduleInfo
 			const sId = `data-v-${id}`
 			const styleIsolation = normalizeStyleIsolation(module.moduleInfo.styleIsolation)
+			const isVirtualHost = module.moduleInfo.virtualHost === true
 
 			// setup -> beforeCreate -> beforeMount
 			const componentOptions = {
 				name: resolvedComponentPath,
 				__scopeId: sId,
+				inheritAttrs: !isVirtualHost,
 				components: undefined,
 				props: {
 					...module.props,
 					[WXML_STYLE_PROP]: { type: null },
+					[GENERICS_PROP]: { type: null },
 				},
 				async setup(props, { attrs, expose }) {
 					const parentInfo = inject('info')
 					const parentPath = inject('path')
+					const parentGenerics = inject('diminaGenerics', {})
+					const resolvedGenerics = {}
+					for (const [genericName, genericDef] of Object.entries(subGenerics || {})) {
+						const passed = props[GENERICS_PROP]?.[genericName]
+						if (typeof passed === 'string' && passed.startsWith('generic:')) {
+							resolvedGenerics[genericName] = parentGenerics[passed.slice(8)] || genericDef?.default || null
+						}
+						else if (typeof passed === 'string' && passed) {
+							resolvedGenerics[genericName] = passed
+						}
+						else {
+							resolvedGenerics[genericName] = genericDef?.default || null
+						}
+					}
+					provide('diminaGenerics', resolvedGenerics)
 					const vueInstance = getCurrentInstance()
 					// External classes belong to the component that lexically declared the
 					// child vnode. Slots can change the nearest Vue parent, so prefer the
@@ -1586,11 +1607,13 @@ class Runtime {
 						for (const root of roots) {
 							root.setAttribute(COMPONENT_HOST_ATTRIBUTE, '')
 							root.setAttribute(STYLE_ISOLATION_ATTRIBUTE, styleIsolation)
-							addStyleHostToken(root, id)
+							if (!isVirtualHost) {
+								addStyleHostToken(root, id)
+							}
 						}
 					}
 					onUpdated(() => {
-						if (registeredRoots?.length === 1 && registeredRoots[0] === instance.$el) return
+						if (!isVirtualHost && registeredRoots?.length === 1 && registeredRoots[0] === instance.$el) return
 						registerRoots()
 						if (that.renderedTrees.get(bridgeId)?.dirty) {
 							nextTick(() => that.publishRenderedTree(bridgeId))
@@ -1601,11 +1624,14 @@ class Runtime {
 						registerRoots()
 						const propBindings = vnodeBinding?.value || instance.$el?._propBindings
 						unregisterAssignments ||= registerAssignments(propBindings)
+						const eventPathStart = isVirtualHost
+							? (instance.$el?.parentElement || registeredRoots?.[0]?.parentElement || null)
+							: instance.$el
 						that.queueRenderedMount(bridgeId, moduleId, () => ({
 							propBindings: propBindings && Object.fromEntries(
 								Object.entries(propBindings).map(([name, { read, resolvePaths, scopes, scopeNames, ...binding }]) => [name, binding]),
 							),
-							eventPath: that.collectCustomEventPath(instance.$el, moduleId),
+							eventPath: that.collectCustomEventPath(eventPathStart, moduleId),
 						}))
 					})
 
@@ -1712,7 +1738,8 @@ class Runtime {
 					return templateData
 				},
 				render(...args) {
-					return markComponentHost(module.moduleInfo.render.apply(this, args), styleIsolation, id)
+					const vnode = module.moduleInfo.render.apply(this, args)
+					return isVirtualHost ? vnode : markComponentHost(vnode, styleIsolation, id)
 				},
 			}
 			componentCache.set(cacheKey, componentOptions)
@@ -1722,7 +1749,43 @@ class Runtime {
 				subUsing,
 				componentCache,
 				subPlaceholder,
-			)
+			) || {}
+			for (const [genericName, genericDef] of Object.entries(subGenerics || {})) {
+				const tagName = `dd-${genericName}`
+				if (componentOptions.components[tagName]) continue
+				componentOptions.components[tagName] = {
+					name: `generic:${resolvedComponentPath}:${genericName}`,
+					inheritAttrs: false,
+					setup(_genericProps, { attrs, slots }) {
+						const currentGenerics = inject('diminaGenerics', {})
+						const vueInstance = getCurrentInstance()
+						return () => {
+							const target = currentGenerics[genericName] || genericDef?.default
+							if (!target) return null
+							let resolved
+							if (target.startsWith('builtin:')) {
+								resolved = resolveComponent(`dd-${target.slice(8)}`)
+							}
+							else {
+								const dynamicMap = that.createComponent(
+									resolvedComponentPath,
+									bridgeId,
+									{ [genericName]: target },
+									componentCache,
+								)
+								resolved = dynamicMap[tagName]
+							}
+							if (!resolved) return null
+							const vnode = h(resolved, attrs, slots)
+							const dirs = vueInstance?.vnode?.dirs
+							if (dirs && dirs.length > 0) {
+								return withDirectives(vnode, dirs.map(d => [d.dir, d.value, d.arg, d.modifiers]))
+							}
+							return vnode
+						}
+					},
+				}
+			}
 			components[`dd-${componentName}`] = componentOptions
 		}
 		return components
@@ -2001,6 +2064,44 @@ class Runtime {
 		})
 	}
 
+	resolveInstanceElementScope(instance) {
+		const el = instance?.$el
+		if (!el) return null
+		if (el.nodeType === 1) return el
+		const roots = collectVNodeRootElements(instance.$?.subTree)
+		if (roots.length === 0) return el
+		return {
+			nodeType: 1,
+			parentElement: el.parentElement || roots[0]?.parentElement || null,
+			matches: selector => roots.some(root => root.matches?.(selector)),
+			querySelector(selector) {
+				for (const root of roots) {
+					if (root.matches?.(selector)) return root
+					const found = root.querySelector?.(selector)
+					if (found) return found
+				}
+				return null
+			},
+			querySelectorAll(selector) {
+				const matched = []
+				const seen = new Set()
+				for (const root of roots) {
+					if (root.matches?.(selector) && !seen.has(root)) {
+						seen.add(root)
+						matched.push(root)
+					}
+					for (const node of root.querySelectorAll?.(selector) || []) {
+						if (!seen.has(node)) {
+							seen.add(node)
+							matched.push(node)
+						}
+					}
+				}
+				return matched
+			},
+		}
+	}
+
 	async waitForEl(instance, timeout = 500) {
 		if (!instance) {
 			return
@@ -2008,25 +2109,26 @@ class Runtime {
 		if (instance.__page__) {
 			return document.body
 		}
-		const el = instance.$el
-		if (el) {
-			return el
+		const resolved = this.resolveInstanceElementScope(instance)
+		if (resolved) {
+			return resolved
 		}
 
 		return new Promise((resolve) => {
 			const observer = new MutationObserver((_, obs) => {
-				const el = instance.$el
-				if (el) {
+				const next = this.resolveInstanceElementScope(instance)
+				if (next) {
 					obs.disconnect() // 停止观察
-					resolve(el)
+					resolve(next)
 				}
 			})
 
-			if (instance.$parent.$el?.nodeType === Node.COMMENT_NODE) {
+			const parentEl = instance.$parent?.$el
+			if (!parentEl || parentEl.nodeType === Node.COMMENT_NODE || parentEl.nodeType === Node.TEXT_NODE) {
 				observer.observe(document.body, { childList: true, subtree: true })
 			}
 			else {
-				observer.observe(instance.$parent.$el, { childList: true })
+				observer.observe(parentEl, { childList: true })
 			}
 
 			// 设置超时处理

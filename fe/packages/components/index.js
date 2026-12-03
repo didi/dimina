@@ -2,6 +2,7 @@ import { animationToStyle, getDataAttributes, toCamelCase, transformRpx } from '
 import { hasInteractionEvent, triggerEvent, useInfo } from '@/common/events'
 import { attachTouchEvents } from '@/common/touchGestures'
 import { deepToRaw, install, replaceExternalClassTokens } from '@/common/utils'
+import { createComponentDescriptor } from '@/common/wxsDescriptor'
 import components from './src/index'
 
 export * from './src/index'
@@ -191,6 +192,37 @@ function resolveNodeInfo(vnode) {
 	return { attrs: vnode.props || {}, bridgeId: provides.bridgeId, moduleId }
 }
 
+function invokeWxsChangeObservers(el, binding, vnode) {
+	const entries = binding.value
+	if (!Array.isArray(entries) || entries.length === 0) return
+	const nodeInfo = resolveNodeInfo(vnode)
+	const bridgeId = nodeInfo?.bridgeId
+	const moduleId = nodeInfo?.moduleId
+	const scopeElement = (moduleId !== undefined && window.__diminaGetWxsScope?.(moduleId))
+		|| (binding.instance?.$el?.nodeType === 1 ? binding.instance.$el : document.body)
+	const ownerContext = { bridgeId, moduleId, scopeElement }
+	if (!el.__wxsPrevProps) {
+		el.__wxsPrevProps = Object.create(null)
+	}
+	for (const entry of entries) {
+		if (!entry || typeof entry.prop !== 'string') continue
+		const hasPrev = Object.prototype.hasOwnProperty.call(el.__wxsPrevProps, entry.prop)
+		const prevValue = el.__wxsPrevProps[entry.prop]
+		const nextValue = entry.value
+		if ((!hasPrev && nextValue !== undefined) || (hasPrev && !Object.is(nextValue, prevValue))) {
+			el.__wxsPrevProps[entry.prop] = nextValue
+			if (typeof entry.handler === 'function') {
+				const ownerInstance = createComponentDescriptor(scopeElement, ownerContext)
+				const instance = createComponentDescriptor(el, ownerContext)
+				entry.handler(nextValue, hasPrev ? prevValue : undefined, ownerInstance, instance)
+			}
+		}
+		else if (!hasPrev) {
+			el.__wxsPrevProps[entry.prop] = nextValue
+		}
+	}
+}
+
 function canvasDisableScroll(attrs = {}) {
 	const value = attrs['disable-scroll'] ?? attrs.disableScroll
 	return value !== undefined && value !== null && value !== false && value !== 'false'
@@ -317,6 +349,15 @@ function Components(app) {
 			// 将属性绑定信息存储在 DOM 元素上，供 render 层使用
 			// 使用动态绑定，Vue 会自动将 HTML 实体解码后的 JSON 解析为对象
 			el._propBindings = binding.value || {}
+		},
+	})
+
+	app.directive('c-wxs-change', {
+		mounted(el, binding, vnode) {
+			invokeWxsChangeObservers(el, binding, vnode)
+		},
+		updated(el, binding, vnode) {
+			invokeWxsChangeObservers(el, binding, vnode)
 		},
 	})
 

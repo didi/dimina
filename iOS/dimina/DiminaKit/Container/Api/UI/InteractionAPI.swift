@@ -78,6 +78,8 @@ public class InteractionAPI: DMPContainerApi {
         let cancelColor = param.get("cancelColor") as? String ?? "#000000"
         let confirmText = param.get("confirmText") as? String ?? "确定"
         let confirmColor = param.get("confirmColor") as? String ?? "#576B95"
+        let editable = param.get("editable") as? Bool ?? false
+        let placeholderText = param.get("placeholderText") as? String ?? ""
         
         // 在主线程上显示对话框
         DispatchQueue.main.async {
@@ -91,12 +93,17 @@ public class InteractionAPI: DMPContainerApi {
                 cancelText: cancelText,
                 cancelColor: cancelColor,
                 confirmText: confirmText,
-                confirmColor: confirmColor
-            ) { isConfirmed in
+                confirmColor: confirmColor,
+                editable: editable,
+                placeholderText: placeholderText
+            ) { isConfirmed, editedContent in
                 // 返回结果
                 let result = DMPMap()
                 result.set("confirm", isConfirmed)
                 result.set("cancel", !isConfirmed)
+                if editable && isConfirmed {
+                    result.set("content", editedContent ?? "")
+                }
                 result.set("errMsg", "\(InteractionAPI.SHOW_MODAL):ok")
                 DMPContainerApi.invokeSuccess(callback: callback, param: result)
             }

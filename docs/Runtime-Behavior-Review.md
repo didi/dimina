@@ -28,6 +28,9 @@
 
 - `setData()` 跳过值为 `undefined` 的字段并输出告警，避免逻辑层与渲染层状态失步；数组路径支持数字段更新并保留数组类型；observer 嵌套 `setData()` 设置最大轮次保护（100 轮）防止死循环。
 - `model:*` 支持原生表单组件（`input`、`textarea`、`movable-view`、`switch`、`slider`）双向绑定同步回逻辑层；普通 `value`/`x`/`y` 静态值或不可赋值表达式按单向绑定编译。
+- `options.virtualHost: true` 自定义组件不包裹 `<component-host>` DOM 节点，子节点直接挂载到父容器（适配 flex/grid 布局），禁用宿主属性自动透传与 `:host` 匹配，同时保持样式隔离与 `SelectorQuery`/`IntersectionObserver` 作用域查询。
+- 抽象节点 `componentGenerics` 支持在组件 JSON 声明抽象标签与 `default` 默认组件（自动纳入依赖打包），父级通过 `generic:*` 按实例指定自定义组件、内置组件或透传父级抽象节点。
+- WXS 渲染层响应事件支持 `bind*="{{wxs.fn}}"` 渲染线程同步执行、`change:prop` 属性变化观察者，以及 `ownerInstance`/`event.instance` `ComponentDescriptor`（`selectComponent`、`setStyle`、`addClass`/`removeClass`/`hasClass`、`getDataset`、`getState`、`callMethod`、`triggerEvent`、`requestAnimationFrame`、`getComputedStyle`、`getBoundingClientRect`）。
 - `getCurrentPages()` 返回新的数组快照，保留页面对象身份。
 - observer 内再次 `setData()` 时，未运行的监听器消费最新数据一次，已运行监听器进入后续轮次，避免重复消费同一变化。
 - `groupSetData()` 支持同页嵌套，最外层结束后统一通知渲染。更新回调按注册顺序执行，包括空更新的回调。组回调抛出的异常会在收尾后原样抛回调用方。
@@ -66,7 +69,7 @@ Web 的请求和下载处理器由宿主注册。仓库示例的代理处理器�
 
 `switchTab` 在调用宿主前去掉 URL 查询串。`redirectTo` 可以重新打开当前路径的非 tab 页面。
 
-`navigateTo` 成功返回此次导航的 `eventChannel`，目标页可以在 `onLoad` 中调用 `getOpenerEventChannel()`，两端可用 `on`、`once`、`off` 和 `emit` 通信。监听注册前发出的事件会暂存。`navigateTo`、`redirectTo`、`switchTab` 和 `reLaunch` 会在修改页面栈前校验目标是否为已声明页面；Web、Android、iOS 和 Harmony 均在 `navigateTo` 执行微信 10 层页面栈上限校验（`webview count limit exceed`），点击 TabBar 时向页面派发 `onTabItemTap`。
+`navigateTo` 成功返回此次导航的 `eventChannel`，目标页可以在 `onLoad` 中调用 `getOpenerEventChannel()`，两端可用 `on`、`once`、`off` 和 `emit` 通信。监听注册前发出的事件会暂存。`navigateTo`、`redirectTo`、`switchTab` 和 `reLaunch` 会在修改页面栈前校验目标是否为已声明页面；Web、Android、iOS 和 Harmony 均在 `navigateTo` 执行微信 10 层页面栈上限校验（`webview count limit exceed`），点击 TabBar 时向页面派发 `onTabItemTap`，并统一支持 `showNavigationBarLoading`/`hideNavigationBarLoading`、`enableAlertBeforeUnload`/`disableAlertBeforeUnload` 及 `showModal` 的 `editable`/`placeholderText`/`res.content`。
 
 `navigateBack` 按小程序隔离页面栈。Web 将 `delta` 归一为至少 1 的整数，超出栈深时回到根页。页面从栈顶到目标依次卸载，只有目标页会显示。原生导航确认接受返回后再裁减记录、派发生命周期和返回成功。Android 提前移除待销毁记录，Harmony 跨已存在的 navigator 返回，iOS 保留 API 专用根页保护及 `delta` 类型归一化。
 

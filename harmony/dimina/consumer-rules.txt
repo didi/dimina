@@ -47,12 +47,14 @@ data
 deadline
 debuggerAddress
 destroyJsEngine
+disableAlertBeforeUnload
 dispatchJsTask
 dispatchJsTaskAb
 dispatchJsTaskPath
 dispatchMessage
 domReady
 downloadFile
+enableAlertBeforeUnload
 ended
 error
 exitMiniProgram
@@ -93,6 +95,7 @@ hideHomeButton
 hideKeyboard
 hideLoading
 hideNavigationBar
+hideNavigationBarLoading
 hideShareEntrance
 hideTabBar
 hideTabBarRedDot
@@ -213,6 +216,7 @@ showActionSheet
 showLoading
 showModal
 showNavigationBar
+showNavigationBarLoading
 showShareEntrance
 showTabBar
 showTabBarRedDot

@@ -59,7 +59,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -67,6 +69,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -160,6 +163,7 @@ class DiminaActivity : ComponentActivity() {
     // UI state for navigation bar
     private val showNavigationBar = mutableStateOf(true)
     private val navigationBarTitle = mutableStateOf("")
+    private val navigationBarLoadingForPage = mutableStateOf(false)
     private val navigationBarTextColor = mutableStateOf(Color.Black)
     private val navigationBarBackgroundColor = mutableStateOf("#FFFFFF")
     private val backgroundColor = mutableStateOf("#FFFFFF")
@@ -171,6 +175,8 @@ class DiminaActivity : ComponentActivity() {
     private val currentPagePath = mutableStateOf("")
     private val homeButtonHiddenForPage = mutableStateOf(false)
     private val homeButtonForcedByConfig = mutableStateOf(false)
+    private val alertBeforeUnloadForPage = mutableStateOf<String?>(null)
+    private val pendingAlertBeforeUnloadMessage = mutableStateOf<String?>(null)
     private val useTabBarContainer = mutableStateOf(false)
     private val loadedTabIndices = mutableStateOf<Set<Int>>(emptySet())
 
@@ -328,6 +334,8 @@ class DiminaActivity : ComponentActivity() {
         var bridgeStarted: Boolean = false,
         // wx.hideHomeButton 按页面（tab）实例记账：后台 tab 的迟到调用只影响自己
         val homeButtonHidden: MutableState<Boolean> = mutableStateOf(false),
+        val navigationBarLoading: MutableState<Boolean> = mutableStateOf(false),
+        val alertBeforeUnloadMessage: MutableState<String?> = mutableStateOf(null),
     )
 
 
@@ -580,7 +588,7 @@ class DiminaActivity : ComponentActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (miniProgram.root) hideMiniProgram() else finish()
+                handleUserBackPress()
             }
         })
 
@@ -645,7 +653,13 @@ class DiminaActivity : ComponentActivity() {
         // 页面级 hideHomeButton 标记随之重置（TabPageState 会被 switchTab/updatePath 复用，
         // 不重置会把旧页面实例的隐藏标记带进新页面）
         homeButtonHiddenForPage.value = false
-        tabPageStates.values.forEach { it.homeButtonHidden.value = false }
+        navigationBarLoadingForPage.value = false
+        alertBeforeUnloadForPage.value = null
+        tabPageStates.values.forEach {
+            it.homeButtonHidden.value = false
+            it.navigationBarLoading.value = false
+            it.alertBeforeUnloadMessage.value = null
+        }
 
         if (isTabBarPageUrl(url)) {
             switchTab(url)
@@ -818,6 +832,8 @@ class DiminaActivity : ComponentActivity() {
         // hideHomeButton() 只隐藏调用它的那个页面的 home 按钮；这个 Activity 背后
         // 的页面身份一变就会重置
         homeButtonHiddenForPage.value = false
+        navigationBarLoadingForPage.value = false
+        alertBeforeUnloadForPage.value = null
         homeButtonForcedByConfig.value = config.homeButton
 
         // Set navigation bar title
@@ -947,6 +963,87 @@ class DiminaActivity : ComponentActivity() {
             }
         }
         homeButtonHiddenForPage.value = true
+    }
+
+    private fun activePageNavigationBarLoading(): Boolean {
+        if (useTabBarContainer.value) {
+            tabPageStates[selectedTabIndex.intValue]?.let { return it.navigationBarLoading.value }
+        }
+        return navigationBarLoadingForPage.value
+    }
+
+    private fun activePageAlertBeforeUnloadMessage(): String? {
+        if (useTabBarContainer.value) {
+            tabPageStates[selectedTabIndex.intValue]?.let { return it.alertBeforeUnloadMessage.value }
+        }
+        return alertBeforeUnloadForPage.value
+    }
+
+    private fun clearActivePageAlertBeforeUnloadMessage() {
+        if (useTabBarContainer.value) {
+            tabPageStates[selectedTabIndex.intValue]?.let {
+                it.alertBeforeUnloadMessage.value = null
+                return
+            }
+        }
+        alertBeforeUnloadForPage.value = null
+    }
+
+    fun showNavigationBarLoading() {
+        val caller = apiBridgeContext
+        if (caller != null) {
+            tabPageStates.values.firstOrNull { it.bridge === caller }?.let { state ->
+                state.navigationBarLoading.value = true
+                return
+            }
+        }
+        navigationBarLoadingForPage.value = true
+    }
+
+    fun hideNavigationBarLoading() {
+        val caller = apiBridgeContext
+        if (caller != null) {
+            tabPageStates.values.firstOrNull { it.bridge === caller }?.let { state ->
+                state.navigationBarLoading.value = false
+                return
+            }
+        }
+        navigationBarLoadingForPage.value = false
+    }
+
+    fun enableAlertBeforeUnload(message: String) {
+        val caller = apiBridgeContext
+        if (caller != null) {
+            tabPageStates.values.firstOrNull { it.bridge === caller }?.let { state ->
+                state.alertBeforeUnloadMessage.value = message
+                return
+            }
+        }
+        alertBeforeUnloadForPage.value = message
+    }
+
+    fun disableAlertBeforeUnload() {
+        val caller = apiBridgeContext
+        if (caller != null) {
+            tabPageStates.values.firstOrNull { it.bridge === caller }?.let { state ->
+                state.alertBeforeUnloadMessage.value = null
+                return
+            }
+        }
+        alertBeforeUnloadForPage.value = null
+    }
+
+    private fun performUserBack() {
+        if (miniProgram.root) hideMiniProgram() else finish()
+    }
+
+    private fun handleUserBackPress() {
+        val alertMessage = activePageAlertBeforeUnloadMessage()
+        if (!alertMessage.isNullOrEmpty()) {
+            pendingAlertBeforeUnloadMessage.value = alertMessage
+            return
+        }
+        performUserBack()
     }
 
     fun pageStackSize(): Int = activityRegistry.snapshot(miniProgram.appId).size
@@ -1753,6 +1850,26 @@ class DiminaActivity : ComponentActivity() {
         isLoading: State<Boolean>,
         modifier: Modifier = Modifier,
     ) {
+        pendingAlertBeforeUnloadMessage.value?.let { alertMessage ->
+            AlertDialog(
+                onDismissRequest = { pendingAlertBeforeUnloadMessage.value = null },
+                text = { Text(text = alertMessage) },
+                dismissButton = {
+                    TextButton(onClick = { pendingAlertBeforeUnloadMessage.value = null }) {
+                        Text(text = "取消")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        pendingAlertBeforeUnloadMessage.value = null
+                        clearActivePageAlertBeforeUnloadMessage()
+                        performUserBack()
+                    }) {
+                        Text(text = "确定")
+                    }
+                },
+            )
+        }
         if (showActionSheet.value) {
             ActionSheet(
                 title = actionSheetTitle,
@@ -1821,10 +1938,22 @@ class DiminaActivity : ComponentActivity() {
                     if (!isLoading.value && showNavigationBar.value) {
                         CenterAlignedTopAppBar(
                             title = {
-                                Text(
-                                    text = navigationBarTitle.value,
-                                    style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = navigationBarTextColor.value)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    if (activePageNavigationBarLoading()) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = navigationBarTextColor.value,
+                                        )
+                                    }
+                                    Text(
+                                        text = navigationBarTitle.value,
+                                        style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = navigationBarTextColor.value)
+                                    )
+                                }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
                                 containerColor = navBarBgColor
@@ -1838,7 +1967,7 @@ class DiminaActivity : ComponentActivity() {
                                 Row {
                                     if (!miniProgram.root || !Dimina.getInstance().shouldShowCapsule()) {
                                         IconButton(onClick = {
-                                            if (miniProgram.root) hideMiniProgram() else finish()
+                                            handleUserBackPress()
                                         }) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,

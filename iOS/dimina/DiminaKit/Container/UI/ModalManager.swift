@@ -10,6 +10,9 @@ import UIKit
 /// Completion handler for modal actions
 public typealias ModalCompletionHandler = (Bool) -> Void
 
+/// Completion handler for editable modal actions (`confirmed`, optional `content` text)
+public typealias EditableModalCompletionHandler = (Bool, String?) -> Void
+
 /// ModalManager is a singleton class that handles showing and hiding modal dialogs
 public class ModalManager {
     
@@ -25,6 +28,12 @@ public class ModalManager {
     
     /// Modal container view
     private var containerView: UIView?
+
+    /// Active text field when `editable == true`
+    private var editableTextField: UITextField?
+
+    /// Single-shot completion handler for the active modal
+    private var currentCompletion: EditableModalCompletionHandler?
     
     /// Private initializer to enforce singleton pattern
     private init() {}
@@ -32,15 +41,6 @@ public class ModalManager {
     // MARK: - Public Methods
     
     /// Show a modal dialog with the specified parameters
-    /// - Parameters:
-    ///   - title: The title of the modal
-    ///   - content: The content message of the modal
-    ///   - showCancel: Whether to show the cancel button
-    ///   - cancelText: Text for the cancel button
-    ///   - cancelColor: Color for the cancel button text
-    ///   - confirmText: Text for the confirm button
-    ///   - confirmColor: Color for the confirm button text
-    ///   - completion: Completion handler called when a button is tapped
     public func showModal(
         title: String,
         content: String,
@@ -50,6 +50,34 @@ public class ModalManager {
         confirmText: String = "确定",
         confirmColor: String = "#576B95",
         completion: @escaping ModalCompletionHandler
+    ) {
+        showModal(
+            title: title,
+            content: content,
+            showCancel: showCancel,
+            cancelText: cancelText,
+            cancelColor: cancelColor,
+            confirmText: confirmText,
+            confirmColor: confirmColor,
+            editable: false,
+            placeholderText: ""
+        ) { confirmed, _ in
+            completion(confirmed)
+        }
+    }
+
+    /// Show a modal dialog supporting WeChat's `editable` & `placeholderText` options
+    public func showModal(
+        title: String,
+        content: String,
+        showCancel: Bool = true,
+        cancelText: String = "取消",
+        cancelColor: String = "#000000",
+        confirmText: String = "确定",
+        confirmColor: String = "#576B95",
+        editable: Bool,
+        placeholderText: String = "",
+        completion: @escaping EditableModalCompletionHandler
     ) {
         // Ensure UI updates happen on the main thread
         DispatchQueue.main.async { [weak self] in
@@ -67,6 +95,8 @@ public class ModalManager {
                 cancelColor: cancelColor,
                 confirmText: confirmText,
                 confirmColor: confirmColor,
+                editable: editable,
+                placeholderText: placeholderText,
                 completion: completion
             )
             
@@ -82,7 +112,10 @@ public class ModalManager {
     }
     
     /// Hide the currently displayed modal
-    private func hideModal(confirmed: Bool, completion: ModalCompletionHandler?) {
+    private func hideModal(confirmed: Bool) {
+        guard let completion = self.currentCompletion else { return }
+        self.currentCompletion = nil
+        let editedText = self.editableTextField?.text
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
             
@@ -94,9 +127,10 @@ public class ModalManager {
                 self.modalWindow?.isHidden = true
                 self.modalWindow = nil
                 self.containerView = nil
+                self.editableTextField = nil
                 
                 // Call completion handler
-                completion?(confirmed)
+                completion(confirmed, confirmed ? editedText : nil)
             }
         }
     }
@@ -136,9 +170,13 @@ public class ModalManager {
         cancelColor: String,
         confirmText: String,
         confirmColor: String,
-        completion: @escaping ModalCompletionHandler
+        editable: Bool,
+        placeholderText: String,
+        completion: @escaping EditableModalCompletionHandler
     ) {
         guard let window = self.modalWindow, let rootView = window.rootViewController?.view else { return }
+        self.currentCompletion = completion
+        self.editableTextField = nil
         let dividerThickness: CGFloat = 0.5
         let dividerColor = UIColor.black.withAlphaComponent(0.1)
         let paragraphStyle = NSMutableParagraphStyle()
@@ -168,26 +206,55 @@ public class ModalManager {
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(titleLabel)
         
-        // Keep long content inside a dedicated scrolling region while the
-        // title and action buttons remain fixed.
-        let contentScrollView = UIScrollView()
-        contentScrollView.alwaysBounceVertical = false
-        contentScrollView.showsHorizontalScrollIndicator = false
-        contentScrollView.translatesAutoresizingMaskIntoConstraints = false
-        if #available(iOS 11.0, *) {
-            contentScrollView.contentInsetAdjustmentBehavior = .never
-        }
-        container.addSubview(contentScrollView)
+        var contentScrollView: UIScrollView?
+        var contentLabel: UILabel?
+        var textField: UITextField?
+        let bodyView: UIView
 
-        // Create content label
-        let contentLabel = UILabel()
-        contentLabel.attributedText = NSAttributedString(string: content, attributes: [.paragraphStyle: paragraphStyle])
-        contentLabel.textColor = UIColor.black.withAlphaComponent(0.5)
-        contentLabel.font = UIFont.systemFont(ofSize: 17)
-        contentLabel.textAlignment = .center
-        contentLabel.numberOfLines = 0
-        contentLabel.translatesAutoresizingMaskIntoConstraints = false
-        contentScrollView.addSubview(contentLabel)
+        if editable {
+            let input = UITextField()
+            input.text = content
+            input.placeholder = placeholderText
+            input.font = UIFont.systemFont(ofSize: 15)
+            input.textColor = UIColor.black.withAlphaComponent(0.9)
+            input.backgroundColor = UIColor(white: 0.96, alpha: 1.0)
+            input.layer.cornerRadius = 6
+            input.layer.borderWidth = 0.5
+            input.layer.borderColor = dividerColor.cgColor
+            input.leftView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+            input.leftViewMode = .always
+            input.rightView = UIView(frame: CGRect(x: 0, y: 0, width: 10, height: 1))
+            input.rightViewMode = .always
+            input.accessibilityIdentifier = "dimina.modal.input"
+            input.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(input)
+            self.editableTextField = input
+            textField = input
+            bodyView = input
+        } else {
+            // Keep long content inside a dedicated scrolling region while the
+            // title and action buttons remain fixed.
+            let scrollView = UIScrollView()
+            scrollView.alwaysBounceVertical = false
+            scrollView.showsHorizontalScrollIndicator = false
+            scrollView.translatesAutoresizingMaskIntoConstraints = false
+            if #available(iOS 11.0, *) {
+                scrollView.contentInsetAdjustmentBehavior = .never
+            }
+            container.addSubview(scrollView)
+
+            let label = UILabel()
+            label.attributedText = NSAttributedString(string: content, attributes: [.paragraphStyle: paragraphStyle])
+            label.textColor = UIColor.black.withAlphaComponent(0.5)
+            label.font = UIFont.systemFont(ofSize: 17)
+            label.textAlignment = .center
+            label.numberOfLines = 0
+            label.translatesAutoresizingMaskIntoConstraints = false
+            scrollView.addSubview(label)
+            contentScrollView = scrollView
+            contentLabel = label
+            bodyView = scrollView
+        }
         
         // Create separator line
         let separatorLine = UIView()
@@ -209,9 +276,6 @@ public class ModalManager {
         confirmButton.addTarget(self, action: #selector(confirmButtonTapped(_:)), for: .touchUpInside)
         buttonsContainer.addSubview(confirmButton)
         
-        // Store completion handler in button for later use
-        confirmButton.layer.setValue(completion, forKey: "completionHandler")
-        
         // Set up constraints for confirm button and buttons container
         var buttonConstraints = [
             confirmButton.topAnchor.constraint(equalTo: buttonsContainer.topAnchor),
@@ -228,9 +292,6 @@ public class ModalManager {
             cancelButton.translatesAutoresizingMaskIntoConstraints = false
             cancelButton.addTarget(self, action: #selector(cancelButtonTapped(_:)), for: .touchUpInside)
             buttonsContainer.addSubview(cancelButton)
-            
-            // Store completion handler in button for later use
-            cancelButton.layer.setValue(completion, forKey: "completionHandler")
             
             // Add vertical separator between buttons
             let buttonSeparator = UIView()
@@ -263,13 +324,6 @@ public class ModalManager {
         
         // Activate button constraints
         NSLayoutConstraint.activate(buttonConstraints)
-        
-        let contentHeightConstraint = contentScrollView.heightAnchor.constraint(
-            equalTo: contentLabel.heightAnchor,
-            constant: 0
-        )
-        // Let the scrolling viewport shrink before compressing the full message.
-        contentHeightConstraint.priority = .defaultLow
 
         // Set up main container constraints
         var containerConstraints = [
@@ -284,18 +338,11 @@ public class ModalManager {
             titleLabel.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
             titleLabel.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
             
-            // Content constraints
-            contentScrollView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
-            contentScrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            contentScrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            contentLabel.topAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.topAnchor),
-            contentLabel.bottomAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.bottomAnchor),
-            contentLabel.leadingAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.leadingAnchor, constant: 24),
-            contentLabel.trailingAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.trailingAnchor, constant: -24),
-            contentLabel.widthAnchor.constraint(equalTo: contentScrollView.frameLayoutGuide.widthAnchor, constant: -48),
-            
+            // Body constraints
+            bodyView.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 16),
+
             // Separator line constraints
-            separatorLine.topAnchor.constraint(equalTo: contentScrollView.bottomAnchor, constant: 32),
+            separatorLine.topAnchor.constraint(equalTo: bodyView.bottomAnchor, constant: editable ? 24 : 32),
             separatorLine.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             separatorLine.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             separatorLine.heightAnchor.constraint(equalToConstant: dividerThickness),
@@ -306,22 +353,41 @@ public class ModalManager {
             buttonsContainer.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             buttonsContainer.bottomAnchor.constraint(equalTo: container.bottomAnchor)
         ]
-        containerConstraints.append(contentHeightConstraint)
+
+        if let textField = textField {
+            containerConstraints.append(contentsOf: [
+                textField.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 24),
+                textField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -24),
+                textField.heightAnchor.constraint(equalToConstant: 40),
+            ])
+        } else if let contentScrollView = contentScrollView, let contentLabel = contentLabel {
+            let contentHeightConstraint = contentScrollView.heightAnchor.constraint(
+                equalTo: contentLabel.heightAnchor,
+                constant: 0
+            )
+            contentHeightConstraint.priority = .defaultLow
+            containerConstraints.append(contentsOf: [
+                contentScrollView.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+                contentScrollView.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+                contentLabel.topAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.topAnchor),
+                contentLabel.bottomAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.bottomAnchor),
+                contentLabel.leadingAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.leadingAnchor, constant: 24),
+                contentLabel.trailingAnchor.constraint(equalTo: contentScrollView.contentLayoutGuide.trailingAnchor, constant: -24),
+                contentLabel.widthAnchor.constraint(equalTo: contentScrollView.frameLayoutGuide.widthAnchor, constant: -48),
+                contentHeightConstraint,
+            ])
+        }
         NSLayoutConstraint.activate(containerConstraints)
     }
     
     // MARK: - Button Actions
     
     @objc private func cancelButtonTapped(_ sender: UIButton) {
-        if let completion = sender.layer.value(forKey: "completionHandler") as? ModalCompletionHandler {
-            hideModal(confirmed: false, completion: completion)
-        }
+        hideModal(confirmed: false)
     }
     
     @objc private func confirmButtonTapped(_ sender: UIButton) {
-        if let completion = sender.layer.value(forKey: "completionHandler") as? ModalCompletionHandler {
-            hideModal(confirmed: true, completion: completion)
-        }
+        hideModal(confirmed: true)
     }
 }
 

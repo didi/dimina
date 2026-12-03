@@ -519,11 +519,29 @@ function storeComponentConfig(pageJsonContent, pageFilePath) {
 		
 		const cUsing = cContent.usingComponents || {}
 		const isComponent = cContent.component || false
-		const styleIsolation = resolveComponentStyleIsolation(cContent, componentFilePath)
+		const { styleIsolation, virtualHost } = resolveComponentStaticOptions(cContent, componentFilePath)
 		const cComponents = Object.keys(cUsing).reduce((acc, key) => {
 			acc[key] = getModuleId(cUsing[key], componentFilePath)
 			return acc
 		}, {})
+		const cGenerics = {}
+		const genericDefaultRefs = {}
+		if (cContent.componentGenerics && typeof cContent.componentGenerics === 'object') {
+			for (const [genericName, genericDef] of Object.entries(cContent.componentGenerics)) {
+				if (genericDef === true) {
+					cGenerics[genericName] = { default: null }
+				}
+				else if (genericDef && typeof genericDef === 'object') {
+					const defaultPath = typeof genericDef.default === 'string' && genericDef.default
+						? getModuleId(genericDef.default, componentFilePath)
+						: null
+					cGenerics[genericName] = { default: defaultPath }
+					if (defaultPath) {
+						genericDefaultRefs[genericName] = genericDef.default
+					}
+				}
+			}
+		}
 
 		configInfo.componentInfo[moduleId] = {
 			id: uuid(moduleId),
@@ -531,13 +549,18 @@ function storeComponentConfig(pageJsonContent, pageFilePath) {
 			component: isComponent,
 			pureDataPattern: cContent.pureDataPattern,
 			styleIsolation,
+			virtualHost,
 			usingComponents: cComponents,
 			componentPlaceholder: { ...(cContent.componentPlaceholder || {}) },
+			componentGenerics: cGenerics,
 		}
 
 		// 只有当配置文件存在时才递归处理
 		if (cContent.usingComponents && Object.keys(cContent.usingComponents).length > 0) {
 			storeComponentConfig(configInfo.componentInfo[moduleId], componentFilePath)
+		}
+		if (Object.keys(genericDefaultRefs).length > 0) {
+			storeComponentConfig({ usingComponents: genericDefaultRefs }, componentFilePath)
 		}
 	}
 }
@@ -559,23 +582,21 @@ function normalizeStyleIsolation(value) {
 }
 
 /**
- * styleIsolation can be declared either in component.json or in
- * Component({ options }). The style compiler must know it before service
- * runtime starts, so only statically-declared literal options participate.
- * addGlobalClass is the legacy equivalent of apply-shared.
+ * Static component options (`styleIsolation`, `virtualHost`, legacy `addGlobalClass`)
+ * can be declared either in component.json or in Component({ options }).
+ * The view/style compilers need them before service runtime starts, so only
+ * statically-declared literal options participate.
  */
-function resolveComponentStyleIsolation(componentConfig, componentJsonPath) {
-	const jsonValue = normalizeStyleIsolation(componentConfig?.styleIsolation)
-	if (jsonValue) {
-		return jsonValue
-	}
+function resolveComponentStaticOptions(componentConfig, componentJsonPath) {
+	let styleIsolation = normalizeStyleIsolation(componentConfig?.styleIsolation)
+	let virtualHost = componentConfig?.virtualHost === true
 
 	const basePath = componentJsonPath.replace(/\.json$/i, '')
 	const scriptPath = ['.js', '.ts']
 		.map(ext => `${basePath}${ext}`)
 		.find(candidate => fs.existsSync(candidate))
 	if (!scriptPath) {
-		return 'isolated'
+		return { styleIsolation: styleIsolation || 'isolated', virtualHost }
 	}
 
 	try {
@@ -583,12 +604,10 @@ function resolveComponentStyleIsolation(componentConfig, componentJsonPath) {
 		const { program } = parseSync(scriptPath, source, {
 			sourceType: 'unambiguous',
 		})
-		let extractedValue
+		let extractedStyleIsolation
+		let extractedVirtualHost = false
 		walk(program, {
 			enter(expression) {
-				if (extractedValue) {
-					return
-				}
 				if (
 					expression?.type !== 'CallExpression'
 					|| expression.callee?.type !== 'Identifier'
@@ -598,26 +617,32 @@ function resolveComponentStyleIsolation(componentConfig, componentJsonPath) {
 				}
 				const definition = expression.arguments?.[0]
 				const options = getStaticProperty(definition, 'options')
-				const styleIsolation = getStaticProperty(options, 'styleIsolation')?.value
-				const normalized = normalizeStyleIsolation(styleIsolation)
-				if (normalized) {
-					extractedValue = normalized
-					return
+				if (!extractedStyleIsolation) {
+					const rawStyleIsolation = getStaticProperty(options, 'styleIsolation')?.value
+					const normalized = normalizeStyleIsolation(rawStyleIsolation)
+					if (normalized) {
+						extractedStyleIsolation = normalized
+					}
+					else if (getStaticProperty(options, 'addGlobalClass')?.value === true) {
+						extractedStyleIsolation = 'apply-shared'
+					}
 				}
-				if (getStaticProperty(options, 'addGlobalClass')?.value === true) {
-					extractedValue = 'apply-shared'
+				if (!extractedVirtualHost && getStaticProperty(options, 'virtualHost')?.value === true) {
+					extractedVirtualHost = true
 				}
 			},
 		})
-		if (extractedValue) {
-			return extractedValue
-		}
+		styleIsolation = styleIsolation || extractedStyleIsolation
+		virtualHost = virtualHost || extractedVirtualHost
 	}
 	catch (error) {
-		console.warn(`[env] 无法解析组件样式隔离配置 ${scriptPath}: ${error.message}`)
+		console.warn(`[env] 无法解析组件静态配置 ${scriptPath}: ${error.message}`)
 	}
 
-	return 'isolated'
+	return {
+		styleIsolation: styleIsolation || 'isolated',
+		virtualHost,
+	}
 }
 
 /**
@@ -857,6 +882,11 @@ function createInitialDependencyGraph() {
 		for (const dependencyPath of Object.values(component.usingComponents || {})) {
 			graph.addDependency(component.path, dependencyPath, 'component')
 		}
+		for (const genericDef of Object.values(component.componentGenerics || {})) {
+			if (genericDef?.default) {
+				graph.addDependency(component.path, genericDef.default, 'component')
+			}
+		}
 	}
 
 	const pages = getPages()
@@ -900,6 +930,11 @@ function collectSharedStyleScopeIds(usingComponents) {
 		}
 		for (const childPath of Object.values(component.usingComponents || {})) {
 			visit(childPath)
+		}
+		for (const genericDef of Object.values(component.componentGenerics || {})) {
+			if (genericDef?.default) {
+				visit(genericDef.default)
+			}
 		}
 	}
 	for (const componentPath of Object.values(usingComponents || {})) {

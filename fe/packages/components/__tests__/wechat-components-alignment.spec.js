@@ -3,7 +3,8 @@
 import fs from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, provide, ref } from 'vue'
+import { createApp, h, nextTick, provide, ref, resolveDirective, withDirectives } from 'vue'
+import { Components } from '../index.js'
 import Button from '../src/component/button/Button.vue'
 import Form from '../src/component/form/Form.vue'
 import Input from '../src/component/input/Input.vue'
@@ -28,6 +29,7 @@ function mountTree(render, { path = 'pages/home/index', pagePath = path, moduleI
 			return render
 		},
 	})
+	app.use(Components)
 	app.mount(host)
 	mounts.push({ app, host })
 	return host
@@ -243,5 +245,83 @@ describe('WeChat built-in component alignment', () => {
 		await tapElement(host3.querySelector('#inner-3'))
 		methods = window.__message.send.mock.calls.filter(([m]) => m.type === 't').map(([m]) => m.body.methodName)
 		expect(methods).toEqual(['innerMut', 'outerBind'])
+	})
+
+	it('executes WXS render-thread event handlers and change:prop observers with ComponentDescriptor', async () => {
+		const observed = []
+		const wxsCalls = []
+		const progress = ref(10)
+
+		const wxsOnTap = (event, ownerInstance) => {
+			wxsCalls.push({
+				type: event.type,
+				dataset: event.instance.getDataset(),
+			})
+			const state = event.instance.getState()
+			state.count = (state.count || 0) + 1
+			event.instance
+				.setStyle({ opacity: '0.5', marginLeft: '20rpx' })
+				.addClass('active', 'selected')
+				.removeClass('selected')
+			const sibling = ownerInstance.selectComponent('.sibling-box')
+			sibling?.addClass('hit')
+			ownerInstance.callMethod('onWxsDone', { count: state.count })
+			ownerInstance.triggerEvent('wxsCustom', { ok: true }, { bubbles: true })
+			return false
+		}
+
+		const wxsOnProp = (newVal, oldVal, ownerInstance, instance) => {
+			observed.push({ newVal, oldVal, hasOwner: Boolean(ownerInstance), hasInst: Boolean(instance) })
+			instance.setStyle(`opacity: ${newVal / 100};`)
+		}
+
+		const host = mountTree(() => {
+			const wxsChange = resolveDirective('c-wxs-change')
+			return h(View, { id: 'outer', bindtap: 'outerShouldNotFire' }, {
+				default: () => [
+					withDirectives(
+						h(View, {
+							id: 'wxs-node',
+							'data-role': 'card',
+							bindtap: wxsOnTap,
+						}),
+						wxsChange ? [[wxsChange, [{ prop: 'progress', handler: wxsOnProp, value: progress.value }]]] : [],
+					),
+					h(View, { class: 'sibling-box' }),
+				],
+			})
+		})
+
+		window.__diminaGetWxsScope = () => host
+		const node = host.querySelector('#wxs-node')
+		expect(observed).toEqual([{ newVal: 10, oldVal: undefined, hasOwner: true, hasInst: true }])
+		expect(node.style.opacity).toBe('0.1')
+
+		progress.value = 80
+		await nextTick()
+		expect(observed).toHaveLength(2)
+		expect(observed[1]).toMatchObject({ newVal: 80, oldVal: 10 })
+		expect(node.style.opacity).toBe('0.8')
+
+		await tapElement(node)
+		expect(wxsCalls).toHaveLength(1)
+		expect(wxsCalls[0]).toMatchObject({ type: 'tap', dataset: { role: 'card' } })
+		expect(node.classList.contains('active')).toBe(true)
+		expect(node.classList.contains('selected')).toBe(false)
+		expect(node.style.opacity).toBe('0.5')
+		expect(node.style.marginLeft).toContain('vw')
+		expect(host.querySelector('.sibling-box').classList.contains('hit')).toBe(true)
+
+		// Returning false from WXS handler stopped propagation to outerShouldNotFire
+		const sentMessages = window.__message.send.mock.calls.map(([m]) => m)
+		expect(sentMessages.some(m => m.type === 't' && m.body.methodName === 'outerShouldNotFire')).toBe(false)
+		expect(sentMessages.find(m => m.type === 't' && m.body.methodName === 'onWxsDone')?.body.event).toEqual({ count: 1 })
+		expect(sentMessages.find(m => m.type === 'wxsTriggerEvent')?.body).toMatchObject({
+			name: 'wxsCustom',
+			detail: { ok: true },
+			options: { bubbles: true },
+		})
+
+		delete window.__diminaGetWxsScope
 	})
 })

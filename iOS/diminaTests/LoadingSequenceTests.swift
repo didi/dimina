@@ -176,5 +176,68 @@ extension DMPUIIntegrationTests {
             #expect(!callbacks.contains { $0.0 == .success })
             #expect(callbacks.contains { $0.0 == .fail && $0.1 == "showActionSheet:fail cancel" })
         }
+
+        @Test func showModalEditableReturnsEditedContentOnConfirm() async throws {
+            var modalResult: DMPMap?
+            _ = api.showModal(
+                DMPBridgeParam(value: [
+                    "title": "输入备注",
+                    "content": "初始内容",
+                    "editable": true,
+                    "placeholderText": "请输入",
+                ]),
+                env
+            ) { result, type in
+                if type == .success {
+                    modalResult = result
+                }
+            }
+            await drainMainQueue()
+            try await settleAnimations()
+
+            let modalWindow = try #require(windows().first { contains($0, title: "输入备注") })
+            func findTextField(in view: UIView) -> UITextField? {
+                if let field = view as? UITextField, field.accessibilityIdentifier == "dimina.modal.input" {
+                    return field
+                }
+                for subview in view.subviews {
+                    if let found = findTextField(in: subview) { return found }
+                }
+                return nil
+            }
+            func findButton(in view: UIView, title: String) -> UIButton? {
+                if let button = view as? UIButton, button.title(for: .normal) == title {
+                    return button
+                }
+                for subview in view.subviews {
+                    if let found = findButton(in: subview, title: title) { return found }
+                }
+                return nil
+            }
+
+            let textField = try #require(findTextField(in: modalWindow))
+            #expect(textField.text == "初始内容")
+            #expect(textField.placeholder == "请输入")
+            textField.text = "新内容"
+
+            let confirmButton = try #require(findButton(in: modalWindow, title: "确定"))
+            confirmButton.sendActions(for: .touchUpInside)
+
+            try await settleAnimations(expectingHidden: true)
+            let res = try #require(modalResult)
+            #expect(res.get("confirm") as? Bool == true)
+            #expect(res.get("cancel") as? Bool == false)
+            #expect(res.get("content") as? String == "新内容")
+            #expect(res.get("errMsg") as? String == "showModal:ok")
+        }
+
+        @Test func enableAlertBeforeUnloadValidatesMessage() {
+            let navApi = NavigationBarAPI()
+            var callbacks: [(DMPBridgeCallbackType, String)] = []
+            _ = navApi.enableAlertBeforeUnload(DMPBridgeParam(value: ["message": ""]), env) { result, type in
+                callbacks.append((type, result.get("errMsg") as? String ?? ""))
+            }
+            #expect(callbacks.contains { $0.0 == .fail && $0.1.contains("parameter.message should be String") })
+        }
     }
 }

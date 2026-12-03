@@ -323,6 +323,13 @@ class Service {
 			}
 		})
 
+		this.message.on('wxsTriggerEvent', ({ bridgeId, moduleId, name, detail, options } = {}) => {
+			const instance = runtime.instances?.[bridgeId]?.[moduleId]
+			if (instance && typeof instance.triggerEvent === 'function' && typeof name === 'string' && name) {
+				instance.triggerEvent(name, detail, options)
+			}
+		})
+
 		// 组件所在页面路由动画完成时执行
 		this.message.on('pageRouteDone', (msg) => {
 			const { bridgeId } = msg

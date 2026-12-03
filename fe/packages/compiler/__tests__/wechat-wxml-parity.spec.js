@@ -20,7 +20,7 @@ const Vue = {
 	createElementVNode: vnode,
 	createTextVNode: text => text,
 	createCommentVNode: () => '',
-	withDirectives: node => node,
+	withDirectives: (node, dirs) => ({ ...node, dirs }),
 	withCtx: fn => fn,
 	normalizeClass: value => value,
 	toDisplayString: value => value == null ? '' : String(value),
@@ -321,5 +321,87 @@ describe('WeChat WXML compiler parity', () => {
 		expect(byId.mv.props.y).toBe(24)
 		byId.mv.props['onUpdate:y'](48)
 		expect(ctx.pos.y).toBe(48)
+	})
+
+	it('omits component-host wrapper and records virtualHost metadata when options.virtualHost is true', async () => {
+		const [modules] = await compile({
+			'pages/home.json': JSON.stringify({ usingComponents: { 'v-row': '/components/vrow' } }),
+			'pages/home.wxml': '<v-row />',
+			'components/vrow.json': JSON.stringify({ component: true }),
+			'components/vrow.js': 'Component({ options: { virtualHost: true, styleIsolation: "apply-shared" } })',
+			'components/vrow.wxml': '<view class="left">L</view><view class="right">R</view>',
+		})
+		const vrow = modules.get('/components/vrow')
+		expect(vrow.virtualHost).toBe(true)
+		expect(vrow.styleIsolation).toBe('apply-shared')
+		const rendered = vrow.render({}, {})
+		expect(rendered.tag).toBe(Vue.Fragment)
+		expect(rendered.children.map(node => node.props.class)).toEqual(['left', 'right'])
+	})
+
+	it('compiles componentGenerics declarations, default components, and generic:* bindings', async () => {
+		const [modules] = await compile({
+			'pages/home.json': JSON.stringify({
+				usingComponents: {
+					'selectable-group': '/components/selectable-group',
+					'custom-radio': '/components/custom-radio',
+				},
+			}),
+			'pages/home.wxml': '<view><selectable-group id="g1" generic:selectable="custom-radio" /><selectable-group id="g2" generic:selectable="view" /></view>',
+			'components/selectable-group.json': JSON.stringify({
+				component: true,
+				componentGenerics: {
+					selectable: { default: '/components/default-item' },
+				},
+			}),
+			'components/selectable-group.wxml': '<selectable label="{{title}}" />',
+			'components/custom-radio.json': JSON.stringify({ component: true }),
+			'components/custom-radio.wxml': '<view class="radio">R</view>',
+			'components/default-item.json': JSON.stringify({ component: true }),
+			'components/default-item.wxml': '<view class="default-item">D</view>',
+		})
+
+		const group = modules.get('/components/selectable-group')
+		expect(group.componentGenerics).toEqual({
+			selectable: { default: '/components/default-item' },
+		})
+		// Default generic component must be bundled automatically
+		expect(modules.get('/components/default-item')).toBeDefined()
+
+		const pageTree = modules.get('pages/home').render({}, {})
+		const [g1, g2] = pageTree.children.default()
+		expect(g1.props['generic:selectable']).toBeUndefined()
+		expect(g1.props['dimina-generics']).toEqual({ selectable: '/components/custom-radio' })
+		expect(g2.props['dimina-generics']).toEqual({ selectable: 'builtin:view' })
+
+		const groupVNode = group.render({ title: 'hi' }, {})
+		const innerChild = groupVNode.children.default()[0]
+		expect(innerChild.tag).toBe('dd-selectable')
+		expect(innerChild.props.label).toBe('hi')
+	})
+
+	it('compiles WXS event handlers and change:prop observers into v-c-wxs-change directive', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': `
+				<wxs module="w">
+					module.exports = {
+						onTap: function(e, owner) { return 'tapped'; },
+						onProp: function(n, o) { return [n, o]; }
+					};
+				</wxs>
+				<view id="box" bindtap="{{w.onTap}}" change:prop="{{w.onProp}}" prop="{{progress}}">hi</view>
+			`,
+		})
+		const tree = modules.get('pages/home').render({ progress: 0.5 }, {})
+		const vnode = tree.props?.id === 'box' ? tree : tree.children.default()[0]
+		expect(typeof vnode.props.bindtap).toBe('function')
+		expect(vnode.props['change:prop']).toBeUndefined()
+		const wxsDir = (vnode.dirs || []).find(([dir]) => dir === 'c-wxs-change')
+		expect(wxsDir).toBeDefined()
+		expect(wxsDir[1]).toHaveLength(1)
+		expect(wxsDir[1][0].prop).toBe('prop')
+		expect(wxsDir[1][0].value).toBe(0.5)
+		expect(typeof wxsDir[1][0].handler).toBe('function')
+		expect(wxsDir[1][0].handler(1, 0)).toEqual([1, 0])
 	})
 })

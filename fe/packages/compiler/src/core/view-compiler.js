@@ -524,11 +524,15 @@ function buildCompileView(module, isComponent, scriptRes, activePaths, sourceMap
 	const current = compileModule(module, isComponent, scriptRes, sourceMapRes)
 	const allScriptModules = [...(current?.scriptModule || [])]
 
-	if (module.usingComponents) {
+	if (module.usingComponents || module.componentGenerics) {
 		const graphDependencies = getDependencyGraph().getDirectDependencies(module.path, 'component')
+		const fallbackDependencies = [
+			...Object.values(module.usingComponents || {}),
+			...Object.values(module.componentGenerics || {}).map(g => g?.default).filter(Boolean),
+		]
 		const componentDependencies = graphDependencies.length > 0
 			? graphDependencies
-			: Object.values(module.usingComponents)
+			: fallbackDependencies
 		for (const componentInfo of componentDependencies) {
 			const componentModule = getComponent(componentInfo)
 			if (!componentModule) {
@@ -569,7 +573,15 @@ function buildCompileView(module, isComponent, scriptRes, activePaths, sourceMap
 function compileModule(module, isComponent, scriptRes, sourceMapRes) {
 	let cached = compileResCache.get(module.path)
 	if (!cached) {
-		const template = toCompileTemplate(isComponent, module.path, module.usingComponents, module.componentPlaceholder)
+		const template = toCompileTemplate(
+			isComponent,
+			module.path,
+			module.usingComponents,
+			module.componentPlaceholder,
+			new Set(),
+			module.virtualHost === true,
+			module.componentGenerics || {},
+		)
 		if (!template.tpl) return null
 		const compiled = compileViewModule(module, isComponent, template, template.scriptModule)
 		cached = { template, compiled }
@@ -622,9 +634,11 @@ function compileViewModule(module, isComponent, template, scriptModule) {
 		appStyleScopeId: ${JSON.stringify(module.appStyleScopeId || null)},
 		sharedStyleScopeIds: ${JSON.stringify(module.sharedStyleScopeIds || [])},
 		styleIsolation: ${JSON.stringify(module.styleIsolation || 'isolated')},
+		virtualHost: ${JSON.stringify(module.virtualHost === true)},
 		render: `, render, `,
 		usingComponents: ${JSON.stringify(module.usingComponents)},
 		componentPlaceholder: ${JSON.stringify(module.componentPlaceholder || {})},
+		componentGenerics: ${JSON.stringify(module.componentGenerics || {})},
 		customTabBar: ${JSON.stringify(module.customTabBar || null)},
 		pageConfig: ${JSON.stringify(pageConfig)},
 		tplComponents: {`]
@@ -839,7 +853,7 @@ function collectIncludedComponentTags($, components) {
  * @param {*} componentPlaceholder
  * @param {Set} processedPaths 已处理的路径集合,防止循环引用和栈溢出
  */
-function toCompileTemplate(isComponent, modulePath, components, componentPlaceholder, processedPaths = new Set()) {
+function toCompileTemplate(isComponent, modulePath, components, componentPlaceholder, processedPaths = new Set(), virtualHost = false, componentGenerics = {}) {
 	const workPath = getWorkPath()
 	const fullPath = getViewPath(workPath, modulePath)
 	if (!fullPath) return { tpl: undefined }
@@ -849,13 +863,16 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 		lowerCaseTags: false, lowerCaseAttributeNames: false,
 		withStartIndices: true, withEndIndices: true,
 	}
+	const knownComponents = componentGenerics && Object.keys(componentGenerics).length > 0
+		? { ...(components || {}), ...componentGenerics }
+		: components
 	const loadFile = (filePath) => {
 		if (records.has(filePath)) return records.get(filePath)
 		const sourcePath = toMiniProgramModuleId(filePath, workPath).replace(buildExtStripRegex(getTemplateExts()), '')
 		const content = getContentByPath(filePath)
 		const diagnosticSource = filePath.startsWith(workPath) ? filePath.slice(workPath.length) : sourcePath
 		getDependencyGraph().addFile(modulePath, filePath, 'view')
-		checkTemplateCompatibility(content, diagnosticSource, components)
+		checkTemplateCompatibility(content, diagnosticSource, knownComponents)
 		const dom = cheerio.load(content, parserOptions)
 		const record = { filePath, sourcePath, content, diagnosticSource, dom, edges: [], templates: new Map(), rootCount: dom.root().children().length }
 		// Register declarations before walking edges so import cycles retain local definitions.
@@ -945,7 +962,7 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 			const root = materialize(record, record.dom(node))
 			const output = []
 			normalizeTemplateDom(record.dom, root, components)
-			transHtmlTag(root.html(), output, components, componentPlaceholder, `${record.sourcePath}#${name}`)
+			transHtmlTag(root.html(), output, components, componentPlaceholder, `${record.sourcePath}#${name}`, componentGenerics)
 			templateModule.push({
 				path: record.templates.get(name), templatePath: record.sourcePath, tpl: output.join(''),
 				sourceInfo: { path: record.diagnosticSource, content: record.content,
@@ -955,14 +972,14 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 	}
 	const root = materialize(entry)
 	if (!entry.content.trim()) root.append(entry.dom('<block></block>'))
-	else if (isComponent || entry.rootCount > 1) {
+	else if ((isComponent && !virtualHost) || (!isComponent && entry.rootCount > 1)) {
 		const wrapper = entry.dom(isComponent ? `<component-host name="${modulePath}"></component-host>` : '<view></view>')
 		wrapper.append(root.contents())
 		root.append(wrapper)
 	}
 	const output = []
 	normalizeTemplateDom(entry.dom, root, components)
-	transHtmlTag(root.html(), output, components, componentPlaceholder, modulePath)
+	transHtmlTag(root.html(), output, components, componentPlaceholder, modulePath, componentGenerics)
 	return {
 		tpl: output.join(''), sourceInfo: { path: entry.diagnosticSource, content: entry.content },
 		templateModule, scriptModule, templateScopes,
@@ -1116,7 +1133,7 @@ function normalizeTemplateSyntax(html, components) {
 	return $.html()
 }
 
-function transHtmlTag(html, res, components, componentPlaceholder, templateId) {
+function transHtmlTag(html, res, components, componentPlaceholder, templateId, componentGenerics = {}) {
 	const tagStack = []
 	const scopes = []
 	const tokens = []
@@ -1136,7 +1153,7 @@ function transHtmlTag(html, res, components, componentPlaceholder, templateId) {
 					}
 					scopes.push(scope)
 				}
-				tokens.push({ isStart: true, tag, attrs, components, componentPlaceholder, scopes: [...scopes], scope })
+				tokens.push({ isStart: true, tag, attrs, components, componentPlaceholder, componentGenerics, scopes: [...scopes], scope })
 			},
 			ontext(text) {
 				tokens.push(transformTextInterpolation(text))
@@ -1144,7 +1161,7 @@ function transHtmlTag(html, res, components, componentPlaceholder, templateId) {
 			onclosetag(tag) {
 				const { attrs, scope } = tagStack.pop()
 				if (scope) scopes.pop()
-				tokens.push({ tag, attrs, components })
+				tokens.push({ tag, attrs, components, componentGenerics })
 			},
 			onerror(error) {
 				console.error(error)
@@ -1163,7 +1180,7 @@ function transHtmlTag(html, res, components, componentPlaceholder, templateId) {
  * @param {*} opts
  */
 function transTag(opts) {
-	const { isStart, tag, attrs, components } = opts
+	const { isStart, tag, attrs, components, componentGenerics } = opts
 	let res
 	if (tag === DIMINA_SLOT_GROUP_TAG) {
 		if (isStart) {
@@ -1179,7 +1196,7 @@ function transTag(opts) {
 		// 保留插槽节点和自定义组件节点
 		res = tag
 	}
-	else if (components && components[tag]) {
+	else if ((components && components[tag]) || (componentGenerics && Object.hasOwn(componentGenerics, tag))) {
 		res = `dd-${tag}`
 	}
 	else if (tag === 'component') {
@@ -1196,7 +1213,7 @@ function transTag(opts) {
 	}
 
 	let tagRes
-	const propsAry = isStart ? getProps(attrs, tag, components, opts.scopes, opts.scope) : []
+	const propsAry = isStart ? getProps(attrs, tag, components, opts.scopes, opts.scope, componentGenerics) : []
 	// 多 slot 支持，目前在组件定义时的选项中 multipleSlots 未生效
 	const multipleSlots = attrs?.slot
 	if (attrs?.slot) {
@@ -1275,11 +1292,13 @@ function generateSlotDirective(slotValue) {
  * @param {*} tag
  * @param {*} components - 组件映射，用于判断是否为自定义组件
  */
-function getProps(attrs, tag, components, scopes, scope) {
+function getProps(attrs, tag, components, scopes, scope, componentGenerics = {}) {
 	const attrsList = []
-	const isCustomComponent = Boolean(components && components[tag])
+	const isCustomComponent = Boolean((components && components[tag]) || (componentGenerics && Object.hasOwn(componentGenerics, tag)))
 	// 用于记录属性绑定关系：{ 子组件属性名: 父组件数据路径 }
 	const propBindings = {}
+	const genericBindings = {}
+	const wxsChangeObservers = []
 	const hasEventBindings = Object.keys(attrs).some(name => /^(?:capture-)?(?:mut-)?(?:bind|catch)(?::)?.+/.test(name))
 
 	// New packages use vw as the rpx transport unit. Keep that contract on the
@@ -1297,11 +1316,39 @@ function getProps(attrs, tag, components, scopes, scope) {
 		// render 层才能为 service 层重建 composed/capture 路径。
 		attrsList.push({
 			name: 'v-c-event-node',
-			value: components && components[tag] ? "'component'" : "'node'",
+			value: isCustomComponent ? "'component'" : "'node'",
 		})
 	}
 
 	Object.entries(attrs).forEach(([name, value]) => {
+		if (name.startsWith('change:') && name.length > 7) {
+			const propName = name.slice(7)
+			const handlerExpr = parseSafeBraceExp(value)
+			const valueExpr = Object.hasOwn(attrs, propName)
+				? (isWrappedByBraces(attrs[propName]) ? parseSafeBraceExp(attrs[propName]) : serializeSingleQuotedString(attrs[propName]))
+				: 'undefined'
+			wxsChangeObservers.push({ propName, handlerExpr, valueExpr })
+			return
+		}
+		if (name.startsWith('generic:') && name.length > 8) {
+			const genericName = name.slice(8)
+			const targetName = typeof value === 'string' ? value.trim() : ''
+			if (targetName) {
+				if (components && components[targetName]) {
+					genericBindings[genericName] = components[targetName]
+				}
+				else if (componentGenerics && Object.hasOwn(componentGenerics, targetName)) {
+					genericBindings[genericName] = `generic:${targetName}`
+				}
+				else if (tagWhiteList.includes(targetName)) {
+					genericBindings[genericName] = `builtin:${targetName}`
+				}
+				else {
+					genericBindings[genericName] = targetName
+				}
+			}
+			return
+		}
 		const templateDirective = getTemplateDirectiveName(name)
 		if (templateDirective === 'if') {
 			attrsList.push({
@@ -1504,6 +1551,23 @@ function getProps(attrs, tag, components, scopes, scope) {
 			})
 		}
 	})
+
+	if (Object.keys(genericBindings).length > 0) {
+		attrsList.push({
+			name: ':dimina-generics',
+			value: JSON.stringify(genericBindings),
+		})
+	}
+
+	if (wxsChangeObservers.length > 0) {
+		const observerExpr = `[${wxsChangeObservers.map(({ propName, handlerExpr, valueExpr }) => (
+			`{prop:${serializeSingleQuotedString(propName)},handler:${handlerExpr},value:${valueExpr}}`
+		)).join(',')}]`
+		attrsList.push({
+			name: 'v-c-wxs-change',
+			value: observerExpr,
+		})
+	}
 
 	const propsRes = []
 	attrsList.forEach((attr) => {

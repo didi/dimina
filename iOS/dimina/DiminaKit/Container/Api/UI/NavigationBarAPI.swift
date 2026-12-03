@@ -16,7 +16,11 @@ public class NavigationBarAPI: DMPContainerApi {
     // API method names
     private static let SET_NAVIGATION_BAR_TITLE = "setNavigationBarTitle"
     private static let SET_NAVIGATION_BAR_COLOR = "setNavigationBarColor"
+    private static let SHOW_NAVIGATION_BAR_LOADING = "showNavigationBarLoading"
+    private static let HIDE_NAVIGATION_BAR_LOADING = "hideNavigationBarLoading"
     private static let HIDE_HOME_BUTTON = "hideHomeButton"
+    private static let ENABLE_ALERT_BEFORE_UNLOAD = "enableAlertBeforeUnload"
+    private static let DISABLE_ALERT_BEFORE_UNLOAD = "disableAlertBeforeUnload"
     
     // Set navigation bar title
     @BridgeMethod(SET_NAVIGATION_BAR_TITLE)
@@ -197,5 +201,91 @@ public class NavigationBarAPI: DMPContainerApi {
         }
 
         return DMPAsyncResult()
+    }
+
+    @BridgeMethod(SHOW_NAVIGATION_BAR_LOADING)
+    var showNavigationBarLoading: DMPBridgeMethodHandler = { _, env, callback in
+        let app = DMPAppManager.sharedInstance().getApp(appIndex: env.appIndex)
+        DispatchQueue.main.async {
+            guard let pageRecord = app?.getNavigator()?.pageRecord(webViewId: env.webViewId) else {
+                DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "\(SHOW_NAVIGATION_BAR_LOADING):fail page not found")
+                return
+            }
+            pageRecord.navigationBarLoading = true
+            NavigationBarAPI.topPageController(for: app)?.refreshNavigationBar(ifDisplaying: env.webViewId)
+            let result = DMPMap()
+            result.set("errMsg", "\(SHOW_NAVIGATION_BAR_LOADING):ok")
+            DMPContainerApi.invokeSuccess(callback: callback, param: result)
+        }
+        return DMPAsyncResult()
+    }
+
+    @BridgeMethod(HIDE_NAVIGATION_BAR_LOADING)
+    var hideNavigationBarLoading: DMPBridgeMethodHandler = { _, env, callback in
+        let app = DMPAppManager.sharedInstance().getApp(appIndex: env.appIndex)
+        DispatchQueue.main.async {
+            guard let pageRecord = app?.getNavigator()?.pageRecord(webViewId: env.webViewId) else {
+                DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "\(HIDE_NAVIGATION_BAR_LOADING):fail page not found")
+                return
+            }
+            pageRecord.navigationBarLoading = false
+            NavigationBarAPI.topPageController(for: app)?.refreshNavigationBar(ifDisplaying: env.webViewId)
+            let result = DMPMap()
+            result.set("errMsg", "\(HIDE_NAVIGATION_BAR_LOADING):ok")
+            DMPContainerApi.invokeSuccess(callback: callback, param: result)
+        }
+        return DMPAsyncResult()
+    }
+
+    @BridgeMethod(ENABLE_ALERT_BEFORE_UNLOAD)
+    var enableAlertBeforeUnload: DMPBridgeMethodHandler = { param, env, callback in
+        let paramMap = param.getMap()
+        guard let message = paramMap.get("message") as? String, !message.isEmpty else {
+            let errorMap = DMPMap()
+            errorMap.set("errMsg", "\(ENABLE_ALERT_BEFORE_UNLOAD):fail parameter.message should be String")
+            DMPContainerApi.invokeFailure(callback: callback, param: errorMap, errMsg: "parameter.message should be String")
+            return DMPAsyncResult()
+        }
+        let app = DMPAppManager.sharedInstance().getApp(appIndex: env.appIndex)
+        DispatchQueue.main.async {
+            guard let pageRecord = app?.getNavigator()?.pageRecord(webViewId: env.webViewId) else {
+                DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "\(ENABLE_ALERT_BEFORE_UNLOAD):fail page not found")
+                return
+            }
+            pageRecord.alertBeforeUnloadMessage = message
+            let result = DMPMap()
+            result.set("errMsg", "\(ENABLE_ALERT_BEFORE_UNLOAD):ok")
+            DMPContainerApi.invokeSuccess(callback: callback, param: result)
+        }
+        return DMPAsyncResult()
+    }
+
+    @BridgeMethod(DISABLE_ALERT_BEFORE_UNLOAD)
+    var disableAlertBeforeUnload: DMPBridgeMethodHandler = { _, env, callback in
+        let app = DMPAppManager.sharedInstance().getApp(appIndex: env.appIndex)
+        DispatchQueue.main.async {
+            guard let pageRecord = app?.getNavigator()?.pageRecord(webViewId: env.webViewId) else {
+                DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "\(DISABLE_ALERT_BEFORE_UNLOAD):fail page not found")
+                return
+            }
+            pageRecord.alertBeforeUnloadMessage = nil
+            let result = DMPMap()
+            result.set("errMsg", "\(DISABLE_ALERT_BEFORE_UNLOAD):ok")
+            DMPContainerApi.invokeSuccess(callback: callback, param: result)
+        }
+        return DMPAsyncResult()
+    }
+
+    private static func topPageController(for app: DMPApp?) -> DMPPageController? {
+        guard let top = app?.getNavigator()?.navigationController?.topViewController else {
+            return nil
+        }
+        if let controller = top as? DMPPageController {
+            return controller
+        }
+        if let tabBarController = top as? DMPTabBarContainerController {
+            return tabBarController.currentPageController
+        }
+        return nil
     }
 }

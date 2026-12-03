@@ -337,10 +337,10 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | hideLoading                      | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 导航栏 | setNavigationBarTitle            | ✓       | ✓   | ✓       | ✓   |
 |               | setNavigationBarColor            | ✓       | ✓   | ✓       | ✓   |
-|               | showNavigationBarLoading         | ✗       | ✗   | ✗       | ✓   |
-|               | hideNavigationBarLoading         | ✗       | ✗   | ✗       | ✓   |
-|               | enableAlertBeforeUnload          | ✗       | ✗   | ✗       | ✓   |
-|               | disableAlertBeforeUnload         | ✗       | ✗   | ✗       | ✓   |
+|               | showNavigationBarLoading         | ✓       | ✓   | ✓       | ✓   |
+|               | hideNavigationBarLoading         | ✓       | ✓   | ✓       | ✓   |
+|               | enableAlertBeforeUnload          | ✓       | ✓   | ✓       | ✓   |
+|               | disableAlertBeforeUnload         | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 滚动   | pageScrollTo                     | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 下拉刷新 | startPullDownRefresh             | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 下拉刷新 | stopPullDownRefresh              | ✓       | ✓   | ✓       | ✓   |

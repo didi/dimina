@@ -165,7 +165,7 @@ it('rejects invalid openMapApp options before contacting the provider', async ()
 	const { session, adapter } = fixture()
 	const target = { destination: 'Park', latitude: 0, longitude: 0 }
 	await expect(session.invoke('openMapApp', { ...target, destination: '  ' })).rejects.toThrow('invalid destination')
-	await expect(session.invoke('openMapApp', { ...target, longitude: NaN })).rejects.toThrow('invalid coordinate')
+	await expect(session.invoke('openMapApp', { ...target, longitude: Number.NaN })).rejects.toThrow('invalid coordinate')
 	await expect(session.invoke('openMapApp', { ...target, preferApplication: 'other' })).rejects.toThrow('invalid preferred map application')
 	await expect(session.invoke('openMapApp', { ...target, poiId: { amap: 123 } })).rejects.toThrow('invalid map application POI IDs')
 	expect(adapter.invoke).not.toHaveBeenCalled()

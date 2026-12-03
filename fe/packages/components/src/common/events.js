@@ -1,3 +1,5 @@
+import { createComponentDescriptor } from './wxsDescriptor'
+
 const initTimeStamp = Date.now()
 
 function useInfo() {
@@ -218,6 +220,19 @@ function sendTriggerEvent(methodName, { type, detail = {}, info, success, event 
 	if (wxmlInfo) {
 		eventPayload.target = wxmlInfo.target
 		eventPayload.mark = wxmlInfo.mark
+	}
+	// WXS 渲染层响应事件：属性绑定的处理函数直接在渲染线程执行，并注入 event.instance 与 ownerInstance
+	if (typeof methodName === 'function') {
+		const scopeElement = window.__diminaGetWxsScope?.(moduleId) || document.body
+		const ownerContext = { bridgeId, moduleId, scopeElement }
+		const ownerInstance = createComponentDescriptor(scopeElement, ownerContext)
+		const instance = createComponentDescriptor(currentTargetElement, ownerContext)
+		const wxsEvent = { ...eventPayload, instance }
+		const result = methodName(wxsEvent, ownerInstance)
+		if (result === false) {
+			event?.stopPropagation?.()
+		}
+		return
 	}
 	const successId = success && window.__callback.store(success)
 	window.__message.send({

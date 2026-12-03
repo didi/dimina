@@ -1,5 +1,6 @@
 package com.didi.dimina.api.ui
 
+import com.didi.dimina.api.ApiRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -35,5 +36,39 @@ class UiApiContractTest {
         )
         assertTrue(tooMany.isFailure)
         assertTrue(tooMany.exceptionOrNull()?.message?.contains("6") == true)
+    }
+
+    @Test
+    fun `navigation bar handler registers loading and alertBeforeUnload APIs and validates message`() {
+        val registry = ApiRegistry()
+        NavigationBarApi().registerWith(registry)
+        val names = registry.getRegisteredApiNames()
+        assertTrue(names.contains("showNavigationBarLoading"))
+        assertTrue(names.contains("hideNavigationBarLoading"))
+        assertTrue(names.contains("enableAlertBeforeUnload"))
+        assertTrue(names.contains("disableAlertBeforeUnload"))
+
+        assertTrue(parseAlertBeforeUnloadMessage(JSONObject()).isFailure)
+        assertTrue(parseAlertBeforeUnloadMessage(JSONObject().put("message", "")).isFailure)
+        assertTrue(parseAlertBeforeUnloadMessage(JSONObject().put("message", 123)).isFailure)
+        assertEquals("确认离开？", parseAlertBeforeUnloadMessage(JSONObject().put("message", "确认离开？")).getOrThrow())
+    }
+
+    @Test
+    fun `showModal result includes edited content only when editable and confirmed`() {
+        val editableConfirm = buildShowModalResult(confirmed = true, editable = true, editedContent = "hello")
+        assertTrue(editableConfirm.getBoolean("confirm"))
+        assertFalse(editableConfirm.getBoolean("cancel"))
+        assertEquals("hello", editableConfirm.getString("content"))
+        assertEquals("showModal:ok", editableConfirm.getString("errMsg"))
+
+        val editableCancel = buildShowModalResult(confirmed = false, editable = true, editedContent = "hello")
+        assertFalse(editableCancel.getBoolean("confirm"))
+        assertTrue(editableCancel.getBoolean("cancel"))
+        assertFalse(editableCancel.has("content"))
+
+        val plainConfirm = buildShowModalResult(confirmed = true, editable = false, editedContent = null)
+        assertTrue(plainConfirm.getBoolean("confirm"))
+        assertFalse(plainConfirm.has("content"))
     }
 }

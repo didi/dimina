@@ -17,6 +17,7 @@ export class DMPPageRecord {
   isShowLoading: boolean = false;
   showLoadingTitle: string = '';
   showLoadingMask: boolean = false
+  alertBeforeUnloadMessage: string | null = null;
   appIndex: number
   webViewNodeController: DMPWebViewNodeController
   adjustPosition: number = 0

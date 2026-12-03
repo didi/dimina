@@ -2060,3 +2060,190 @@ describe('addIntersectionObserver dataset and id payload', () => {
 		}
 	})
 })
+
+describe('virtualHost custom components', () => {
+	afterEach(() => {
+		document.body.innerHTML = ''
+		vi.restoreAllMocks()
+		delete window.DiminaRenderBridge
+		delete window.__message
+		delete window.__callback
+	})
+
+	it('mounts children directly into parent DOM without a component-host wrapper, disables :host token, and supports waitForEl', async () => {
+		const runtime = (await import('../src/core/runtime.js')).default
+		const loader = (await import('../src/core/loader.js')).default
+		const message = (await import('../src/core/message.js')).default
+		const { Fragment } = await import('vue')
+		let createdMessage
+		let moduleId
+		window.DiminaRenderBridge = {
+			publish: vi.fn((payload) => {
+				const sent = JSON.parse(payload)
+				if (sent.type !== 'mC') return
+				createdMessage = sent.body
+				moduleId = sent.body.moduleId
+				window.DiminaRenderBridge.onMessage({
+					type: moduleId,
+					body: { data: { style: sent.body.properties.style || '' } },
+				})
+			}),
+		}
+		message.init()
+
+		vi.spyOn(loader, 'getModuleByPath').mockReturnValue({
+			moduleInfo: {
+				id: 'vh-scope',
+				virtualHost: true,
+				styleIsolation: 'isolated',
+				usingComponents: {},
+				render() {
+					return h(Fragment, null, [
+						h('div', { class: 'vh-a', style: this.style }, 'A'),
+						h('div', { class: 'vh-b' }, 'B'),
+					])
+				},
+			},
+			propertySchemas: {
+				style: { type: String, optionalTypes: [], value: '' },
+			},
+			props: {
+				style: { type: null },
+			},
+		})
+
+		const VhChild = runtime.createComponent('/pages/vh/index', 'bridge-vh', {
+			'vh-child': '/components/vh-child',
+		})['dd-vh-child']
+		const app = createApp({
+			setup() {
+				provide('info', { id: 'page-vh', sId: 'page-scope' })
+				provide('path', '/pages/vh/index')
+				provide('/pages/vh/index', { id: 'page-vh' })
+				return () => h(Suspense, null, {
+					default: () => h('div', { class: 'flex-parent' }, [
+						h(VhChild, {
+							id: 'vh-host-id',
+							class: 'outer-host-cls',
+							'dimina-wxml-style': 'color: red',
+						}),
+					]),
+				})
+			},
+		})
+		const root = document.createElement('div')
+		document.body.append(root)
+		app.mount(root)
+
+		await vi.waitFor(() => expect(root.querySelector('.vh-b')?.textContent).toBe('B'))
+		const parent = root.querySelector('.flex-parent')
+		expect(Array.from(parent.children).map(el => el.className)).toEqual(['vh-a', 'vh-b'])
+		expect(parent.children[0].hasAttribute('data-dd-style-host')).toBe(false)
+		expect(parent.children[0].getAttribute('data-dd-style-isolation')).toBe('isolated')
+		expect(parent.children[0].classList.contains('outer-host-cls')).toBe(false)
+		expect(createdMessage.properties.style).toBe('color: red')
+
+		const scope = await runtime.waitForEl(runtime.instance.get(moduleId))
+		expect(scope.querySelector('.vh-b')?.textContent).toBe('B')
+		expect(scope.querySelectorAll('div')).toHaveLength(2)
+
+		app.unmount()
+	})
+})
+
+describe('componentGenerics abstract nodes', () => {
+	afterEach(() => {
+		document.body.innerHTML = ''
+		vi.restoreAllMocks()
+		delete window.DiminaRenderBridge
+		delete window.__message
+		delete window.__callback
+	})
+
+	it('resolves generic:* per component instance and falls back to declared default component', async () => {
+		const runtime = (await import('../src/core/runtime.js')).default
+		const loader = (await import('../src/core/loader.js')).default
+		const message = (await import('../src/core/message.js')).default
+		const { resolveComponent } = await import('vue')
+		window.DiminaRenderBridge = {
+			publish: vi.fn((payload) => {
+				const sent = JSON.parse(payload)
+				if (sent.type !== 'mC') return
+				window.DiminaRenderBridge.onMessage({
+					type: sent.body.moduleId,
+					body: { data: { ...sent.body.properties } },
+				})
+			}),
+		}
+		message.init()
+
+		const modules = {
+			'/components/selectable-group': {
+				moduleInfo: {
+					id: 'group-scope',
+					usingComponents: {},
+					componentGenerics: {
+						selectable: { default: '/components/default-item' },
+					},
+					render() {
+						const Selectable = resolveComponent('dd-selectable')
+						return h('div', { class: 'group' }, [h(Selectable, { label: 'item' })])
+					},
+				},
+				propertySchemas: {},
+				props: {},
+			},
+			'/components/custom-radio': {
+				moduleInfo: {
+					id: 'radio-scope',
+					usingComponents: {},
+					render() {
+						return h('div', { class: 'custom-radio' }, `radio:${this.label}`)
+					},
+				},
+				propertySchemas: { label: { type: String, optionalTypes: [], value: '' } },
+				props: { label: { type: null } },
+			},
+			'/components/default-item': {
+				moduleInfo: {
+					id: 'default-scope',
+					usingComponents: {},
+					render() {
+						return h('div', { class: 'default-item' }, `default:${this.label}`)
+					},
+				},
+				propertySchemas: { label: { type: String, optionalTypes: [], value: '' } },
+				props: { label: { type: null } },
+			},
+		}
+		vi.spyOn(loader, 'getModuleByPath').mockImplementation(p => modules[p])
+
+		const Group = runtime.createComponent('/pages/gen/index', 'bridge-gen', {
+			'selectable-group': '/components/selectable-group',
+		})['dd-selectable-group']
+
+		const app = createApp({
+			setup() {
+				provide('info', { id: 'page-gen', sId: 'page-scope' })
+				provide('path', '/pages/gen/index')
+				provide('/pages/gen/index', { id: 'page-gen' })
+				return () => h(Suspense, null, {
+					default: () => h('div', { class: 'page' }, [
+						h(Group, { 'dimina-generics': { selectable: '/components/custom-radio' } }),
+						h(Group),
+					]),
+				})
+			},
+		})
+		const root = document.createElement('div')
+		document.body.append(root)
+		app.mount(root)
+
+		await vi.waitFor(() => {
+			expect(root.querySelector('.custom-radio')?.textContent).toBe('radio:item')
+			expect(root.querySelector('.default-item')?.textContent).toBe('default:item')
+		})
+
+		app.unmount()
+	})
+})

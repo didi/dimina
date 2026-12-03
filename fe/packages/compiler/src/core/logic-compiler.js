@@ -262,6 +262,15 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 		extraInfo.usingComponents = componentsObj
 	}
 
+	if (module.componentGenerics) {
+		for (const genericDef of Object.values(module.componentGenerics)) {
+			if (!genericDef?.default) continue
+			const componentModule = getComponent(genericDef.default)
+			if (!componentModule) continue
+			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain)
+		}
+	}
+
 	// 如果需要添加 extraInfo，在代码开头注入
 	if (addExtra) {
 		const extraInfoCode = `globalThis.__extraInfo = ${JSON.stringify(extraInfo)};\n`

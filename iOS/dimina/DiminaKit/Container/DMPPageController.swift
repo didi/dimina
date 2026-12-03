@@ -36,6 +36,7 @@ public class DMPPageController: UIViewController {
     private var customNavigationBar: UIView?
     private var customNavigationContentView: UIView?
     private var customNavigationTitleLabel: UILabel?
+    private var customNavigationLoadingIndicator: UIActivityIndicatorView?
     private var customNavigationBackButton: UIButton?
     private var customNavigationHomeButton: UIButton?
     // 微信真机 home 图标带灰色圆形底，比返回箭头更粗更显眼；颜色随导航栏深浅切换，见 updateCustomHomeButton
@@ -321,11 +322,17 @@ public class DMPPageController: UIViewController {
         titleLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         titleLabel.lineBreakMode = .byTruncatingTail
 
+        let loadingIndicator = UIActivityIndicatorView(style: .medium)
+        loadingIndicator.translatesAutoresizingMaskIntoConstraints = false
+        loadingIndicator.hidesWhenStopped = true
+        loadingIndicator.accessibilityIdentifier = "dimina.navigation.loading"
+
         view.addSubview(navigationBar)
         navigationBar.addSubview(contentView)
         contentView.addSubview(backButton)
         contentView.addSubview(homeButtonBackground)
         contentView.addSubview(homeButton)
+        contentView.addSubview(loadingIndicator)
         contentView.addSubview(titleLabel)
 
         NSLayoutConstraint.activate([
@@ -353,6 +360,9 @@ public class DMPPageController: UIViewController {
             homeButtonBackground.widthAnchor.constraint(equalToConstant: 32),
             homeButtonBackground.heightAnchor.constraint(equalToConstant: 32),
 
+            loadingIndicator.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            loadingIndicator.trailingAnchor.constraint(equalTo: titleLabel.leadingAnchor, constant: -6),
+
             titleLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
             titleLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: backButton.trailingAnchor, constant: 8),
@@ -379,6 +389,7 @@ public class DMPPageController: UIViewController {
         customNavigationHomeButton = homeButton
         customNavigationHomeButtonBackground = homeButtonBackground
         customNavigationTitleLabel = titleLabel
+        customNavigationLoadingIndicator = loadingIndicator
     }
 
     private func makePageLoadingView() -> UIView {
@@ -520,6 +531,7 @@ public class DMPPageController: UIViewController {
         setNeedsStatusBarAppearanceUpdate()
         customNavigationBar?.backgroundColor = backgroundColor
         customNavigationTitleLabel?.textColor = textColor
+        customNavigationLoadingIndicator?.color = textColor
         updateCustomBackButton(darkStyle: darkStyle)
         updateCustomHomeButton(darkStyle: darkStyle)
         if let navigator, navigator.isActiveNavigationOwner(),
@@ -529,6 +541,14 @@ public class DMPPageController: UIViewController {
             navigator.navigationController?.navigationBar.barStyle = darkStyle ? .black : .default
             navigator.navigationController?.setNeedsStatusBarAppearanceUpdate()
             DMPUIManager.updateWindowStyle(isDarkTheme: darkStyle)
+        }
+    }
+
+    public func updateNavigationBarLoading(_ loading: Bool) {
+        if loading {
+            customNavigationLoadingIndicator?.startAnimating()
+        } else {
+            customNavigationLoadingIndicator?.stopAnimating()
         }
     }
 
@@ -898,6 +918,7 @@ public class DMPPageController: UIViewController {
 
         updateNavigationTitle(title)
         updateNavigationColor(backgroundColor: backgroundColor, textColor: textColor, darkStyle: darkStyle)
+        updateNavigationBarLoading(pageRecord?.navigationBarLoading ?? false)
 
         let leftNav = resolveLeftNavAffordances(
             isCustomNavigationStyle: isCustomNavigationStyle,
@@ -978,15 +999,37 @@ public class DMPPageController: UIViewController {
 
     // Back button tap event
     @objc private func backButtonTapped() {
-        if isRoot && !DMPAppManager.sharedInstance().showCapsule {
-            closeMiniProgramFromCapsule()
+        let performBack = { [weak self] in
+            guard let self = self else { return }
+            if self.isRoot && !DMPAppManager.sharedInstance().showCapsule {
+                self.closeMiniProgramFromCapsule()
+                return
+            }
+            if let navigator = self.navigator {
+                navigator.handleBackButtonTapped()
+            } else {
+                self.navigationController?.popViewController(animated: true)
+            }
+        }
+        if let record = navigator?.pageRecord(webViewId: webview.getWebViewId()),
+           let alertMessage = record.alertBeforeUnloadMessage,
+           !alertMessage.isEmpty
+        {
+            ModalManager.shared.showModal(
+                title: "",
+                content: alertMessage,
+                showCancel: true,
+                cancelText: "取消",
+                confirmText: "确定"
+            ) { confirmed in
+                if confirmed {
+                    record.alertBeforeUnloadMessage = nil
+                    performBack()
+                }
+            }
             return
         }
-        if let navigator = navigator {
-            navigator.handleBackButtonTapped()
-        } else {
-            navigationController?.popViewController(animated: true)
-        }
+        performBack()
     }
 
     // Get WebView instance

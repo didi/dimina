@@ -179,3 +179,99 @@ test('ActionSheet exports only showActionSheet, validates itemList 1..6, and set
     ['complete', 'showActionSheet:fail cancel'],
   ])
 })
+
+test('Popup showModal editable forwards placeholderText and returns edited content on confirm', () => {
+  let dialogOptions
+  const { DMPContainerBridgesModulePopUp: PopUp } = load('Bridges/DMPContainerBridgesModule+Popup.ets', {
+    '../Utils/DMPMap': map,
+    './DMPContainerBridgesModule': base,
+    './DMPTSUtil': {},
+    './Widget/DialogManager': {
+      DialogManager: {
+        getInstance: () => ({
+          showDialog: (opts) => { dialogOptions = opts },
+        }),
+      },
+    },
+  })
+  const popup = new PopUp({
+    navigatorManager: { getActivePageRecord: () => ({ webViewId: 1 }) },
+    render: { getController: () => ({ webContainer: { setModalInteractionBlocked() {} } }) },
+  })
+
+  const confirmEvents = []
+  popup.showModal(new map.DMPMap({
+    title: '备注',
+    content: '默认',
+    editable: true,
+    placeholderText: '请输入备注',
+  }), (res, type) => {
+    if (type === 'success') confirmEvents.push(res.toJSON())
+  }, 1)
+
+  assert.equal(dialogOptions.editable, true)
+  assert.equal(dialogOptions.placeholderText, '请输入备注')
+  dialogOptions.confirm('用户输入内容')
+  assert.deepEqual({ ...confirmEvents[0] }, {
+    confirm: true,
+    cancel: false,
+    content: '用户输入内容',
+    errMsg: 'showModal:ok',
+  })
+})
+
+test('NavigationBar exports and handles showNavigationBarLoading, hideNavigationBarLoading, and alertBeforeUnload', () => {
+  class FakePageStyle {
+    constructor(navStyle) {
+      this.navStyle = navStyle
+    }
+    isNavigationBarLoading() {
+      return this.navStyle.get('navigationBarLoading') === true
+    }
+    isStatusBarDarkMode() {
+      return false
+    }
+  }
+  const { DMPContainerBridgesModuleNavigationBar: NavBar } = load('Bridges/DMPContainerBridgesModule+NavigationBar.ets', {
+    '../DPages/DMPPageStyle': { DMPPageStyle: FakePageStyle },
+    '../EventTrack/DMPLogger': { DMPLogger: { d() {} } },
+    '../EventTrack/Tags': { Tags: { BRIDGE: 'BRIDGE' } },
+    '../Utils/DMPMap': map,
+    './DMPContainerBridgesModule': base,
+    './DMPTSUtil': {},
+    '../DApp/DMPAppManager': { DMPAppManager: { sharedInstance: () => ({ getPresentedApp: () => null }) } },
+    '../DApp/DMPApp': { DMPApp: {} },
+    '../Utils/DMPWindowUtils': { DMPWindowUtil: { setWindowBarDarkMode() {} } },
+  })
+
+  const record = { pageStyle: new FakePageStyle(new map.DMPMap()), alertBeforeUnloadMessage: null }
+  const nav = new NavBar({
+    appIndex: 1,
+    navigatorManager: { getPageRecordById: id => (id === 1 ? record : null) },
+  })
+  const methods = [...nav.getExportMethods()]
+  assert.ok(methods.includes('showNavigationBarLoading'))
+  assert.ok(methods.includes('hideNavigationBarLoading'))
+  assert.ok(methods.includes('enableAlertBeforeUnload'))
+  assert.ok(methods.includes('disableAlertBeforeUnload'))
+
+  const showEvents = []
+  nav.showNavigationBarLoading(new map.DMPMap(), (res, type) => showEvents.push([type, res?.get?.('errMsg')]), 1)
+  assert.equal(record.pageStyle.isNavigationBarLoading(), true)
+  assert.equal(showEvents[0][0], 'success')
+
+  nav.hideNavigationBarLoading(new map.DMPMap(), () => {}, 1)
+  assert.equal(record.pageStyle.isNavigationBarLoading(), false)
+
+  const invalidEvents = []
+  nav.enableAlertBeforeUnload(new map.DMPMap({ message: '' }), (res, type) => invalidEvents.push([type, res?.get?.('errMsg')]), 1)
+  assert.equal(invalidEvents[0][0], 'fail')
+
+  const enableEvents = []
+  nav.enableAlertBeforeUnload(new map.DMPMap({ message: '确认离开？' }), (res, type) => enableEvents.push([type, res?.get?.('errMsg')]), 1)
+  assert.equal(enableEvents[0][0], 'success')
+  assert.equal(record.alertBeforeUnloadMessage, '确认离开？')
+
+  nav.disableAlertBeforeUnload(new map.DMPMap(), () => {}, 1)
+  assert.equal(record.alertBeforeUnloadMessage, null)
+})

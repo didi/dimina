@@ -15,6 +15,10 @@ public class DMPPageRecord {
     /// Set by `wx.hideHomeButton()`; once true the home button stays hidden
     /// for this page instance regardless of the default visibility rule.
     var homeButtonForceHidden: Bool = false
+    /// Set by `wx.showNavigationBarLoading()` / `wx.hideNavigationBarLoading()`.
+    var navigationBarLoading: Bool = false
+    /// Set by `wx.enableAlertBeforeUnload({ message })` / cleared by `wx.disableAlertBeforeUnload()`.
+    var alertBeforeUnloadMessage: String? = nil
 //    var pageStyle: DMPPageStyle?
 
     init(webViewId: Int, fromWebViewId: Int, pagePath: String) {

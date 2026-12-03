@@ -61,9 +61,9 @@ export class DialogManager {
       this.dialogs.remove(resolvedDialogId)
       cancel?.()
     }
-    params.confirm = () => {
+    params.confirm = (content?: string) => {
       this.dialogs.remove(resolvedDialogId)
-      confirm?.()
+      confirm?.(content)
     }
     params.fail = () => {
       this.dialogs.remove(resolvedDialogId)

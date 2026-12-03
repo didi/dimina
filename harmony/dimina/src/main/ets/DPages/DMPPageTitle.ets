@@ -6,6 +6,7 @@ import { DMPAppManager } from '../DApp/DMPAppManager'
 import { DMPMenuButtonLayout } from '../Utils/DMPMenuButtonLayout'
 import { DMPLogger } from '../EventTrack/DMPLogger'
 import { Tags } from '../EventTrack/Tags'
+import { DialogManager } from '../Bridges/Widget/DialogManager'
 
 @Component
 export struct DMPPageTitle {
@@ -26,16 +27,27 @@ export struct DMPPageTitle {
       Blank()
         .height(px2vp(DMPWindowUtil.getTopSafeArea(DMPApp.getWindowStage())))
       Stack() {
-        Text(this.getPageStyle(this.pageRecord)?.getTitleString() ?? '')
-          .height('100%')
-          .width('100%')
-          .padding({ left: this.titleHorizontalInset, right: this.titleHorizontalInset })
-          .fontSize(18)
-          .fontColor(this.getPageStyle(this.pageRecord)?.getTitleTextColor() ?? '#000000')
-          .fontWeight('500')
-          .textAlign(TextAlign.Center)
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Row() {
+          if (this.getPageStyle(this.pageRecord)?.isNavigationBarLoading()) {
+            LoadingProgress()
+              .width(18)
+              .height(18)
+              .color(this.getPageStyle(this.pageRecord)?.getTitleTextColor() ?? '#000000')
+              .margin({ right: 6 })
+          }
+          Text(this.getPageStyle(this.pageRecord)?.getTitleString() ?? '')
+            .fontSize(18)
+            .fontColor(this.getPageStyle(this.pageRecord)?.getTitleTextColor() ?? '#000000')
+            .fontWeight('500')
+            .textAlign(TextAlign.Center)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+        .height('100%')
+        .width('100%')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(VerticalAlign.Center)
+        .padding({ left: this.titleHorizontalInset, right: this.titleHorizontalInset })
 
         if (this.showBackButton()) {
           Image($r(this.getPageStyle(this.pageRecord)?.isStatusBarDarkMode() ? 'app.media.ic_dmp_back_black' :
@@ -112,20 +124,39 @@ export struct DMPPageTitle {
 
   private goBack(): void {
     const app = DMPAppManager.sharedInstance().getApp(this.appIndex)
-    if (app && !DMPAppManager.sharedInstance().showCapsule &&
-      app.navigatorManager.getPageCountForWebViewId(this.webViewId) <= 1) {
-      DMPAppManager.sharedInstance().exitMiniProgram(app, async () => {}).catch((error: Error) => {
-        DMPLogger.e(Tags.DMP_PAGE, `navigation close failed: ${error.message}`)
+    const performBack = () => {
+      if (app && !DMPAppManager.sharedInstance().showCapsule &&
+        app.navigatorManager.getPageCountForWebViewId(this.webViewId) <= 1) {
+        DMPAppManager.sharedInstance().exitMiniProgram(app, async () => {}).catch((error: Error) => {
+          DMPLogger.e(Tags.DMP_PAGE, `navigation close failed: ${error.message}`)
+        })
+        return
+      }
+      const embedController =
+        DMPAppManager.sharedInstance().getApp(this.appIndex)?.getWebController(this.webViewId)?.subController
+      if (embedController?.accessBackward()) {
+        embedController.backward()
+      } else {
+        DMPAppManager.sharedInstance().getApp(this.appIndex)?.navigatorManager.getCurNavigator()?.pop()
+      }
+    }
+    const pageRecord = app?.navigatorManager.getPageRecordById(this.webViewId)
+    if (pageRecord?.alertBeforeUnloadMessage) {
+      DialogManager.getInstance().showDialog({
+        title: '',
+        content: pageRecord.alertBeforeUnloadMessage,
+        showCancel: true,
+        cancelText: '取消',
+        confirmText: '确定',
+        confirm: () => {
+          pageRecord.alertBeforeUnloadMessage = null
+          performBack()
+        },
+        cancel: () => {}
       })
       return
     }
-    const embedController =
-      DMPAppManager.sharedInstance().getApp(this.appIndex)?.getWebController(this.webViewId)?.subController
-    if (embedController?.accessBackward()) {
-      embedController.backward()
-    } else {
-      DMPAppManager.sharedInstance().getApp(this.appIndex)?.navigatorManager.getCurNavigator()?.pop()
-    }
+    performBack()
   }
 
   private showHomeButton(): boolean {

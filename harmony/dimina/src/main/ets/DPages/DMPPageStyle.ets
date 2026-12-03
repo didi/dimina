@@ -110,6 +110,10 @@ export class DMPPageStyle {
     return "";
   }
 
+  isNavigationBarLoading(): boolean {
+    return this.navStyle.get('navigationBarLoading') === true;
+  }
+
   getTitleTextColor(): string {
     if (this.navStyle.get('navigationBarTextColor')) {
       return this.navStyle.get('navigationBarTextColor');

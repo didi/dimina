@@ -26,6 +26,8 @@ export class DMPContainerBridgesModulePopUp extends DMPContainerBridgesModule {
       webContainer?.setModalInteractionBlocked(false)
     }
 
+    const editable: boolean = data.getBoolean('editable') ?? false
+    const placeholderText: string = data.getString('placeholderText') ?? ''
     DialogManager.getInstance().showDialog({
       title: data.getString('title'),
       confirmText: data.getString('confirmText'),
@@ -34,13 +36,19 @@ export class DMPContainerBridgesModulePopUp extends DMPContainerBridgesModule {
       cancelText: data.getString('cancelText') ?? '取消',
       cancelColor: data.getString('cancelColor') ?? "#000000",
       confirmColor: data.getString('confirmColor') ?? '#576B95',
+      editable,
+      placeholderText,
       cancel: () => {
         unblockPage()
         this.invokeSuccessCallback(callback, new DMPMap({ "confirm": false, "cancel": true, "errMsg": "showModal:ok" }))
       },
-      confirm: () => {
+      confirm: (editedContent?: string) => {
         unblockPage()
-        this.invokeSuccessCallback(callback, new DMPMap({ "confirm": true, "cancel": false, "errMsg": "showModal:ok" }))
+        const result: Record<string, Object> = { "confirm": true, "cancel": false, "errMsg": "showModal:ok" }
+        if (editable) {
+          result["content"] = editedContent ?? ''
+        }
+        this.invokeSuccessCallback(callback, new DMPMap(result))
       },
       fail: () => {
         unblockPage()
