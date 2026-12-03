@@ -88,4 +88,19 @@ describe('concurrent compiler builds', () => {
 		expect(secondReport.apis).toEqual(firstReport.apis)
 		expect(secondReport.components).toEqual(firstReport.components)
 	})
+
+	it('downlevels ES2021+ syntax in plain CommonJS files to ES2020 during worker bundle minification', async () => {
+		const project = createProject('es2020-cjs', 'es2020-cjs-id', 'pages/index/index')
+		const output = path.join(project, 'dist')
+		fs.writeFileSync(
+			path.join(project, 'pages/index/index.js'),
+			'Page({ onLoad(opt) { let a = opt.a; a ??= 1; a ||= 2; return a } })\n',
+		)
+
+		await build(output, project, false, { stages: ['logic'] })
+
+		const logicCode = fs.readFileSync(path.join(output, 'main/logic.js'), 'utf8')
+		expect(logicCode).not.toContain('??=')
+		expect(logicCode).not.toContain('||=')
+	})
 })

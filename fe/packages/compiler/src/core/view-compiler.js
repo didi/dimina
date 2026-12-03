@@ -393,10 +393,12 @@ async function compileML(pages, root, progress, options = {}) {
 			const bundleSource = bundleParts.join('')
 
 			const taskPromise = minifyAndWriteViewPage(outputDir, filename, bundleSource, moduleRanges, progress)
-			taskPromise.catch(() => {})
+			const trackedPromise = taskPromise.finally(() => {
+				inFlightWrites.delete(trackedPromise)
+			})
+			trackedPromise.catch(() => {})
 			pendingPromises.push(taskPromise)
-			inFlightWrites.add(taskPromise)
-			taskPromise.finally(() => inFlightWrites.delete(taskPromise))
+			inFlightWrites.add(trackedPromise)
 			if (inFlightWrites.size >= MAX_VIEW_MINIFY_CONCURRENCY) {
 				await Promise.race(inFlightWrites).catch(() => {})
 			}

@@ -88,12 +88,24 @@ class WorkerPool {
 	constructor(maxWorkers = MAX_WORKERS) {
 		this.maxWorkers = maxWorkers
 		this.activeWorkers = 0
+		this.terminatingWorkers = 0
 		this.queue = []
 		this.idleWorkers = new Map()
 		this.idleOrder = []
 		this.idleCleanups = new WeakMap()
 		// 使用更保守的内存分配策略：60% 总内存，并为每个 worker 预留更多空间
 		this.memoryLimit = Math.floor(cgroupMemoryLimit * 0.6 / maxWorkers)
+	}
+
+	async _terminateWorker(worker) {
+		this._detachIdleListeners(worker)
+		this.terminatingWorkers++
+		try {
+			await worker.terminate().catch(() => undefined)
+		}
+		finally {
+			this.terminatingWorkers--
+		}
 	}
 
 	_detachIdleListeners(worker) {
@@ -164,16 +176,16 @@ class WorkerPool {
 	}
 
 	async _evictIdleIfNeeded() {
-		while (this.activeWorkers + this.idleOrder.length > this.maxWorkers && this.idleOrder.length > 0) {
+		while (this.activeWorkers + this.idleOrder.length + this.terminatingWorkers > this.maxWorkers && this.idleOrder.length > 0) {
 			const oldest = this.idleOrder.shift()
 			this._removeIdleEntry(oldest.scriptPath, oldest.worker)
-			await oldest.worker.terminate().catch(() => undefined)
+			await this._terminateWorker(oldest.worker)
 		}
 	}
 
 	prewarm(scriptPaths) {
 		for (const scriptPath of scriptPaths) {
-			if (this.activeWorkers + this.idleOrder.length >= this.maxWorkers) {
+			if (this.activeWorkers + this.idleOrder.length + this.terminatingWorkers >= this.maxWorkers) {
 				break
 			}
 			const existing = this.idleWorkers.get(scriptPath)
@@ -206,12 +218,11 @@ class WorkerPool {
 		}
 		finally {
 			if (worker) {
-				if (reusable && (this.activeWorkers - 1) + this.idleOrder.length < this.maxWorkers) {
+				if (reusable && (this.activeWorkers - 1) + this.idleOrder.length + this.terminatingWorkers < this.maxWorkers) {
 					this._stashIdleWorker(scriptPath, worker)
 				}
 				else {
-					this._detachIdleListeners(worker)
-					await worker.terminate().catch(() => undefined)
+					await this._terminateWorker(worker)
 				}
 			}
 			this.activeWorkers--
@@ -225,10 +236,7 @@ class WorkerPool {
 	async terminateIdleWorkers() {
 		const entries = this.idleOrder.splice(0)
 		this.idleWorkers.clear()
-		await Promise.all(entries.map(({ worker }) => {
-			this._detachIdleListeners(worker)
-			return worker.terminate().catch(() => undefined)
-		}))
+		await Promise.all(entries.map(({ worker }) => this._terminateWorker(worker)))
 	}
 
 	async runWorker(workerCreator) {

@@ -63,7 +63,7 @@ if (!isMainThread) {
 
 			const compileOptions = { preserveCache: true, skipPlainCjsTransform: !enableSourcemap }
 			const mainCompileRes = await compileJS(pages.mainPages, null, null, progress, compileOptions)
-			const writeJobs = []
+			const subPackagesToWrite = []
 			for (const [root, subPages] of Object.entries(pages.subPages)) {
 				try {
 					// 独立分包: https://developers.weixin.qq.com/miniprogram/dev/framework/subpackages/independent.html
@@ -74,14 +74,20 @@ if (!isMainThread) {
 						progress,
 						compileOptions,
 					)
-					writeJobs.push(writeCompileRes(subCompileRes, root))
+					subPackagesToWrite.push({ root, compileRes: subCompileRes })
 				}
 				catch (error) {
 					throw new Error(`Error processing subpackage ${root}: ${error.message}\n${error.stack}`)
 				}
 			}
-			writeJobs.push(writeCompileRes(mainCompileRes, null))
-			await Promise.all(writeJobs)
+			await Promise.all([
+				...subPackagesToWrite.map(({ root, compileRes: subCompileRes }) => (
+					writeCompileRes(subCompileRes, root).catch((error) => {
+						throw new Error(`Error processing subpackage ${root}: ${error.message}\n${error.stack}`)
+					})
+				)),
+				writeCompileRes(mainCompileRes, null),
+			])
 
 			// Worker 任务完成后清理缓存，释放内存
 			clearLogicCaches()
@@ -155,7 +161,8 @@ async function writeCompileRes(compileRes, root) {
 				//TODO: 替换成 https://oxc.rs/docs/guide/usage/minifier.html
 				const { code: minifiedCode } = await transform(bundleSource, {
 					minify: true,
-					target: ['es2023'], // quickjs 支持版本
+					// 与单模块转换保持一致，确保跳过首轮转换的纯 CJS 文件同样降级到 es2020
+					target: ['es2020'],
 					platform: 'neutral',
 				})
 				mergeCode = minifiedCode
@@ -165,7 +172,7 @@ async function writeCompileRes(compileRes, root) {
 					const amdFormat = `modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});`
 					const { code: minifiedCode } = await transform(amdFormat, {
 						minify: true,
-						target: ['es2023'], // quickjs 支持版本
+						target: ['es2020'],
 						platform: 'neutral',
 					})
 					return minifiedCode

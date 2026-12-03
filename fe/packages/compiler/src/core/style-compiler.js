@@ -21,6 +21,7 @@ const SCOPED_TEMPLATE_PLACEHOLDER = '__DIMINA_SCOPE_ID__'
 const EXTERNAL_SCOPE_ATTRIBUTE = 'data-dd-external-class-scope'
 const SIMPLE_ATTR_VALUE_PATTERN = /^[A-Za-z_-][\w-]*$/
 const STYLE_IMPORT_PLACEHOLDER_PATTERN = /@dimina-style-import\s+(\d+)\s*;?/g
+const MAX_STYLE_PAGE_CONCURRENCY = 16
 let cssnanoLoader
 let lessLoader
 let sassLoader
@@ -123,34 +124,37 @@ async function compileSS(pages, root, progress, options = {}) {
 		fs.mkdirSync(outputDir, { recursive: true })
 	}
 
-	// Collect per-page module order synchronously, then compile unique stylesheets
-	// concurrently so esbuild CSS minification overlaps with PostCSS work.
-	const pageCompileJobs = pages.map(page => ({
-		page,
-		promise: buildCompileCss(page, new Set(), options),
-	}))
+	// Compile pages in bounded concurrent batches so esbuild CSS minification overlaps
+	// with PostCSS work while keeping peak memory bounded on large projects.
+	for (let offset = 0; offset < pages.length; offset += MAX_STYLE_PAGE_CONCURRENCY) {
+		const batch = pages.slice(offset, offset + MAX_STYLE_PAGE_CONCURRENCY)
+		const pageCompileJobs = batch.map(page => ({
+			page,
+			promise: buildCompileCss(page, new Set(), options),
+		}))
 
-	// Attach noop catch handlers while awaiting in order so an early failure in a
-	// later page never causes an unhandled rejection before its await runs.
-	for (const job of pageCompileJobs) {
-		job.promise.catch(() => {})
-	}
-
-	for (const { page, promise } of pageCompileJobs) {
-		const result = await promise
-		let code = result.code
-		const filename = `${page.path.replace(/\//g, '_')}`
-
-		if (options.sourcemap) {
-			const mapFileName = `${filename}.css.map`
-			const map = JSON.parse(result.map)
-			map.file = `${filename}.css`
-			code += `\n/*# sourceMappingURL=${mapFileName} */\n`
-			fs.writeFileSync(`${outputDir}/${mapFileName}`, JSON.stringify(map))
+		// Attach noop catch handlers while awaiting in order so an early failure in a
+		// later page never causes an unhandled rejection before its await runs.
+		for (const job of pageCompileJobs) {
+			job.promise.catch(() => {})
 		}
-		fs.writeFileSync(`${outputDir}/${filename}.css`, code)
 
-		progress.completedTasks++
+		for (const { page, promise } of pageCompileJobs) {
+			const result = await promise
+			let code = result.code
+			const filename = `${page.path.replace(/\//g, '_')}`
+
+			if (options.sourcemap) {
+				const mapFileName = `${filename}.css.map`
+				const map = JSON.parse(result.map)
+				map.file = `${filename}.css`
+				code += `\n/*# sourceMappingURL=${mapFileName} */\n`
+				fs.writeFileSync(`${outputDir}/${mapFileName}`, JSON.stringify(map))
+			}
+			fs.writeFileSync(`${outputDir}/${filename}.css`, code)
+
+			progress.completedTasks++
+		}
 	}
 }
 
@@ -419,11 +423,6 @@ function isPureNonTagSelector(selector) {
 			expectCompound = false
 			continue
 		}
-		if (ch === 42) {
-			i++
-			expectCompound = false
-			continue
-		}
 		return false
 	}
 
@@ -584,7 +583,7 @@ async function enhanceCSS(module, options = {}) {
 			return {
 				code: module.id === SCOPED_TEMPLATE_PLACEHOLDER
 					? templateEntry.code
-					: templateEntry.code.replaceAll(SCOPED_TEMPLATE_PLACEHOLDER, module.id),
+					: templateEntry.code.replaceAll(SCOPED_TEMPLATE_PLACEHOLDER, () => module.id),
 				map: null,
 			}
 		}
