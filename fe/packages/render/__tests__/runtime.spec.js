@@ -1767,36 +1767,6 @@ describe('runtime template components', () => {
 		runtime.setupData.delete(moduleId)
 		runtime.initializedModules.delete(moduleId)
 	})
-
-	it('makes late-added top-level data available through the component proxy', () => {
-		const moduleId = 'module-late-key'
-		const data = {}
-		const update = vi.fn()
-		const instance = {
-			$: {
-				accessCache: { lateValue: 0 },
-				ctx: {},
-				update,
-			},
-		}
-		runtime.setupData.set(moduleId, data)
-		runtime.initializedModules.add(moduleId)
-		runtime.instance.set(moduleId, instance)
-
-		runtime.updateModule({
-			moduleId,
-			data: { lateValue: 'ready' },
-		})
-
-		expect(data.lateValue).toBe('ready')
-		expect(instance.$.accessCache).not.toHaveProperty('lateValue')
-		expect(instance.$.ctx.lateValue).toBe('ready')
-		expect(update).toHaveBeenCalledOnce()
-
-		runtime.instance.delete(moduleId)
-		runtime.setupData.delete(moduleId)
-		runtime.initializedModules.delete(moduleId)
-	})
 })
 
 describe('mini-program dynamic slots', () => {

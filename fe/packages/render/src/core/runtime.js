@@ -59,20 +59,17 @@ const STYLE_HOST_ATTRIBUTE = 'data-dd-style-host'
 const WXML_STYLE_PROP = 'diminaWxmlStyle'
 const GENERICS_PROP = 'diminaGenerics'
 
-// 小程序 data 允许在运行期新增顶层字段。让 Vue 将尚不存在的公开字段视为可读，
-// 既能在首次访问时建立响应式依赖，也不会产生“未定义实例属性”的无效告警。
-function createTemplateData() {
-	const data = reactive({})
-	const templateData = new Proxy(data, {
-		getOwnPropertyDescriptor(target, key) {
-			return Reflect.getOwnPropertyDescriptor(target, key) || (
-				typeof key === 'string' && !key.startsWith('$') && !key.startsWith('_')
-					? { configurable: true, enumerable: false, value: undefined }
-					: undefined
-			)
+function bindTemplateRender(render, data, instance) {
+	// WXML reads instance-local data, including names reserved by Vue such as $root.
+	// Generated slot outlets and model listeners also need the Vue instance.
+	const context = new Proxy(data, {
+		get(target, key) {
+			if (key === '$slots') return instance.$slots
+			if (key === '$syncModel') return instance.$syncModel?.bind(instance)
+			return Reflect.get(target, key)
 		},
 	})
-	return { data, templateData }
+	return (_ctx, ...args) => render.call(context, context, ...args)
 }
 
 function isScalarProperty(value) {
@@ -893,7 +890,7 @@ class Runtime {
 			},
 			setup(props) {
 				if (templateComponents) provide('dimina-template-components', templateComponents)
-				const { data: state, templateData } = createTemplateData()
+				const state = reactive({})
 				watchEffect(() => {
 					const newData = props.data || {}
 					for (const key in state) {
@@ -901,9 +898,8 @@ class Runtime {
 					}
 					Object.assign(state, newData)
 				})
-				return templateData
+				return bindTemplateRender(render, state, getCurrentInstance().proxy)
 			},
-			render,
 		}
 	}
 
@@ -1026,20 +1022,19 @@ class Runtime {
 								if (that.pageScrollController === pageScrollController) that.pageScrollController = null
 							})
 
-						const { data, templateData } = createTemplateData()
-						that.setupData.set(that.pageId, data)
-						const initData = await message.wait(that.pageId)
-						that.applyInitialData(that.pageId, data, initData)
-						return templateData
+							const data = reactive({})
+							that.setupData.set(that.pageId, data)
+							const initData = await message.wait(that.pageId)
+							that.applyInitialData(that.pageId, data, initData)
+							const render = bindTemplateRender(pageRender, data, instance)
+							if (!hasCustomTabBar) return render
+							return (...args) => {
+								const pageVNode = render(...args)
+								const CustomTabBar = resolveComponent(`dd-${customTabBarComponentName}`)
+								return h(Fragment, null, [pageVNode, h(CustomTabBar)])
+							}
 					},
 					components,
-					render: hasCustomTabBar
-						? function (...args) {
-							const pageVNode = pageRender.apply(this, args)
-							const CustomTabBar = resolveComponent(`dd-${customTabBarComponentName}`)
-							return h(Fragment, null, [pageVNode, h(CustomTabBar)])
-						}
-						: pageRender,
 					},
 				},
 
@@ -1083,26 +1078,6 @@ class Runtime {
 
 		this.initializedModules.add(moduleId)
 		return pendingUpdate
-	}
-
-	refreshProxyAccess(moduleId, changedData) {
-		const instance = this.instance.get(moduleId)
-		const internal = instance?.$
-		if (!internal) {
-			return
-		}
-
-		const { accessCache, ctx } = internal
-		for (const [key, value] of Object.entries(changedData)) {
-			if (accessCache && Object.prototype.hasOwnProperty.call(accessCache, key)) {
-				delete accessCache[key]
-			}
-			if (ctx && !Object.prototype.hasOwnProperty.call(ctx, key)) {
-				ctx[key] = value
-			}
-		}
-
-		internal.update?.()
 	}
 
 	setModuleInstance(moduleId, instance) {
@@ -1656,7 +1631,7 @@ class Runtime {
 						_pendingResolve()
 					})
 
-					const { data, templateData } = createTemplateData()
+					const data = reactive({})
 					that.setupData.set(moduleId, data)
 					if (module.builtinBehaviors?.has('wx://form-field')) {
 						unregisterFormControl = inject('registerFormControl', undefined)?.({
@@ -1735,11 +1710,9 @@ class Runtime {
 					// The initial Service reply can still contain the props sent with mC.
 					that.applyInitialData(moduleId, data, renderProperties({ ...initData, ...cloneDeep(propertiesBeforeInit) }))
 					propertiesBeforeInit = null
-					return templateData
-				},
-				render(...args) {
-					const vnode = module.moduleInfo.render.apply(this, args)
-					return isVirtualHost ? vnode : markComponentHost(vnode, styleIsolation, id)
+					const render = bindTemplateRender(module.moduleInfo.render, data, instance)
+					if (isVirtualHost) return render
+					return (...args) => markComponentHost(render(...args), styleIsolation, id)
 				},
 			}
 			componentCache.set(cacheKey, componentOptions)
@@ -1796,9 +1769,6 @@ class Runtime {
 		const setupData = this.setupData.get(moduleId)
 
 		if (setupData) {
-			let hasNewReactiveKey = false
-			const newKeys = {}
-
 			if (!this.initializedModules.has(moduleId)) {
 				const pendingUpdate = this.preInitUpdates.get(moduleId) || { data: {}, changes: [] }
 				Object.assign(pendingUpdate.data, data)
@@ -1807,10 +1777,6 @@ class Runtime {
 			}
 			if (changes.length === 0) {
 				for (const key in data) {
-					if (!Object.prototype.hasOwnProperty.call(setupData, key)) {
-						hasNewReactiveKey = true
-						newKeys[key] = data[key]
-					}
 					set(setupData, key, data[key])
 				}
 			}
@@ -1822,12 +1788,8 @@ class Runtime {
 				for (let i = start; i < end; i++) {
 					const { path, value } = changes[i]
 					const rootKey = path[0]
-					if (!Object.hasOwn(setupData, rootKey)) {
-						hasNewReactiveKey = true
-					}
 					set(setupData, path, value)
-					newKeys[rootKey] = setupData[rootKey]
-					this.invalidateObjectProperties(newKeys[rootKey], path)
+					this.invalidateObjectProperties(setupData[rootKey], path)
 					if (bindings?.has(rootKey)) {
 						paths ||= []
 						paths.push(path)
@@ -1842,9 +1804,6 @@ class Runtime {
 				cursor = end
 			}
 			if (cursor < changes.length) applyChanges(cursor, changes.length)
-			if (hasNewReactiveKey) {
-				this.refreshProxyAccess(moduleId, newKeys)
-			}
 		}
 		else {
 			console.warn('[system]', '[render]', `module ${moduleId} is not exist.`)
