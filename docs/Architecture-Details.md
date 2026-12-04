@@ -55,7 +55,7 @@ DMCC 从 `project.config.json`、`app.json` 和页面配置中收集工程信息
 这里有两个容易混淆的配置文件：
 
 - `main/app-config.json` 由 DMCC 生成，包含 App 配置、页面/组件模块信息与项目名称，供运行时读取。
-- 根目录 `config.json` 是宿主打包或发布阶段使用的包元数据，通常包含 `appId`、入口路径和版本号。仓库内的 `pnpm generate:app` 流程会在生成原生端小程序包时创建或更新它。
+- 移动端内置包的 `config.json` 是宿主打包时提供的元数据，包含 `appId`、入口路径和版本号，与 `<appId>.zip` 放在同一目录。制作步骤见[小程序接入指南](./MiniProgram-Integration.md#2-制作移动端宿主内置包)。
 
 页面路径中的 `/` 会在视图和样式文件名中转换为 `_`。主包与每个分包分别拥有自己的 `logic.js`；页面视图和样式按页面拆分，容器只加载当前页面需要的文件。
 

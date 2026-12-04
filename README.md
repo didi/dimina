@@ -87,11 +87,12 @@ pnpm dev
 
 其中，`pnpm compile` 负责构建 `examples/miniprogram/` 下的小程序，`pnpm dev` 会启动 Web 容器与代理服务。更多构建、打包和调试命令见[前端工作区说明](./fe/README.md)。
 
-准备把资源包接入原生应用时，可以从对应平台的接入文档开始：
+要把已有小程序接入自己的宿主，请先看[小程序接入指南](./docs/MiniProgram-Integration.md)，从源码编译、制作资源包走到首次启动。各平台的 SDK 配置和启动代码见下方。
 
 - [Android 接入说明](./android/README.md)
 - [iOS 接入说明](./iOS/README.md)
 - [Harmony 接入说明](./harmony/dimina/README.md)
+- [Web 容器 SDK](./fe/packages/container-sdk/README.md)
 - [桌面客户端接入说明](./docs/Desktop-Integration.md)
 - [Flutter 宿主接入说明](./docs/Flutter-Integration.md)
 

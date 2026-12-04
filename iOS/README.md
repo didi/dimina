@@ -11,21 +11,21 @@ SDK 的 `Package.swift` 使用 Swift tools 6.0，但源码当前以 Swift 5 lang
 
 ### 步骤 1: 添加 SDK 到项目
 
-通过 Swift Package Manager 将 Dimina SDK 添加到 iOS 项目：
+通过 Swift Package Manager 将 Dimina SDK 添加到自己的 iOS 宿主工程。首次接入内置包时，使用带资源的本地 Swift Package。
 
 #### Swift Package Manager
 
-在宿主应用的 Xcode 工程中选择：
+1. 检出所需版本的 Dimina 仓库，按步骤 2 准备小程序包和 JSSDK。
+2. 在宿主应用的 Xcode 工程中选择 **File > Add Package Dependencies… > Add Local…**，选中含 `Package.swift` 的 Dimina 仓库根目录。
+3. 将 **Dimina** product 添加到宿主 target。
 
-`File > Add Package Dependencies...`
-
-然后填写仓库地址：
+Xcode 也支持使用仓库地址添加指定版本的远程依赖：
 
 ```txt
 https://github.com/didi/dimina.git
 ```
 
-版本可固定为当前已发布版本；如果选择 `Up to Next Major Version`，发布前仍应检查实际解析到的版本。
+通过 Git 标签解析依赖后，请确认选用的 SDK 带有 `JsSdk.bundle` 的运行时资源。仓库中的 `shared/jssdk/` 保存实际文件，部分发布标签的 `iOS/dimina/Resources/JsSdk.bundle/` 只有占位文件。使用这些版本时，按本地 Swift Package 的步骤同步资源后即可使用。
 
 #### 依赖安装失败排查
 
@@ -53,7 +53,16 @@ xcodebuild -resolvePackageDependencies -project Host.xcodeproj -scheme Host
 
 ### 步骤 2: 准备小程序资源
 
-将编译好的小程序压缩包放入 `iOS/dimina/Resources/JsApp.bundle` 文件夹，文件夹以小程序 ID 命名。示例工程可通过 `copy-shared-resources.sh` 从根目录 `shared/jsapp` 同步资源。每个小程序文件夹需包含以下内容：
+先按[小程序接入指南](../docs/MiniProgram-Integration.md)生成小程序 ZIP 和宿主 `config.json`。在作为本地 Swift Package 的 Dimina 仓库根目录执行下列命令，业务包路径和 appId 请换成自己的值。
+
+```sh
+cp -R /path/to/native-package/wx0123456789abcdef iOS/dimina/Resources/JsApp.bundle/
+cp shared/jssdk/config.json shared/jssdk/main.zip iOS/dimina/Resources/JsSdk.bundle/
+```
+
+`JsApp.bundle` 保存小程序内置包，`JsSdk.bundle` 保存运行时资源。Swift Package 优先使用自身资源中的这两个 bundle，未找到对应 bundle 时才会查找宿主资源。仓库示例工程会在构建时通过 `copy-shared-resources.sh` 从 `shared/jsapp/` 和 `shared/jssdk/` 同步资源，使用该示例时将业务包放入 `shared/jsapp/`。
+
+`JsApp.bundle` 下每个小程序文件夹包含以下内容：
 
 1. `config.json` - 小程序配置文件，包含以下字段：
 
@@ -116,7 +125,7 @@ struct ContentView: View {
             let manager: DMPAppManager = DMPAppManager.sharedInstance()
             var appConfig: DMPAppConfig = DMPAppConfig(appName: "小程序名称", appId: "wx92269e3b2f304afc")
             appConfig.isDebugMode = true
-            appConfig.updateManifestUrl = "https://example.com/jsapp/wx92269e3b2f304afc.json" // 可选：远程更新 manifest
+            // appConfig.updateManifestUrl = "https://example.com/jsapp/wx92269e3b2f304afc.json" // 可选：远程更新 manifest
             let app: DMPApp = manager.appWithConfig(appConfig: appConfig)
 
             // 设置导航
@@ -201,7 +210,7 @@ launch.launchAnimated = @YES;
 - 管理器和实例接口在主线程调用，异步完成回调也在主线程执行一次。启动返回 `YES` 表示原生启动路径成功，不代表 JS 页面已触发 `onReady`。
 - `appEntryPath`、`query`、`scene`、`referrerInfo` 等启动字段与 Swift 版本一致。可选布尔值使用 `NSNumber *`，`nil` 保留 SDK 默认值，显式关闭应传 `@NO`。启动配置在调用时复制，之后修改不会影响本次启动。
 - 首次启动前设置导航容器；同一实例再次进入时直接调用 `launchWithConfig:completion:`，避免重复重设导航栈。
-- 资源格式与 Swift 接入相同。使用远程 SPM 依赖时，可配置 `updateManifestUrl` 下载首包；内置包方式需随本地 SDK 的 `Resources/JsApp.bundle` 打包。当前 SPM 优先读取 SDK 自身的资源 bundle，不能仅把业务包放到宿主 bundle 并假定会覆盖它。
+- 资源准备方式与 Swift 接入相同。内置包随本地 SDK 的 `Resources/JsApp.bundle` 打包。已准备好 JSSDK 的宿主也可配置 `updateManifestUrl` 下载小程序首包。
 
 可复制的完整控制器示例：[DMPExampleViewController.h](Examples/ObjectiveC/DMPExampleViewController.h)、[DMPExampleViewController.m](Examples/ObjectiveC/DMPExampleViewController.m)。把它们加入链接了 Dimina product 的 OC target，将控制器放入宿主导航栈，再从按钮调用 `openMiniProgram`。示例中的 appId 和资源/manifest 需替换成实际小程序。
 

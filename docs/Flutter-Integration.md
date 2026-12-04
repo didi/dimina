@@ -380,12 +380,12 @@ MethodChannel 插件本身拿不到 ArkUI 组件的 `NavPathStack` 时，应由�
 
 ## 小程序资源打包
 
-建议在 Flutter 仓库中维护一份编译产物源目录，在三个原生构建阶段复制，而不是把压缩包只声明为 Flutter assets。目标路径必须分别满足：
+按[小程序接入指南](./MiniProgram-Integration.md)制作一份内置包，在原生构建前按下列路径准备资源：
 
-| 平台 | 最终包内路径 |
+| 平台 | 资源目录 |
 | --- | --- |
 | Android | `android/app/src/main/assets/jsapp/<appId>/` |
-| iOS | Runner target 中的 `JsApp.bundle/<appId>/` |
+| iOS | 本地 Swift Package 的 `iOS/dimina/Resources/JsApp.bundle/<appId>/` |
 | Harmony | `entry/src/main/resources/rawfile/jsapp/<appId>/` |
 
 每个 `<appId>` 目录包含：
@@ -396,9 +396,9 @@ MethodChannel 插件本身拿不到 ArkUI 组件的 `NavPathStack` 时，应由�
 └── <appId>.zip
 ```
 
-`config.json` 至少包含 `appId`、`name`、`path`、`versionCode` 和 `versionName`。三端必须复制同一版 zip 和配置；不要让 Android、iOS、Harmony 分别维护版本号。
+`config.json` 至少包含 `appId`、`name`、`path`、`versionCode` 和 `versionName`。三端复用同一份 ZIP 和配置，统一维护版本号。
 
-iOS 的 `JsApp.bundle` 必须加入 Runner target 的 Copy Bundle Resources。SDK 会先查自身 Swift Package 资源，再回退到 `Bundle.main` 中的 `JsApp.bundle`，因此宿主内置包可以放在 Runner 主 bundle。
+iOS 按 [iOS SDK 资源准备步骤](../iOS/README.md#步骤-2-准备小程序资源)将业务小程序和 JSSDK 放入本地 Swift Package，再为 Runner target 链接 `Dimina` product。
 
 ## 生命周期责任边界
 

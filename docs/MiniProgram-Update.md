@@ -20,7 +20,7 @@ Android、iOS 与 Harmony 会下载 manifest 中的 zip 并安装到沙盒。Web
 
 Dimina 默认不内置远程包管理平台。框架采用的是「宿主 App 提供小程序包，SDK 解压或复制到沙盒目录后运行」的模型。
 
-小程序包通过 `config.json` 描述版本信息：
+制作内置包请先看[小程序接入指南](./MiniProgram-Integration.md#2-制作移动端宿主内置包)。内置包通过 ZIP 旁的 `config.json` 描述版本信息：
 
 ```json5
 {

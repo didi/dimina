@@ -8,6 +8,7 @@ Dimina（星河小程序）由 DMCC 编译器、逻辑层与渲染层运行时�
 
 | 你的目标 | 建议先读 | 接下来 |
 | --- | --- | --- |
+| 将已有小程序接入自己的宿主 | [小程序接入指南](./MiniProgram-Integration.md) | 编译源码、制作资源包并首次启动 |
 | 了解 Dimina 如何工作 | [架构总览](./Architecture-Diagram.md) | [实现细节](./Architecture-Details.md) |
 | 在 Electron / Tauri / Qt / .NET 中打开小程序 | [桌面客户端接入](./Desktop-Integration.md) | [独立窗口 SDK](../desktop/sdk/README.md) |
 | 构建桌面端小程序宿主 | [桌面容器](../desktop/README.md) | 构建、运行与宿主能力 |
@@ -75,7 +76,7 @@ dimina/
 - 文档中的“逻辑层”指运行小程序业务逻辑与生命周期的 service runtime；“渲染层”指 Vue 驱动的 render runtime。
 - `publish` 用于逻辑层和渲染层之间经容器转发的消息；`invoke` 用于逻辑层或渲染层调用容器能力。
 - 能力表表示仓库当前确认的实现状态，不等同于微信小程序完整能力集合；业务代码仍应使用 `wx.canIUse()` 做运行时保护。
-- 编译产物目录中的根 `config.json` 是宿主包元数据；`main/app-config.json` 是 DMCC 根据小程序配置生成的运行时配置，两者职责不同。
+- `main/app-config.json` 是 DMCC 生成的运行时配置。移动端内置包的 `config.json` 由宿主提供，与 ZIP 放在同一目录。
 
 ## 本地验证
 

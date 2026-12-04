@@ -100,12 +100,10 @@ pnpm compile -f
 
 #### pnpm generate:app
 
-将编译好的小程序打包并复制到仓库根目录的 `shared/jsapp` 中。
+用于生成仓库原生示例的内置包。先执行 `pnpm compile`，再用这个命令打包 `packages/container/public/` 下以 `wx` 或 `dd` 开头的应用目录。独立宿主的打包步骤见[小程序接入指南](../docs/MiniProgram-Integration.md#2-制作移动端宿主内置包)。
 
-注意事项：
-- 运行前必须确保 `shared/jsapp` 目录已存在，否则命令将终止
-- 会自动递增小程序的版本号
-- 生成的资源包括 `config.json` 配置文件和 `[appId].zip` 代码包
+- `shared/jsapp` 必须已存在。每个应用会生成 `shared/jsapp/<appId>/config.json` 和同目录的 `<appId>.zip`。
+- 打包时会自动递增已有包的版本号。
 
 #### pnpm generate:sdk
 

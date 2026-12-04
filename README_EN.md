@@ -87,11 +87,12 @@ pnpm dev
 
 Here, `pnpm compile` builds the mini programs in `examples/miniprogram/`, and `pnpm dev` starts the Web container and proxy service. See the [frontend workspace guide](./fe/README.md) for more build, packaging, and debugging commands.
 
-When you are ready to integrate a bundle into a native app, start with the guide for your platform:
+To run an existing mini program in your own host app, follow the [mini program integration guide](./docs/MiniProgram-Integration.md) for compilation, packaging, and first launch. The platform guides below cover SDK setup and launch code.
 
 - [Android integration guide](./android/README.md)
 - [iOS integration guide](./iOS/README.md)
 - [Harmony integration guide](./harmony/dimina/README.md)
+- [Web container SDK](./fe/packages/container-sdk/README.md)
 - [Desktop client integration guide](./docs/Desktop-Integration.md)
 - [Flutter host integration guide](./docs/Flutter-Integration.md)
 

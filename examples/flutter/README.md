@@ -10,7 +10,7 @@
 - Harmony 宿主：`ohos/entry/src/main/ets/`
 - 示例小程序：仓库根目录 `shared/jsapp/`
 
-Android、iOS 和 Harmony 均通过相对路径依赖当前仓库源码，适合验证正在开发的 SDK。复制到独立业务仓库时，请按各端 README 换成固定版本依赖，并把小程序资源放入业务工程对应目录。
+Android、iOS 和 Harmony 均通过相对路径依赖当前仓库源码，适合验证正在开发的 SDK。在独立业务工程中，按各端 README 接入固定版本的 SDK 并准备小程序资源。
 
 ## 应用图标
 
@@ -37,12 +37,14 @@ Gradle 将仓库的 `shared/` 作为只读 assets 根目录，因此小程序保
 Dimina SDK 支持 iOS 14+；当前 Flutter 3.47 模板的 Runner 部署目标是 iOS 15，并使用 Xcode 16+。Runner 与 Dimina 源码均以 Swift 5 language mode 编译：
 
 ```bash
+# 在 Dimina 仓库根目录同步本地 Swift Package 的运行资源
+SRCROOT="$PWD/iOS" bash iOS/copy-shared-resources.sh
 cd examples/flutter
 flutter pub get
 flutter run -d <ios-device-or-simulator-id>
 ```
 
-Runner 通过本地 Swift Package 引用仓库根目录。包内已携带 `JsApp.bundle`；真机运行前需要在 Xcode 配置业务团队签名。示例 `Info.plist` 提供了常用能力的权限文案，生产应用应按实际使用范围删减并本地化。
+Runner 通过本地 Swift Package 引用仓库根目录，使用同步后的 `JsApp.bundle` 和 `JsSdk.bundle`。真机运行前需要在 Xcode 配置业务团队签名。示例 `Info.plist` 提供了常用能力的权限文案，生产应用应按实际使用范围删减并本地化。
 
 ## Harmony
 

@@ -55,7 +55,9 @@ DMPApp.init(dmpConfig, { virtualFilePrefix: 'host-file://' });
 
 ### 步骤 4：引入小程序业务代码
 
-将编译好的小程序压缩包放入 `entry/src/main/resources/rawfile/jsapp` 文件夹，文件夹以小程序 ID 命名。仓库示例工程会在构建时从根目录 `shared/jsapp` 自动复制资源到该目录。每个小程序文件夹需包含以下内容：
+先按[小程序接入指南](../../docs/MiniProgram-Integration.md)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `entry/src/main/resources/rawfile/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。
+
+每个小程序文件夹需包含以下内容：
 
 1. `config.json` - 小程序配置文件，包含以下字段：
 
@@ -93,7 +95,7 @@ rawfile/
 ```ts
 const appConfig: DMPAppConfig = new DMPAppConfig("小程序名称", "appId")//appId 小程序唯一标识
 appConfig.isDebugMode = true
-appConfig.updateManifestUrl = "https://example.com/jsapp/appId.json" // 可选：远程更新 manifest
+// appConfig.updateManifestUrl = "https://example.com/jsapp/appId.json" // 可选：远程更新 manifest
 this.app = DMPAppManager.sharedInstance().appWithConfig(appConfig)
 ```
 

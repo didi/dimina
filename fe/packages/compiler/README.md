@@ -243,6 +243,10 @@ dist/
     └── pages_index.css
 ```
 
+### 生成移动端宿主内置包
+
+`dmcc build` 的产物是运行时目录。接入 Android、iOS 或 HarmonyOS 时，将产物根目录中的 `main/` 和其他文件完整压入 ZIP，并在 ZIP 旁准备包含 `appId`、入口和版本的 `config.json`。完整命令及各平台放置路径见[小程序接入指南](https://github.com/didi/dimina/blob/main/docs/MiniProgram-Integration.md)。
+
 ### 常见问题
 
 如果编译失败，按以下顺序排查：
