@@ -1,0 +1,25 @@
+fe/packages/render/__tests__/wxml-tree-integration.spec.js
+  75ae679a182f9cd5 6-17,33-39,42,58-61,73-76,81-101,144-221
+fe/packages/render/src/core/runtime.js
+  75ae679a182f9cd5 62-69,72,893,901,1025-1035,1634,1713-1715,1792
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "cd8527a8d234723108824232b503f13657f22130",
+  "prompts": {
+    "75ae679a182f9cd5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24069-1659-7332-94a0-760afa0992cd",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 156,
+      "total_deletions": 138,
+      "accepted_lines": 154,
+      "overriden_lines": 0
+    }
+  }
+}
