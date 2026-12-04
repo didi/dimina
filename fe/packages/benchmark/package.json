@@ -21,7 +21,7 @@
     "@dimina/fe-container-sdk": "workspace:^"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.1",
-    "vite": "^8.3.8"
+    "@playwright/test": "^1.65.2",
+    "vite": "^8.4.1"
   }
 }
