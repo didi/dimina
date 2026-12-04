@@ -4,7 +4,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <PackageId>Dimina.Desktop</PackageId>
-    <Version>1.9.3-beta.2</Version>
+    <Version>1.9.3-beta.3</Version>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <Description>Standalone Dimina mini-program windows for desktop .NET hosts</Description>
     <Authors>Dimina Contributors</Authors>
