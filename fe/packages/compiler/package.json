@@ -49,7 +49,7 @@
 	],
 	"dependencies": {
 		"@noble/hashes": "2.4.0",
-		"@oxc-parser/binding-wasm32-wasip1": "0.160.0",
+		"@oxc-parser/binding-wasm32-wasip1": "0.161.0",
 		"@vue/compiler-sfc": "^3.5.47",
 		"@vue/shared": "^3.5.47",
 		"autoprefixer": "^10.7.1",
