@@ -56,7 +56,7 @@
 		"cheerio": "^1.2.0",
 		"chokidar": "^6.0.0",
 		"commander": "^15.1.0",
-		"cssnano": "^9.9.0",
+		"cssnano": "^10.0.0",
 		"esbuild": "^0.28.2",
 		"esbuild-wasm": "0.28.2",
 		"htmlparser2": "^12.0.0",
