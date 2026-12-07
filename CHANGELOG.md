@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.9.3-beta.5] 2026-12-07
+
+### 修复
+
+- 修复运行时动态配置的 `styleIsolation` 未生效，以及嵌套 `virtualHost` 组件的样式隔离范围被覆盖的问题（#416）。
+- 修复 `SelectorQuery.in()` 接收 uni-app `$scope` 包装对象时查不到组件节点的问题（#417）。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.3-beta.5`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 编译器为 `1.4.1`，内置 JSSDK 为 `1.0.93`（`versionCode 94`）。使用动态 `styleIsolation` 的小程序需用新版编译器重新编译。
+
 ## [v1.9.3-beta.4] 2026-12-07
 
 ### 修复
