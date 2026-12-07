@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Mock all heavy dependencies — we only care about the namespace logic
+// Mock dependencies to isolate logic environment initialization.
 const mockGlobalApi = { __mock: true }
 // registerEnumerableApiNames is a named export of ../src/api; mock it here so
 // env.js can import it, and so we can assert env.init() forwards the
@@ -38,6 +38,35 @@ describe('env.js API namespace registration', () => {
 
 	afterEach(() => {
 		vi.resetModules()
+	})
+
+	it('allows strict window assignments without taking browser-only startup branches', async () => {
+		vi.stubGlobal('window', undefined)
+		vi.stubGlobal('document', undefined)
+		delete globalThis.window
+		delete globalThis.document
+		try {
+			await import('../src/core/env.js')
+			const loadBrowserRuntime = () => {
+				if (typeof window !== 'undefined' && typeof window.performance?.now === 'function') {
+					document.createEvent('Event')
+				}
+			}
+			expect(loadBrowserRuntime).not.toThrow()
+			expect(typeof window).toBe('undefined')
+			// eslint-disable-next-line no-global-assign -- Exercise strict-mode library assignment in a Worker-like scope.
+			window = globalThis
+			expect(window).toBe(globalThis)
+		} finally { vi.unstubAllGlobals() }
+	})
+
+	it('preserves a host-provided window', async () => {
+		const hostWindow = {}
+		vi.stubGlobal('window', hostWindow)
+		try {
+			await import('../src/core/env.js')
+			expect(globalThis.window).toBe(hostWindow)
+		} finally { vi.unstubAllGlobals() }
 	})
 
 	it('installs a user agent before mini-program libraries are evaluated', async () => {

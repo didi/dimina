@@ -42,8 +42,8 @@ class Env {
 		globalThis.modRequire = modRequire
 		globalThis.modDefine = modDefine
 		globalThis.global = {}
-		// Some mini-program libraries assign to window inside strict CommonJS modules.
-		if (typeof globalThis.window === 'undefined') globalThis.window = globalThis
+		// Keep browser detection off in the logic scope while allowing strict modules to assign window.
+		if (!('window' in globalThis)) globalThis.window = undefined
 		if (typeof globalThis.navigator === 'undefined') {
 			globalThis.navigator = { userAgent: 'Dimina' }
 		}
