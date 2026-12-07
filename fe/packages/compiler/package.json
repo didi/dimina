@@ -3,7 +3,7 @@
 	"volta": {
 		"extends": "../../package.json"
 	},
-	"version": "1.4.0",
+	"version": "1.4.1",
 	"description": "星河编译工具",
 	"main": "./dist/index.js",
 	"module": "./dist/index.js",
