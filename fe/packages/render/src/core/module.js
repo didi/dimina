@@ -14,8 +14,10 @@ export class Module {
 	}
 
 	setInitialData(props) {
-		this.builtinBehaviors = new Set(props?.__diminaMeta?.builtinBehaviors || [])
-		const pattern = props?.__diminaMeta?.pureDataPattern
+		const meta = props?.__diminaMeta
+		this.builtinBehaviors = new Set(meta?.builtinBehaviors || [])
+		this.styleIsolation = meta?.styleIsolation
+		const pattern = meta?.pureDataPattern
 		this.pureDataPattern = pattern ? new RegExp(...pattern) : null
 		const serializedProps = props ? { ...props } : props
 		if (serializedProps) delete serializedProps.__diminaMeta

@@ -54,12 +54,13 @@ class Render {
 		this.message.on('firstRender', (msg) => {
 			const { bridgeId, pageId, pagePath, initialProps, query } = msg
 
-			loader.setInitialData(initialProps)
+			const componentStyleIsolations = loader.setInitialData(initialProps)
 			runtime.firstRender({
 				pagePath,
 				pageId,
 				bridgeId,
 				query,
+				componentStyleIsolations,
 			})
 		})
 

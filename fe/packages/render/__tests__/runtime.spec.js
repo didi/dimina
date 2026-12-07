@@ -941,6 +941,20 @@ describe('runtime template components', () => {
 		await vi.waitFor(() => expect(nestedIsolatedHost.hasAttribute('data-v-app-style-scope')).toBe(true))
 		expect(nestedIsolatedInner.hasAttribute('data-v-app-style-scope')).toBe(false)
 
+		const lateHost = document.createElement('section')
+		const lateChild = document.createElement('div')
+		const pageOwnedChild = document.createElement('div')
+		pageOwnedChild.setAttribute('data-v-page-style-scope', '')
+		lateHost.append(lateChild, pageOwnedChild)
+		appliedInner.append(lateHost)
+		await vi.waitFor(() => expect(lateChild.hasAttribute('data-v-app-style-scope')).toBe(true))
+
+		lateHost.setAttribute('data-dd-component-host', '')
+		lateHost.setAttribute('data-dd-style-isolation', 'isolated')
+		await vi.waitFor(() => expect(lateChild.hasAttribute('data-v-app-style-scope')).toBe(false))
+		expect(lateChild.hasAttribute('data-v-page-style-scope')).toBe(false)
+		expect(pageOwnedChild.matches('[data-v-app-style-scope][data-v-page-style-scope]')).toBe(true)
+
 		app.unmount()
 		expect(document.body.hasAttribute('data-v-app-style-scope')).toBe(false)
 		expect(document.body.hasAttribute('data-v-page-style-scope')).toBe(false)

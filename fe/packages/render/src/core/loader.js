@@ -148,6 +148,7 @@ class Loader {
 	 * @param {*} initialData
 	 */
 	setInitialData(initialData) {
+		const componentStyleIsolations = new Map()
 		for (const [path, data] of Object.entries(initialData)) {
 			if (!data) {
 				continue
@@ -157,7 +158,11 @@ class Loader {
 				continue
 			}
 			module.setInitialData(data)
+			if (module.styleIsolation) {
+				componentStyleIsolations.set(module.moduleInfo.id, module.styleIsolation)
+			}
 		}
+		return componentStyleIsolations
 	}
 
 	getModuleByPath(path) {

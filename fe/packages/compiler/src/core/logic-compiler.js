@@ -293,7 +293,8 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 
 	// 构建 extraInfo 对象（使用 JSON 而不是 AST）
 	const extraInfo = {
-		path: module.path
+		path: module.path,
+		configuredStyleIsolation: module.configuredStyleIsolation,
 	}
 	activePaths.add(currentPath)
 

@@ -144,7 +144,11 @@ function isElementNode(node) {
 	return node?.nodeType === 1 && typeof node.setAttribute === 'function'
 }
 
-function applyStyleScopeAttributes(root, scopeIds, inheritedAccess, pageScopeId) {
+function hasOwnPageStyleScope(element, pageScopeId, addedScopes) {
+	return pageScopeId && element.hasAttribute(pageScopeId) && !addedScopes.get(element)?.has(pageScopeId)
+}
+
+function applyStyleScopeAttributes(root, scopeIds, inheritedAccess, pageScopeId, addedScopes) {
 	if (!isElementNode(root)) {
 		return
 	}
@@ -153,12 +157,22 @@ function applyStyleScopeAttributes(root, scopeIds, inheritedAccess, pageScopeId)
 		const isComponentHost = element.hasAttribute(COMPONENT_HOST_ATTRIBUTE)
 		const hostAcceptsGlobalStyles = isComponentHost
 			&& acceptsGlobalStyles(normalizeStyleIsolation(element.getAttribute(STYLE_ISOLATION_ATTRIBUTE)))
-		const isPageOwnedNode = pageScopeId && element.hasAttribute(pageScopeId)
+		const isPageOwnedNode = hasOwnPageStyleScope(element, pageScopeId, addedScopes)
 		const receivesGlobalStyles = canReceiveInheritedStyles || hostAcceptsGlobalStyles || isPageOwnedNode
+		let added = addedScopes.get(element)
 		if (receivesGlobalStyles) {
 			for (const scopeId of scopeIds) {
+				if (element.hasAttribute(scopeId)) continue
 				element.setAttribute(scopeId, '')
+				added ||= new Set()
+				added.add(scopeId)
 			}
+			if (added) addedScopes.set(element, added)
+		} else if (added) {
+			for (const scopeId of added) {
+				element.removeAttribute(scopeId)
+			}
+			addedScopes.delete(element)
 		}
 		const childAccess = isComponentHost ? hostAcceptsGlobalStyles : receivesGlobalStyles
 		for (const child of element.children) {
@@ -169,7 +183,7 @@ function applyStyleScopeAttributes(root, scopeIds, inheritedAccess, pageScopeId)
 	visit(root, inheritedAccess)
 }
 
-function canReceiveStylesFromParent(node, ownerRoot, pageScopeId) {
+function canReceiveStylesFromParent(node, ownerRoot, pageScopeId, addedScopes) {
 	let current = node.parentElement
 	while (current) {
 		if (current.hasAttribute(COMPONENT_HOST_ATTRIBUTE)) {
@@ -177,7 +191,7 @@ function canReceiveStylesFromParent(node, ownerRoot, pageScopeId) {
 				normalizeStyleIsolation(current.getAttribute(STYLE_ISOLATION_ATTRIBUTE)),
 			)
 		}
-		if (pageScopeId && current.hasAttribute(pageScopeId)) {
+		if (hasOwnPageStyleScope(current, pageScopeId, addedScopes)) {
 			return true
 		}
 		if (current === ownerRoot) {
@@ -188,47 +202,60 @@ function canReceiveStylesFromParent(node, ownerRoot, pageScopeId) {
 	return false
 }
 
-function observeStyleScopeRoot(root, scopeIds, pageScopeId) {
+function observeStyleScopeRoot(root, scopeIds, pageScopeId, addedScopes) {
 	if (!isElementNode(root) || scopeIds.length === 0) {
 		return null
 	}
-	applyStyleScopeAttributes(root, scopeIds, true, pageScopeId)
+	applyStyleScopeAttributes(root, scopeIds, true, pageScopeId, addedScopes)
 
 	const observer = new MutationObserver((records) => {
+		const changed = new Set()
 		for (const record of records) {
+			if (record.type === 'attributes') {
+				changed.add(record.target)
+				continue
+			}
 			for (const node of record.addedNodes) {
-				if (!isElementNode(node)) {
-					continue
-				}
-				applyStyleScopeAttributes(
-					node,
-					scopeIds,
-					canReceiveStylesFromParent(node, root, pageScopeId),
-					pageScopeId,
-				)
+				if (isElementNode(node)) changed.add(node)
 			}
 		}
+		for (const node of changed) {
+			if (!root.contains(node)) continue
+			applyStyleScopeAttributes(
+				node,
+				scopeIds,
+				node === root || canReceiveStylesFromParent(node, root, pageScopeId, addedScopes),
+				pageScopeId,
+				addedScopes,
+			)
+		}
 	})
-	observer.observe(root, { childList: true, subtree: true })
+	observer.observe(root, {
+		childList: true,
+		subtree: true,
+		attributes: true,
+		attributeFilter: [COMPONENT_HOST_ATTRIBUTE, STYLE_ISOLATION_ATTRIBUTE],
+	})
 	return observer
 }
 
-function collectVNodeRootElements(vnode, result = []) {
+function collectVNodeRootElements(vnode, result = [], isComponentBoundary) {
 	if (!vnode) {
 		return result
 	}
 	if (Array.isArray(vnode)) {
-		for (const child of vnode) collectVNodeRootElements(child, result)
+		for (const child of vnode) collectVNodeRootElements(child, result, isComponentBoundary)
 		return result
 	}
 	if (vnode.component?.subTree) {
-		return collectVNodeRootElements(vnode.component.subTree, result)
+		if (isComponentBoundary?.(vnode.component)) return result
+		return collectVNodeRootElements(vnode.component.subTree, result, isComponentBoundary)
 	}
 	if (vnode.suspense?.activeBranch) {
-		return collectVNodeRootElements(vnode.suspense.activeBranch, result)
+		return collectVNodeRootElements(vnode.suspense.activeBranch, result, isComponentBoundary)
 	}
 	if (vnode.type === Fragment) {
-		return collectVNodeRootElements(vnode.children, result)
+		return collectVNodeRootElements(vnode.children, result, isComponentBoundary)
 	}
 	if (isElementNode(vnode.el) && !result.includes(vnode.el)) {
 		result.push(vnode.el)
@@ -238,8 +265,10 @@ function collectVNodeRootElements(vnode, result = []) {
 
 function installStyleScopeSync(roots, scopeIds, pageScopeId) {
 	const normalizedScopeIds = [...new Set(scopeIds.filter(Boolean))]
+	// Keep the scope attributes Vue applied for lexical page ownership intact.
+	const addedScopes = new WeakMap()
 	const observers = roots
-		.map(root => observeStyleScopeRoot(root, normalizedScopeIds, pageScopeId))
+		.map(root => observeStyleScopeRoot(root, normalizedScopeIds, pageScopeId, addedScopes))
 		.filter(Boolean)
 	return () => observers.forEach(observer => observer.disconnect())
 }
@@ -805,7 +834,7 @@ class Runtime {
 	 * @param {*} opts
 	 */
 	firstRender(opts) {
-		const { bridgeId, pagePath, pageId, query, resourceLoadId } = opts
+		const { bridgeId, pagePath, pageId, query, resourceLoadId, componentStyleIsolations } = opts
 		this.bridgeId = bridgeId
 		this.templateComponentRegistries = new Map()
 
@@ -815,6 +844,7 @@ class Runtime {
 			pageId,
 			query,
 			resourceLoadId,
+			componentStyleIsolations,
 		})
 
 		if (this.app != null) {
@@ -906,7 +936,7 @@ class Runtime {
 	// Component create -> Page create -> Page attached -> Component attached -> Component ready -> Page ready
 	// Component attached -> Page onLoad -> Page onShow -> Component ready -> onReady
 	makeOptions(opts) {
-		const { path, bridgeId, pageId, resourceLoadId } = opts
+		const { path, bridgeId, pageId, resourceLoadId, componentStyleIsolations = [] } = opts
 		const pageModule = loader.getModuleByPath(path)
 		const {
 			id,
@@ -925,10 +955,16 @@ class Runtime {
 		const that = this
 		const rootCom = 'dd-page'
 		const sId = `data-v-${id}`
+		// Component definitions can override the compiler's static sharing guess.
+		const sharedScopes = new Set(sharedStyleScopeIds)
+		for (const [scopeId, styleIsolation] of componentStyleIsolations) {
+			if (styleIsolation === 'shared') sharedScopes.add(scopeId)
+			else sharedScopes.delete(scopeId)
+		}
 		const globalStyleScopeIds = [
 			appStyleScopeId ? `data-v-${appStyleScopeId}` : null,
 			sId,
-			...sharedStyleScopeIds.map(scopeId => `data-v-${scopeId}`),
+			...Array.from(sharedScopes, scopeId => `data-v-${scopeId}`),
 		].filter(Boolean)
 		const components = this.createComponent(path, bridgeId, usingComponents, new Map(), componentPlaceholder)
 		const domReadyBody = this.createDomReadyBody(bridgeId, resourceLoadId)
@@ -1398,7 +1434,7 @@ class Runtime {
 				customTabBar,
 			} = module.moduleInfo
 			const sId = `data-v-${id}`
-			const styleIsolation = normalizeStyleIsolation(module.moduleInfo.styleIsolation)
+			const styleIsolation = normalizeStyleIsolation(module.styleIsolation ?? module.moduleInfo.styleIsolation)
 			const isVirtualHost = module.moduleInfo.virtualHost === true
 
 			// setup -> beforeCreate -> beforeMount
@@ -1579,9 +1615,15 @@ class Runtime {
 						registeredRoots = roots
 						that.registerModuleRoots(moduleId, roots)
 						that.registerRenderedComponent(bridgeId, moduleId, roots, parentId)
-						for (const root of roots) {
-							root.setAttribute(COMPONENT_HOST_ATTRIBUTE, '')
-							root.setAttribute(STYLE_ISOLATION_ATTRIBUTE, styleIsolation)
+						// A virtual host can share DOM roots with another mini-program component.
+						const hostRoots = isVirtualHost
+							? collectVNodeRootElements(vueInstance.subTree, [], child => that.moduleIds.has(child.proxy))
+							: roots
+						for (const root of hostRoots) {
+							if (!root.hasAttribute(COMPONENT_HOST_ATTRIBUTE)) root.setAttribute(COMPONENT_HOST_ATTRIBUTE, '')
+							if (root.getAttribute(STYLE_ISOLATION_ATTRIBUTE) !== styleIsolation) {
+								root.setAttribute(STYLE_ISOLATION_ATTRIBUTE, styleIsolation)
+							}
 							if (!isVirtualHost) {
 								addStyleHostToken(root, id)
 							}

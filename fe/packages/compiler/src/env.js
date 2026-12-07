@@ -573,7 +573,11 @@ function storeComponentConfig(pageJsonContent, pageFilePath) {
 		
 		const cUsing = cContent.usingComponents || {}
 		const isComponent = cContent.component || false
-		const { styleIsolation, virtualHost } = resolveComponentStaticOptions(cContent, componentFilePath)
+		const configuredOptions = {
+			styleIsolation: normalizeStyleIsolation(cContent.styleIsolation) ?? null,
+			virtualHost: cContent.virtualHost === true,
+		}
+		const { styleIsolation, virtualHost } = resolveComponentStaticOptions(configuredOptions, componentFilePath)
 		const cComponents = Object.keys(cUsing).reduce((acc, key) => {
 			acc[key] = getModuleId(cUsing[key], componentFilePath)
 			return acc
@@ -602,6 +606,7 @@ function storeComponentConfig(pageJsonContent, pageFilePath) {
 			path: moduleId,
 			component: isComponent,
 			pureDataPattern: cContent.pureDataPattern,
+			configuredStyleIsolation: configuredOptions.styleIsolation,
 			styleIsolation,
 			virtualHost,
 			usingComponents: cComponents,
@@ -638,13 +643,9 @@ function normalizeStyleIsolation(value) {
 /**
  * Static component options (`styleIsolation`, `virtualHost`, legacy `addGlobalClass`)
  * can be declared either in component.json or in Component({ options }).
- * The view/style compilers need them before service runtime starts, so only
- * statically-declared literal options participate.
+ * The compiled view uses literal options as a fallback when opening the page.
  */
-function resolveComponentStaticOptions(componentConfig, componentJsonPath) {
-	let styleIsolation = normalizeStyleIsolation(componentConfig?.styleIsolation)
-	let virtualHost = componentConfig?.virtualHost === true
-
+function resolveComponentStaticOptions({ styleIsolation, virtualHost }, componentJsonPath) {
 	if (styleIsolation && virtualHost) {
 		return { styleIsolation, virtualHost }
 	}

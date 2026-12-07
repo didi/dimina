@@ -183,6 +183,123 @@ it('renders uni-app Vue 2 $root data in pages, components and named templates', 
 	expect(text('component-value')).toBe('local')
 })
 
+it('applies the isolation modes delivered by component registration before rendering', async () => {
+	const pagePath = 'pages/style-options/index'
+	const components = {
+		applied: {
+			logic: `function createComponent(definition) {
+				const options = Object.assign({ addGlobalClass: true }, definition.options)
+				return Object.assign({}, definition, { options })
+			}
+			Component(createComponent({ data: { expanded: false } }))`,
+			template: '<text id="applied-content">applied</text><text wx:if="{{expanded}}" id="added-content">added</text>',
+		},
+		'legacy-off': {
+			logic: `function createOptions() { return { addGlobalClass: false } }
+			Component({ options: { addGlobalClass: true, ...createOptions() } })`,
+		},
+		configured: {
+			logic: 'Component({ options: Object.assign({}, { addGlobalClass: true }) })',
+			styleIsolation: 'isolated',
+		},
+		overridden: {
+			logic: `function createOptions() { return { styleIsolation: 'isolated', addGlobalClass: true } }
+			Component({ options: { styleIsolation: 'shared', ...createOptions() } })`,
+		},
+		shared: {
+			logic: "Component({ options: Object.assign({}, { styleIsolation: 'shared' }) })",
+		},
+	}
+	const usingComponents = Object.fromEntries(Object.keys(components).map(name => [name, `/components/${name}`]))
+	write(pagePath + '.json', JSON.stringify({ usingComponents }))
+	write(pagePath + '.js', 'Page({})')
+	write(pagePath + '.wxml', `<view><text id="page-content">page</text>${Object.keys(components)
+		.map(name => `<${name} id="${name}-component" />`).join('')}</view>`)
+	for (const [name, { logic, styleIsolation, template }] of Object.entries(components)) {
+		write(`components/${name}.json`, JSON.stringify({ component: true, styleIsolation }))
+		write(`components/${name}.js`, logic)
+		write(`components/${name}.wxml`, `<view>${template ?? `<text id="${name}-content">${name}</text>`}</view>`)
+	}
+
+	const page = await openPage(pagePath, 'dynamic-style-isolation', Object.values(usingComponents))
+	const { appStyleScopeId, id: pageScopeId } = renderLoader.getModuleByPath(pagePath).moduleInfo
+	const appScope = `data-v-${appStyleScopeId}`
+	const pageScope = `data-v-${pageScopeId}`
+	const sharedScope = name => `data-v-${renderLoader.getModuleByPath(usingComponents[name]).moduleInfo.id}`
+	const content = name => document.getElementById(`${name}-content`)
+	await vi.waitFor(() => expect(content('applied')?.hasAttribute(appScope)).toBe(true))
+	expect(content('applied').hasAttribute(pageScope)).toBe(true)
+	expect(content('shared').hasAttribute(appScope)).toBe(true)
+	expect(content('page').hasAttribute(sharedScope('shared'))).toBe(true)
+	expect(content('page').hasAttribute(sharedScope('overridden'))).toBe(false)
+	for (const name of ['legacy-off', 'configured', 'overridden']) {
+		expect(content(name).hasAttribute(appScope)).toBe(false)
+		expect(content(name).hasAttribute(pageScope)).toBe(false)
+		expect(content(name).hasAttribute(sharedScope('shared'))).toBe(false)
+	}
+
+	await new Promise(resolve => page.selectComponent('#applied-component').setData({ expanded: true }, resolve))
+	await vi.waitFor(() => expect(content('added')?.hasAttribute(appScope)).toBe(true))
+	expect(content('added').hasAttribute(pageScope)).toBe(true)
+})
+
+it('keeps the inner style boundary when virtual hosts share and replace a root', async () => {
+	const pagePath = 'pages/virtual-style-boundary/index'
+	const outerPath = '/components/virtual-style/outer'
+	const isolatedPath = '/components/virtual-style/isolated'
+	const appliedPath = '/components/virtual-style/apply-shared'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { outer: outerPath } }))
+	write(pagePath + '.js', "Page({ data: { mode: 'isolated', expanded: false } })")
+	write(pagePath + '.wxml', '<view id="style-page"><outer mode="{{mode}}" expanded="{{expanded}}" /></view>')
+	write('components/virtual-style/outer.json', JSON.stringify({
+		component: true,
+		virtualHost: true,
+		usingComponents: { isolated: isolatedPath, applied: appliedPath },
+	}))
+	write('components/virtual-style/outer.js', `
+		function createOptions() { return { addGlobalClass: true } }
+		Component({ options: createOptions(), properties: { mode: String, expanded: Boolean } })
+	`)
+	write('components/virtual-style/outer.wxml', `
+		<isolated wx:if="{{mode === 'isolated'}}" />
+		<applied wx:elif="{{mode === 'apply-shared'}}" />
+		<view wx:else><text id="own-content">outer content</text></view>
+		<view wx:if="{{expanded}}"><text id="sibling-content">sibling content</text></view>
+	`)
+	for (const mode of ['isolated', 'apply-shared']) {
+		write(`components/virtual-style/${mode}.json`, JSON.stringify({ component: true, virtualHost: true, styleIsolation: mode }))
+		write(`components/virtual-style/${mode}.js`, 'Component({})')
+		write(`components/virtual-style/${mode}.wxml`, `<view id="${mode}-root"><text id="${mode}-content">${mode}</text></view>`)
+	}
+
+	const page = await openPage(pagePath, 'nested-virtual-style-boundary', [outerPath, isolatedPath, appliedPath])
+	const { appStyleScopeId, id: pageScopeId } = renderLoader.getModuleByPath(pagePath).moduleInfo
+	const appScope = `data-v-${appStyleScopeId}`
+	const pageScope = `data-v-${pageScopeId}`
+	const hasSharedScopes = node => [node?.hasAttribute(appScope), node?.hasAttribute(pageScope)]
+	await vi.waitFor(() => expect(hasSharedScopes(document.getElementById('style-page'))).toEqual([true, true]))
+	const expectContentScopes = async (mode, shared, phase) => {
+		const id = `${mode}-content`
+		await vi.waitFor(() => expect(document.getElementById(id)).not.toBeNull())
+		expect.soft(hasSharedScopes(document.getElementById(id)), `${phase} ${mode} content`).toEqual([shared, shared])
+	}
+
+	await expectContentScopes('isolated', false, 'initial')
+	const isolatedRoot = document.getElementById('isolated-root')
+	expect(isolatedRoot.getAttribute('data-dd-style-isolation')).toBe('isolated')
+	expect(document.getElementById('sibling-content')).toBeNull()
+	await new Promise(resolve => page.setData({ expanded: true }, resolve))
+	await expectContentScopes('sibling', true, 'sibling mounted')
+	expect(document.getElementById('isolated-root')).toBe(isolatedRoot)
+	expect.soft(isolatedRoot.getAttribute('data-dd-style-isolation')).toBe('isolated')
+	await expectContentScopes('isolated', false, 'sibling mounted')
+
+	for (const [mode, shared] of [['own', true], ['apply-shared', true], ['isolated', false]]) {
+		await new Promise(resolve => page.setData({ mode }, resolve))
+		await expectContentScopes(mode, shared, 'replacement')
+	}
+})
+
 it('writes model values back to the owning page and component in Service', async () => {
 	const pagePath = 'pages/model-binding/index'
 	const componentPath = '/components/model-binding/index'

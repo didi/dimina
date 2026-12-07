@@ -19,6 +19,36 @@ function createComponent(properties, incomingProperties = {}) {
 	})
 }
 
+describe('component style isolation metadata', () => {
+	it.each([
+		['isolated', null, {}, 'isolated'],
+		['legacy addGlobalClass', null, Object.assign({}, { addGlobalClass: true }), 'apply-shared'],
+		['explicit runtime mode', null, { styleIsolation: 'page-shared', addGlobalClass: true }, 'shared'],
+		['explicit JSON mode', 'page-isolated', { styleIsolation: 'shared', addGlobalClass: true }, 'isolated'],
+		['invalid runtime mode', null, { styleIsolation: 'private', addGlobalClass: true }, 'apply-shared'],
+	])('serializes %s for a component without declared properties', (_, configuredStyleIsolation, options, expected) => {
+		const module = new ComponentModule({ options }, { component: true, configuredStyleIsolation })
+		expect(module.getProps()).toEqual({ __diminaMeta: { styleIsolation: expected } })
+	})
+
+	it('uses the filtered definition and preserves other serialized metadata', () => {
+		const module = new ComponentModule({
+			behaviors: [{ definitionFilter(fields) { fields.options.styleIsolation = 'page-apply-shared' } }],
+			options: { styleIsolation: 'isolated', pureDataPattern: /^private/ },
+			properties: { label: String },
+		}, { component: true, configuredStyleIsolation: null })
+		expect(module.getProps()).toEqual({
+			label: { type: ['s'], default: '' },
+			__diminaMeta: { pureDataPattern: ['^private', ''], styleIsolation: 'apply-shared' },
+		})
+	})
+
+	it('keeps the metadata format of previously compiled components', () => {
+		const module = new ComponentModule({ options: { addGlobalClass: true } }, { component: true })
+		expect(module.getProps()).toBeUndefined()
+	})
+})
+
 describe('component property normalization', () => {
 	it('serializes the primary type before optionalTypes', () => {
 		expect(serializeProps({
