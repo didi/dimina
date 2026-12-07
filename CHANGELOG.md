@@ -1,5 +1,20 @@
 # Changelog
 
+## [v1.9.3-beta.4] 2026-12-07
+
+### 修复
+
+- 修复 uni-app Vue 2 小程序在逻辑层 Worker 中误走浏览器分支，触发 `document is not defined` 和启动超时的问题（#415）。
+
+### 依赖更新
+
+- 更新 Oxc 解析器及其 WebAssembly 绑定、Playwright 测试依赖。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.3-beta.4`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 内置 JSSDK 为 `1.0.90`（`versionCode 91`），编译器版本为 `1.4.0`。
+
 ## [v1.9.3-beta.3] 2026-12-04
 
 ### 优化与修复
