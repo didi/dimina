@@ -20,10 +20,47 @@ it('keeps its creation page when navigation happens before the first task or exe
 })
 
 it('routes an explicitly selected old component to its own bridge', () => {
-	createSelectorQuery().in({ __id__: 'old-component', bridgeId: 'old-page' }).select('.node').boundingClientRect().exec()
+	const component = {
+		__id__: 'old-component',
+		bridgeId: 'old-page',
+		$scope: { __id__: 'unrelated-component', bridgeId: 'unrelated-page' },
+	}
+	createSelectorQuery().in(component).select('.node').boundingClientRect().exec()
 	expect(message.send).toHaveBeenLastCalledWith(expect.objectContaining({ body: expect.objectContaining({
 		bridgeId: 'old-page', params: expect.objectContaining({ tasks: [expect.objectContaining({ moduleId: 'old-component' })] }),
 	}) }))
+})
+
+it('uses the component inside a $scope wrapper for both the module and the bridge', () => {
+	const query = createSelectorQuery()
+	const wrapped = { bridgeId: 'wrapper-page', $scope: { __id__: 'old-component', bridgeId: 'old-page' } }
+	expect(query.in(wrapped)).toBe(query)
+	query.select('.node').boundingClientRect()
+	query.in({ $scope: { __id__: 'sibling-component', bridgeId: 'old-page' } }).select('.sibling').boundingClientRect().exec()
+	const { bridgeId, params } = message.send.mock.calls[0][0].body
+	expect(bridgeId).toBe('old-page')
+	expect(params.tasks.map(task => task.moduleId)).toEqual(['old-component', 'sibling-component'])
+})
+
+it('keeps the original bridge when a wrapper belongs to a different page after queuing', () => {
+	vi.spyOn(console, 'error').mockImplementation(() => {})
+	const query = createSelectorQuery().select('#first').boundingClientRect()
+	query.in({ bridgeId: 'page-a', $scope: { __id__: 'module-b', bridgeId: 'page-b' } })
+		.select('#second').boundingClientRect().exec()
+	expect(console.error).toHaveBeenCalledOnce()
+	const { bridgeId, params } = message.send.mock.calls[0][0].body
+	expect(bridgeId).toBe('page-a')
+	expect(params.tasks.map(task => task.moduleId)).toEqual(['module-a', 'module-a'])
+})
+
+it('warns about an invalid $scope without clearing the selected component', () => {
+	vi.spyOn(console, 'warn').mockImplementation(() => {})
+	const query = createSelectorQuery().in({ __id__: 'component-a', bridgeId: 'page-a' })
+	query.in({ bridgeId: 'page-a', $scope: {} }).select('#target').boundingClientRect().exec()
+	expect(console.warn).toHaveBeenCalledOnce()
+	const { bridgeId, params } = message.send.mock.calls[0][0].body
+	expect(bridgeId).toBe('page-a')
+	expect(params.tasks[0].moduleId).toBe('component-a')
 })
 
 it('ignores a cross-page in() after the first task fixes the query page', () => {

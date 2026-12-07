@@ -50,17 +50,26 @@ class SelectorQuery {
 
 	/**
 	 * 将选择器的选取范围更改为自定义组件 component 内。（初始时，选择器仅选取页面范围的节点，不会选取任何自定义组件中的节点）。
-	 * @param {Component} com
+	 * @param {Component | { $scope: Component }} com
 	 * @returns {SelectorQuery} SelectorQuery
 	 */
 	in(com) {
 		if (!com) return this
-		if ((this.__explicitComponent || this.__taskQueue.length) && this.__bridgeId !== com.bridgeId) {
+		const directId = com.__id__
+		const hasDirectId = typeof directId === 'string' && directId.length > 0
+		const component = hasDirectId ? com : com.$scope
+		const componentId = hasDirectId ? directId : component?.__id__
+		if (typeof componentId !== 'string' || !componentId) {
+			console.warn('[service] SelectorQuery.in() requires a page or component instance, directly or through $scope')
+			return this
+		}
+		const { bridgeId } = component
+		if ((this.__explicitComponent || this.__taskQueue.length) && this.__bridgeId !== bridgeId) {
 			console.error('A single SelectorQuery could not work in components in different pages.')
 			return this
 		}
-		this.__componentId = com.__id__
-		this.__bridgeId = com.bridgeId || this.__bridgeId
+		this.__componentId = componentId
+		this.__bridgeId = bridgeId || this.__bridgeId
 		this.__explicitComponent = true
 		return this
 	}
