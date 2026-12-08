@@ -1,29 +1,73 @@
-
 <main class="device-stage">
 	<header class="device-stage__header">
-		<img class="device-stage__logo" alt="星河 Dimina">
-		<nav class="device-stage__nav" aria-label="项目链接">
+		<div class="device-stage__brand">
+			<span class="device-stage__mark" aria-hidden="true">
+				<img class="device-stage__logo" width="112" height="112" alt="">
+			</span>
+			<span class="device-stage__wordmark">
+				<strong>星河</strong><span>Dimina</span>
+			</span>
+		</div>
+
+		<nav class="device-stage__pill" aria-label="切换工作模式">
 			<button type="button" class="device-stage__mode" data-demo-mode="examples" aria-pressed="true">组件演示</button>
 			<button type="button" class="device-stage__mode" data-demo-mode="generator" aria-pressed="false">AI 创建</button>
-			<a href="https://github.com/didi/dimina" target="_blank" rel="noreferrer">GitHub ↗</a>
 		</nav>
+
+		<div class="device-stage__header-end">
+			<a class="device-stage__ext" href="https://github.com/didi/dimina" target="_blank" rel="noreferrer">GitHub ↗</a>
+		</div>
 	</header>
 
-	<section class="device-stage__statement">
-		<span class="device-stage__eyebrow">DIMINA / WEB DEMO</span>
-		<h1>一份小程序<br>在<span>五个平台</span>运行</h1>
-		<p>用熟悉的小程序语法开发，运行在 Android、iOS、Harmony、Web 和 Desktop。打开右侧示例，试试组件和交互。</p>
+	<section class="device-stage__statement" aria-labelledby="stage-headline">
+		<h1 id="stage-headline">一份小程序，<br>运行于<span>五个平台</span></h1>
+		<p class="device-stage__desc">用熟悉的小程序语法开发，经由 DMCC 编译为统一资源包，原生运行在 Android、iOS、Harmony、Web 与桌面端。</p>
+
+		<div class="device-stage__actions">
+			<button type="button" class="device-stage__cta-primary" data-demo-mode="generator">体验 AI 创建 →</button>
+			<a class="device-stage__cta-secondary" href="https://github.com/didi/dimina/blob/HEAD/docs/README.md" target="_blank" rel="noreferrer">架构文档 ↗</a>
+		</div>
+
+		<ul class="device-stage__platforms" aria-label="支持平台与运行时">
+			<li class="is-current">
+				<a href="https://github.com/didi/dimina/blob/HEAD/fe/packages/container-sdk/README.md" target="_blank" rel="noreferrer">
+					<span class="device-stage__platform-name">Web ↗</span>
+					<span class="device-stage__platform-engine">Web Worker</span>
+				</a>
+			</li>
+			<li>
+				<a href="https://github.com/didi/dimina/blob/HEAD/android/README.md" target="_blank" rel="noreferrer">
+					<span class="device-stage__platform-name">Android ↗</span>
+					<span class="device-stage__platform-engine">QuickJS</span>
+				</a>
+			</li>
+			<li>
+				<a href="https://github.com/didi/dimina/blob/HEAD/iOS/README.md" target="_blank" rel="noreferrer">
+					<span class="device-stage__platform-name">iOS ↗</span>
+					<span class="device-stage__platform-engine">JavaScriptCore</span>
+				</a>
+			</li>
+			<li>
+				<a href="https://github.com/didi/dimina/blob/HEAD/harmony/dimina/README.md" target="_blank" rel="noreferrer">
+					<span class="device-stage__platform-name">Harmony ↗</span>
+					<span class="device-stage__platform-engine">QuickJS</span>
+				</a>
+			</li>
+			<li>
+				<a href="https://github.com/didi/dimina/blob/HEAD/desktop/sdk/README.md" target="_blank" rel="noreferrer">
+					<span class="device-stage__platform-name">Desktop ↗</span>
+					<span class="device-stage__platform-engine">Standalone</span>
+				</a>
+			</li>
+		</ul>
 	</section>
+
 	<section class="device-stage__workspace" aria-label="AI 小程序工作区" hidden></section>
 
 	<section class="device-stage__preview" aria-label="小程序实时预览">
-		<div class="device-stage__preview-label">
-			<span>实时预览</span>
-			<span class="device-stage__preview-platform">WEB RUNTIME</span>
+		<div class="device-stage__preview-bar">
+			<span class="device-stage__preview-status">实时预览 · Web Runtime</span>
 			<button type="button" class="device-stage__jump" data-generator-jump="editor">返回编辑 ↑</button>
-		</div>
-		<div class="device-stage__orbit" aria-hidden="true">
-			<span class="device-stage__orbit-light"></span>
 		</div>
 
 		<div class="device-stage__device">
@@ -70,17 +114,14 @@
 				<button class="power-btn" type="button" aria-label="电源键" aria-pressed="false"></button>
 			</div>
 		</div>
-
 	</section>
 
 	<footer class="device-stage__footer">
-		<p>滴滴开源跨端小程序框架</p>
-		<ul aria-label="支持平台">
-			<li class="is-current">Web</li>
-			<li><a href="https://github.com/didi/dimina/blob/HEAD/android/README.md" target="_blank" rel="noreferrer">Android 接入文档</a></li>
-			<li><a href="https://github.com/didi/dimina/blob/HEAD/iOS/README.md" target="_blank" rel="noreferrer">iOS 接入文档</a></li>
-			<li><a href="https://github.com/didi/dimina/blob/HEAD/harmony/dimina/README.md" target="_blank" rel="noreferrer">Harmony 接入文档</a></li>
-			<li><a href="https://github.com/didi/dimina/blob/HEAD/desktop/sdk/README.md" target="_blank" rel="noreferrer">Desktop 接入文档</a></li>
+		<p>滴滴开源跨端小程序框架 · Apache License 2.0</p>
+		<ul aria-label="延伸阅读">
+			<li><a href="https://github.com/didi/dimina/blob/HEAD/docs/MiniProgram-Integration.md" target="_blank" rel="noreferrer">接入指南 ↗</a></li>
+			<li><a href="https://github.com/didi/dimina/blob/HEAD/docs/API-Reference.md" target="_blank" rel="noreferrer">能力参考 ↗</a></li>
+			<li><a href="https://github.com/didi/dimina/blob/HEAD/CHANGELOG.md" target="_blank" rel="noreferrer">更新日志 ↗</a></li>
 		</ul>
 	</footer>
 </main>

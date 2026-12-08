@@ -8,7 +8,7 @@
 	button, input, textarea, select { font: inherit; }
 	button, input, textarea, select {
 		border: 1px solid var(--color-rule);
-		border-radius: 0.625rem;
+		border-radius: var(--radius-control);
 		background: var(--color-paper-raised);
 		color: inherit;
 		min-inline-size: 0;
@@ -79,14 +79,14 @@
 	[hidden] { display: none !important; }
 
 	.studio-heading { margin-block-end: var(--space-xl); }
-	.studio-eyebrow { font: 600 0.75rem var(--font-mono); letter-spacing: 0.1em; color: var(--color-focus); }
-	.studio-heading h1 { font: 700 clamp(1.75rem, 2.8vi, 2.5rem)/1.3 var(--font-display); letter-spacing: -0.04em; margin-block: 0.8rem 0.9rem; }
-	.studio-heading p { color: var(--color-ink-muted); line-height: 1.7; }
+	.studio-eyebrow { font: 500 0.75rem var(--font-mono); letter-spacing: 0.1em; color: var(--color-accent); }
+	.studio-heading h1 { font: 600 clamp(1.85rem, 2.8vi, 2.55rem)/1.18 var(--font-display); font-style: normal; letter-spacing: -0.03em; margin-block: 0.6rem 0.75rem; }
+	.studio-heading p { color: var(--color-ink-secondary); line-height: 1.7; }
 	.studio-preview-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-block-end: var(--space-lg); }
 	#app-name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-	#version { flex: 0 0 auto; padding: 0.25rem 0.65rem; border-radius: 999px; background: var(--color-stage-glow); color: var(--color-focus); font-size: 0.75rem; }
+	#version { flex: 0 0 auto; padding: 0.25rem 0.75rem; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-pill); background: var(--color-paper-raised); color: var(--color-accent); font-family: var(--font-mono); font-size: 0.75rem; }
 
-	details { border: 1px solid var(--color-rule); border-radius: 0.75rem; background: var(--color-paper-raised); }
+	details { border: 1px solid var(--color-rule); border-radius: var(--radius-panel); background: var(--color-paper-sunken); }
 	summary { cursor: pointer; padding: 0.8rem 1rem; min-block-size: 3rem; font-weight: 600; line-height: 1.5; border-radius: inherit; }
 	summary::marker { color: var(--color-ink-muted); font-size: 0.8em; }
 	summary:active { background: var(--color-paper); }
@@ -101,8 +101,8 @@
 	.studio-label { display: block; margin-block-end: 0.65rem; font-weight: 600; }
 	#prompt { min-block-size: 8rem; max-block-size: 20rem; }
 	.studio-suggestions, .studio-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-block-start: var(--space-md); align-items: stretch; }
-	.studio-suggestions button { min-block-size: 2.25rem; padding: 0.4rem 0.75rem; border-radius: 999px; font-size: 0.8125rem; color: var(--color-ink-muted); background: transparent; white-space: nowrap; }
-	.studio-actions .studio-primary { background: var(--color-focus); color: white; border-color: var(--color-focus); padding-inline: 1.1rem; justify-content: space-between; gap: var(--space-xl); }
+	.studio-suggestions button { min-block-size: 2.25rem; padding: 0.4rem 0.85rem; border-radius: var(--radius-pill); font-size: 0.8125rem; color: var(--color-ink-secondary); background: var(--color-paper-sunken); white-space: nowrap; }
+	.studio-actions .studio-primary { background: var(--color-ink); color: var(--color-accent-ink); border-color: var(--color-ink); border-radius: var(--radius-pill); padding-inline: 1.35rem; justify-content: space-between; gap: var(--space-xl); font-weight: 600; }
 	.studio-actions .studio-primary:active:not(:disabled) { background: var(--color-accent); border-color: var(--color-accent); }
 	.studio-actions .studio-primary:disabled { background: var(--color-stage-glow); border-color: var(--color-rule); color: var(--color-ink-muted); }
 	#status { min-block-size: 1.7em; font-size: 0.8125rem; color: var(--color-ink-muted); line-height: 1.7; margin-block: var(--space-md) 0; overflow-wrap: anywhere; }
@@ -237,12 +237,12 @@
 	position: absolute;
 	// The runtime already reserves its status-bar area, as in the examples.
 	inset: 0;
-	background: white;
+	background: var(--color-preview-canvas);
 	[hidden] { display: none !important; }
 	#preview-runtime { position: absolute; inset: 0; }
 	#preview-empty {
 		position: absolute; inset: var(--device-status-bar-height, 0px) 0 0;
-		padding: 2rem; display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--color-ink-muted);
+		padding: 2rem; display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--color-preview-muted);
 		// Keep the empty-state group above center as the device changes size.
 		&::before, &::after { content: ''; }
 		&::before { flex: 1; }
@@ -251,7 +251,7 @@
 	#preview-empty img { inline-size: 9rem; max-inline-size: 60%; block-size: auto; margin-block-end: 1.75rem; }
 	// Balance the wordmark's visual weight without moving its surrounding text.
 	#preview-empty img, .studio-preview-status__indicator img { transform: translateX(-5%); }
-	#preview-empty h2 { font: 500 1.2rem/1.6 var(--font-body); color: var(--color-ink); margin-block-end: 0.6rem; }
+	#preview-empty h2 { font: 500 1.2rem/1.6 var(--font-body); color: var(--color-preview-ink); margin-block-end: 0.6rem; }
 	#preview-empty p { font-size: 0.875rem; line-height: 1.7; }
 
 	.studio-preview-status {
@@ -263,8 +263,8 @@
 		align-items: center;
 		padding: calc(var(--device-status-bar-height, 0px) + var(--space-2xl)) var(--space-xl) var(--space-2xl);
 		overflow: auto;
-		background: var(--color-paper-raised);
-		color: var(--color-ink);
+		background: var(--color-preview-canvas);
+		color: var(--color-preview-ink);
 		font: 400 0.875rem/1.7 var(--font-body);
 		text-align: center;
 		&::before, &::after { content: ''; min-block-size: var(--space-lg); }
@@ -279,13 +279,13 @@
 		inline-size: 5rem;
 		block-size: 5rem;
 		margin: 0 auto var(--space-xl);
-		color: var(--color-focus);
-		&::before { content: ''; position: absolute; inset: 0; border: 2px solid var(--color-rule); border-block-start-color: var(--color-focus); border-radius: 50%; animation: studio-progress-spin 900ms linear infinite; }
+		color: var(--color-preview-accent);
+		&::before { content: ''; position: absolute; inset: 0; border: 2px solid var(--color-preview-rule); border-block-start-color: var(--color-preview-accent); border-radius: 50%; animation: studio-progress-spin 900ms linear infinite; }
 		img { grid-area: 1 / 1; inline-size: 3rem; block-size: auto; }
 		span { grid-area: 1 / 1; font-size: 2rem; font-weight: 500; line-height: 1; }
 	}
 	#preview-status-title { font: 600 1.0625rem/1.6 var(--font-body); overflow-wrap: anywhere; }
-	#preview-status-detail { margin-block-start: var(--space-sm); color: var(--color-ink-muted); overflow-wrap: anywhere; max-block-size: 9em; overflow: auto; }
+	#preview-status-detail { margin-block-start: var(--space-sm); color: var(--color-preview-muted); overflow-wrap: anywhere; max-block-size: 9em; overflow: auto; }
 	#preview-steps {
 		display: grid;
 		gap: var(--space-md);
@@ -294,27 +294,27 @@
 		list-style: none;
 		counter-reset: step;
 		text-align: start;
-		li { display: flex; align-items: center; gap: var(--space-md); counter-increment: step; color: var(--color-ink-muted); font-size: 0.8125rem; }
-		li::before { content: counter(step); display: grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; border: 1px solid var(--color-rule); border-radius: 50%; font: 500 0.6875rem var(--font-mono); }
-		li[data-state="current"] { color: var(--color-focus); font-weight: 600; }
-		li[data-state="current"]::before, li[data-state="done"]::before { color: var(--color-focus); background: var(--color-stage-glow); border-color: var(--color-focus); }
+		li { display: flex; align-items: center; gap: var(--space-md); counter-increment: step; color: var(--color-preview-muted); font-size: 0.8125rem; }
+		li::before { content: counter(step); display: grid; place-items: center; inline-size: 1.5rem; block-size: 1.5rem; border: 1px solid var(--color-preview-rule); border-radius: 50%; font: 500 0.6875rem var(--font-mono); }
+		li[data-state="current"] { color: var(--color-preview-accent); font-weight: 600; }
+		li[data-state="current"]::before, li[data-state="done"]::before { color: var(--color-preview-accent); background: var(--color-preview-glow); border-color: var(--color-preview-accent); }
 		li[data-state="done"]::before { content: '✓'; }
 	}
-	#preview-status-hint { margin-block-start: var(--space-xl); color: var(--color-ink-muted); font-size: 0.75rem; }
+	#preview-status-hint { margin-block-start: var(--space-xl); color: var(--color-preview-muted); font-size: 0.75rem; }
 	#preview-resume {
 		min-block-size: var(--size-hit);
 		margin-block-start: var(--space-lg);
 		padding: 0.65rem var(--space-xl);
-		border: 1px solid var(--color-rule);
+		border: 1px solid var(--color-preview-rule);
 		border-radius: 0.625rem;
-		background: var(--color-paper-raised);
-		color: var(--color-ink);
+		background: var(--color-preview-canvas);
+		color: var(--color-preview-ink);
 		font: inherit;
 		white-space: nowrap;
 		cursor: pointer;
-		&:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-		&:active:not(:disabled) { background: var(--color-stage-glow); }
-		&:disabled { color: var(--color-ink-muted); cursor: not-allowed; }
+		&:focus-visible { outline: 2px solid var(--color-preview-accent); outline-offset: 2px; }
+		&:active:not(:disabled) { background: var(--color-preview-glow); }
+		&:disabled { color: var(--color-preview-muted); cursor: not-allowed; }
 	}
 	.studio-preview-status:not([data-state="busy"]) .studio-preview-status__indicator {
 		&::before { animation: none; border-color: currentColor; }
@@ -326,11 +326,11 @@
 @keyframes studio-progress-spin { to { transform: rotate(360deg); } }
 
 @media (hover: hover) and (pointer: fine) {
-	.device-stage__generated-preview #preview-resume:hover:not(:disabled) { border-color: var(--color-focus); background: var(--color-stage-glow); }
+	.device-stage__generated-preview #preview-resume:hover:not(:disabled) { border-color: var(--color-preview-accent); background: var(--color-preview-glow); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.device-stage__generated-preview .studio-preview-status__indicator::before { animation: none; border-color: var(--color-focus); }
+	.device-stage__generated-preview .studio-preview-status__indicator::before { animation: none; border-color: var(--color-preview-accent); }
 }
 
 @media (forced-colors: active) {

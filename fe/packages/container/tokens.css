@@ -1,45 +1,107 @@
+/* Hallmark · theme: Midnight (atmospheric cluster)
+ * axes: paper=dark (deep obsidian) · display=grotesk-sans · accent=cool (glacial star-blue)
+ */
 :root {
-	--color-paper: oklch(98.5% 0.004 250);
-	--color-paper-raised: oklch(99.2% 0.003 250);
-	--color-ink: oklch(24% 0.02 258);
-	--color-ink-muted: oklch(47% 0.014 257);
-	--color-rule: oklch(89% 0.007 250);
-	--color-rule-muted: oklch(24% 0.02 258 / 0.06);
-	--color-accent: oklch(58% 0.2 256);
-	--color-focus: oklch(52% 0.21 256);
-	--color-error: #a63c35;
-	--color-code-keyword: #6f42c1;
-	--color-code-string: #0b6e4f;
-	--color-code-number: #a34710;
-	--color-code-attribute: #885b12;
-	--color-code-selection: oklch(58% 0.2 256 / 0.12);
-	--color-stage-glow: oklch(94.5% 0.026 256);
-	--color-orbit: oklch(58% 0.2 256 / 0.25);
-	--color-device-island: oklch(19% 0.008 258);
+	color-scheme: dark;
+	/* Surfaces — deep obsidian night & machined dark titanium */
+	--color-paper: oklch(12% 0.013 256);
+	--color-paper-sunken: oklch(14.5% 0.014 256);
+	--color-paper-raised: oklch(17.5% 0.015 256);
+	--color-paper-hover: oklch(22% 0.018 255);
+	--color-stage-glow: oklch(24% 0.045 252);
+	--color-stage-surface: oklch(15.2% 0.016 255);
+	--color-stage-border: oklch(34% 0.024 252);
+	--color-stage-highlight: oklch(95.5% 0.008 250 / 0.12);
+	--color-stage-backlight: oklch(58% 0.13 250 / 0.24);
+	--color-bloom-primary: oklch(54% 0.14 252 / 0.2);
+	--color-bloom-zenith: oklch(78% 0.07 248 / 0.08);
+	--color-pill-surface: oklch(16% 0.015 256 / 0.82);
+	--color-device-rim: oklch(68% 0.022 252 / 0.65);
+	--color-device-rim-inner: oklch(88% 0.014 250 / 0.28);
 
-	--font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
-	--font-body: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Microsoft YaHei", sans-serif;
-	--font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+	/* Ink — machined silver-white & cool slate (dark mode tuned) */
+	--color-ink: oklch(95.5% 0.008 250);
+	--color-ink-secondary: oklch(78% 0.013 252);
+	--color-ink-muted: oklch(64% 0.016 252);
 
+	/* Rules — titanium edge hairlines */
+	--color-rule: oklch(26% 0.016 255);
+	--color-rule-strong: oklch(36% 0.022 254);
+	--color-rule-muted: oklch(95.5% 0.008 250 / 0.08);
+
+	/* Accent — glacial star-blue aligned to Dimina brand swirl */
+	--color-accent: oklch(70% 0.155 248);
+	--color-accent-ink: oklch(12.5% 0.014 256);
+	--color-focus: oklch(75% 0.145 246);
+
+	/* Semantic & dark syntax tokens (OKLCH) */
+	--color-error: oklch(68% 0.165 24);
+	--color-code-keyword: oklch(75% 0.135 296);
+	--color-code-string: oklch(75% 0.12 162);
+	--color-code-number: oklch(77% 0.13 55);
+	--color-code-attribute: oklch(79% 0.11 85);
+	--color-code-selection: oklch(70% 0.155 248 / 0.24);
+	--color-device-island: oklch(19% 0.012 256);
+
+	/* Simulator interior canvas tokens (preserves native light phone UI inside #iphone) */
+	--color-preview-canvas: oklch(98.4% 0.004 252);
+	--color-preview-ink: oklch(20% 0.016 256);
+	--color-preview-muted: oklch(46% 0.014 255);
+	--color-preview-rule: oklch(88% 0.008 254);
+	--color-preview-glow: oklch(93.5% 0.024 252);
+	--color-preview-accent: oklch(52% 0.185 254);
+
+	/* Typography — 2+1 pairing: geometric grotesk display + precision sans body + mono outlier */
+	--font-display: "Space Grotesk", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+	--font-body: "Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+	--font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+
+	/* Type scale — 1.25 major third */
+	--text-xs: 0.75rem;
+	--text-sm: 0.875rem;
+	--text-body: 1rem;
+	--text-md: 1.125rem;
+	--text-lg: 1.5rem;
+	--text-xl: 2rem;
+	--text-display: clamp(2.35rem, 3.9vi + 0.6rem, 3.85rem);
+
+	/* Spacing — 4pt scale */
+	--space-3xs: 0.125rem;
+	--space-2xs: 0.25rem;
 	--space-xs: 0.25rem;
 	--space-sm: 0.5rem;
 	--space-md: 0.75rem;
 	--space-lg: 1rem;
 	--space-xl: 1.5rem;
-	--space-2xl: 2rem;
-	--space-3xl: 3rem;
-	--space-4xl: 4rem;
+	--space-2xl: 2.25rem;
+	--space-3xl: 3.5rem;
+	--space-4xl: 5rem;
 
-	--text-sm: 0.75rem;
-	--text-body: 0.875rem;
-
+	/* Motion — exponential ease-out canon */
 	--ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 	--ease-in: cubic-bezier(0.7, 0, 0.84, 0);
 	--ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
-	--dur-short: 140ms;
-	--dur-medium: 240ms;
+	--dur-micro: 120ms;
+	--dur-short: 220ms;
+	--dur-medium: 280ms;
+	--dur-long: 420ms;
 
-	--size-logo: 7.25rem;
+	/* Geometry, elevation & z-index scale */
+	--radius-control: 0.625rem;
+	--radius-panel: 0.875rem;
+	--radius-pill: 999px;
+	--radius-stage: 1.75rem;
 	--size-hit: 2.75rem;
-	--shadow-device: 0 2.5rem 5rem oklch(24% 0.02 258 / 0.2), 0 0.5rem 1.5rem oklch(24% 0.02 258 / 0.08);
+	--shadow-stage:
+		inset 0 1px 0 var(--color-stage-highlight),
+		0 2rem 4.5rem oklch(4% 0.012 256 / 0.55);
+	--shadow-device:
+		0 0 0 2px var(--color-device-rim),
+		0 0 0 1px var(--color-device-rim-inner),
+		0 2.5rem 5.5rem oklch(3% 0.012 256 / 0.85),
+		0 0 3.5rem oklch(58% 0.13 250 / 0.18);
+	--shadow-pill: 0 0.75rem 2rem oklch(4% 0.012 256 / 0.45);
+	--z-base: 1;
+	--z-raised: 10;
+	--z-sticky: 200;
 }
