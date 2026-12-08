@@ -4,13 +4,13 @@
 // 同一个自定义组件被用两次时，两个实例各自的同名 canvas-id 都必须能用。
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, provide, ref } from 'vue'
+import { createApp, h, nextTick, provide, reactive, ref } from 'vue'
 import Canvas from '../src/component/canvas/Canvas.vue'
 
 const mounts = []
 
 // 模拟一个自定义组件实例：它给自己的子树注入独立的 path 与 info.id，useInfo() 由此拿到 moduleId。
-function mountHost({ moduleId, canvasId, bridgeId = 'bridge-1', type = '' }) {
+function mountHost({ moduleId, canvasId, bridgeId = 'bridge-1', type = '', id, dataset }) {
 	const host = document.createElement('div')
 	document.body.append(host)
 	const canvasIdRef = ref(canvasId)
@@ -20,7 +20,7 @@ function mountHost({ moduleId, canvasId, bridgeId = 'bridge-1', type = '' }) {
 			provide('bridgeId', bridgeId)
 			provide('path', `path-${moduleId}`)
 			provide(`path-${moduleId}`, { id: moduleId })
-			return () => h(Canvas, { binderror: 'onCanvasError', canvasId: canvasIdRef.value, type: typeRef.value })
+			return () => h(Canvas, { 'binderror': 'onCanvasError', 'canvasId': canvasIdRef.value, 'type': typeRef.value, 'id': id, 'data-test-id': dataset })
 		},
 	})
 	app.mount(host)
@@ -44,11 +44,15 @@ function isHidden({ host }) {
 	return host.querySelector('.dd-canvas').style.display === 'none'
 }
 
-function errorMessages() {
+function errorEvents() {
 	return window.__message.send.mock.calls
 		.map(([message]) => message.body)
 		.filter(body => body.methodName === 'onCanvasError')
-		.map(body => body.event.detail.errMsg)
+		.map(body => body.event)
+}
+
+function errorMessages() {
+	return errorEvents().map(event => event.detail.errMsg)
 }
 
 beforeEach(() => {
@@ -77,12 +81,45 @@ describe('canvas-id duplicate detection is scoped to the owning component instan
 
 	it('still rejects the second canvas when both live in the same instance, and keeps the first one usable', async () => {
 		const first = mountHost({ canvasId: 'chart', moduleId: 'module-a' })
-		const second = mountHost({ canvasId: 'chart', moduleId: 'module-a' })
+		const second = mountHost({ canvasId: 'chart', moduleId: 'module-a', id: 'duplicate', dataset: 'second' })
 		await nextTick()
 
 		expect(isHidden(first)).toBe(false)
 		expect(isHidden(second)).toBe(true)
 		expect(errorMessages()).toEqual(['canvas-id chart in this page has already existed'])
+		expect(errorEvents()[0].currentTarget).toMatchObject({ id: 'duplicate', dataset: { testId: 'second' } })
+	})
+
+	it('reports the declared id and dataset when the initial canvas-id is missing', () => {
+		mountHost({ canvasId: '', moduleId: 'module-a', id: 'missing', dataset: 12 })
+
+		expect(errorMessages()).toEqual(['canvas-id attribute is undefined'])
+		expect(errorEvents()[0].currentTarget).toMatchObject({ id: 'missing', dataset: { testId: 12 } })
+	})
+
+	it('does not report the same missing canvas-id when nested dataset values change', async () => {
+		const metadata = reactive({ count: 1 })
+		mountPage(() => h(Canvas, { 'binderror': 'onCanvasError', 'data-meta': metadata }))
+
+		metadata.count = 2
+		await nextTick()
+
+		expect(errorMessages()).toEqual(['canvas-id attribute is undefined'])
+	})
+
+	it('uses updated id and dataset when an update removes the canvas-id', async () => {
+		const missing = ref(false)
+		mountPage(() => h(Canvas, {
+			'id': missing.value ? 'missing' : 'canvas',
+			'data-test-id': missing.value ? 12 : 8,
+			'canvasId': missing.value ? '' : 'chart',
+			'binderror': 'onCanvasError',
+		}))
+		missing.value = true
+		await nextTick()
+
+		expect(errorMessages()).toEqual(['canvas-id attribute is undefined'])
+		expect(errorEvents()[0].currentTarget).toMatchObject({ id: 'missing', dataset: { testId: 12 } })
 	})
 
 	it('separates instances that share a moduleId across different pages', async () => {

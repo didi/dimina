@@ -3,7 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/textarea.html
 
 import { isDesktop, transformRpx } from '@dimina/common'
-import { invokeAPI, triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, invokeAPI, triggerEvent, useInfo } from '@/common/events'
 import { useKeyboardHeight } from '@/common/useKeyboardHeight'
 import { getActualBottom } from '@/common/utils'
 
@@ -332,7 +332,7 @@ const wrapperRef = ref(null)
 const info = useInfo()
 const keyboardAccessoryVisible = ref(false)
 provide('keyboardAccessoryVisible', keyboardAccessoryVisible)
-useKeyboardHeight(info, keyboardAccessoryVisible)
+useKeyboardHeight(info, keyboardAccessoryVisible, wrapperRef, () => props.id)
 
 function handleKeydown(event) {
 	keyCode.value = event.keyCode
@@ -345,6 +345,8 @@ function handleKeydown(event) {
 		triggerEvent('confirm', {
 			event,
 			info,
+			currentTarget: wrapperRef.value,
+			currentTargetId: textareaRef.value?.id,
 			detail: {
 				value: event.target.value,
 			},
@@ -370,6 +372,8 @@ function updateLineInfo(event) {
 		triggerEvent('linechange', {
 			event,
 			info,
+			currentTarget: wrapperRef.value,
+			currentTargetId: element.id,
 			detail: {
 				height,
 				heightRpx: height * 750 / Math.max(window.innerWidth, 1),
@@ -435,6 +439,9 @@ function handleWrapperEvent(event) {
 			triggerEvent('focus', {
 				event,
 				info,
+				// focus 的监听器可能在本轮属性更新到 DOM 之前触发。
+				currentTarget: getEventTarget(info, wrapperRef.value),
+				currentTargetId: String(props.id ?? ''),
 				detail: {
 					value,
 				},
@@ -462,6 +469,8 @@ function handleWrapperEvent(event) {
 			triggerEvent('blur', {
 				event,
 				info,
+				currentTarget: wrapperRef.value,
+				currentTargetId: textareaRef.value?.id,
 				detail: {
 					value,
 					cursor: event.target.selectionEnd,
@@ -470,7 +479,13 @@ function handleWrapperEvent(event) {
 			break
 
 		case 'change':
-			triggerEvent('change', { event, info, detail: { value } })
+			triggerEvent('change', {
+				event,
+				info,
+				currentTarget: wrapperRef.value,
+				currentTargetId: textareaRef.value?.id,
+				detail: { value },
+			})
 			break
 	}
 }
@@ -492,6 +507,8 @@ function publishInput(event) {
 	triggerEvent('input', {
 		event,
 		info,
+		currentTarget: wrapperRef.value,
+		currentTargetId: textareaRef.value?.id,
 		detail: {
 			value,
 			cursor: event.target.selectionEnd,

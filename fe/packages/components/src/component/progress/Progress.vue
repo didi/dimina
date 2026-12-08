@@ -1,5 +1,5 @@
 <script setup>
-import { triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
 
 // 进度条。组件属性的长度单位默认为px
 // https://developers.weixin.qq.com/miniprogram/dev/component/progress.html
@@ -96,6 +96,7 @@ const props = defineProps({
 })
 
 const info = useInfo()
+const rootRef = ref(null)
 const currentPercent = ref(0)
 let animationTimer
 let previousTarget = 0
@@ -129,6 +130,7 @@ function runAnimation() {
 			clearAnimation()
 			triggerEvent('activeend', {
 				info,
+				currentTarget: getEventTarget(info, rootRef.value),
 				detail: { curPercent: currentPercent.value },
 			})
 			return
@@ -159,7 +161,7 @@ const progressColor = computed(() => {
 
 <template>
 <div
-	v-bind="$attrs" class="dd-progress" role="progressbar"
+	ref="rootRef" v-bind="$attrs" class="dd-progress" role="progressbar"
 	:aria-valuenow="currentPercent" aria-valuemin="0" aria-valuemax="100"
 >
 		<div

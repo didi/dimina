@@ -1,5 +1,5 @@
 
-import { DMPWebViewProxy } from '../../HybridContainer/DMPWebViewProxy';
+import { DMPEmbeddedWebViewIdentity, DMPWebViewProxy } from '../../HybridContainer/DMPWebViewProxy';
 import { DMPWebViewController } from '../../HybridContainer/DMPWebViewController';
 import { DMPAppManager } from '../../DApp/DMPAppManager';
 import { DMPMap } from '../../Utils/DMPMap';
@@ -25,7 +25,8 @@ export struct EmbedWebView {
   pageParams: DMPMap = new DMPMap()
   @Prop
   appIndex: number;
-  private webViewProxy: DMPWebViewProxy = new DMPWebViewProxy(this.webViewId, this.appIndex);
+  private webViewProxy: DMPWebViewProxy = new DMPWebViewProxy(this.webViewId, this.appIndex, undefined,
+    () => this.getMessageIdentity());
   private webviewController =
     new DMPWebViewController(this.webViewId, DMPAppManager.sharedInstance().getApp(this.appIndex)!)
 
@@ -78,6 +79,18 @@ export struct EmbedWebView {
     const parentController =
       DMPAppManager.sharedInstance().getApp(this.appIndex)?.getWebController(this.parentWebViewId)
     return parentController?.subController === this.webviewController
+  }
+
+  private getMessageIdentity(): DMPEmbeddedWebViewIdentity {
+    const attributes = this.data?.attributes
+    const attrs = attributes?.attrs
+    return {
+      id: this.data?.id,
+      parentWebViewId: this.parentWebViewId,
+      moduleId: attributes?.moduleId,
+      message: attrs ? DMPMap.createFromObject(attrs).getString('message') : undefined,
+      mountToken: attributes?.nativeMountToken,
+    }
   }
 
   build() {

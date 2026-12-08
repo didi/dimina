@@ -9,6 +9,7 @@ export {
 	CANVAS_CONTRACT_CHANGE_EVENT,
 	CANVAS_NODE_PROP,
 	CANVAS_OWNER_PROP,
+	WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP,
 } from './core/dom-contract'
 
 export {

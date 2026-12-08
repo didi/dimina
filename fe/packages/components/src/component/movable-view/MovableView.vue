@@ -227,9 +227,19 @@ function constrainPosition(x, y) {
 	return { x: constrainedX, y: constrainedY }
 }
 
+function triggerMovableEvent(type, event, detail) {
+	triggerEvent(type, {
+		event,
+		info,
+		currentTarget: movableView.value,
+		eventPathCurrentTarget: event.currentTarget,
+		detail,
+	})
+}
+
 function startDrag(event) {
 	if (props.disabled) {
-		triggerEvent('touchstart', { event, info })
+		triggerMovableEvent('touchstart', event)
 		return
 	}
 	duration.value = '0s'
@@ -239,7 +249,7 @@ function startDrag(event) {
 		startScale = currentScale.value
 		isScaling = true
 		isDragging = false
-		triggerEvent('touchstart', { event, info })
+		triggerMovableEvent('touchstart', event)
 		return
 	}
 
@@ -252,7 +262,7 @@ function startDrag(event) {
 	lastPointerTime = event.timeStamp || performance.now()
 	velocityX = 0
 	velocityY = 0
-	triggerEvent('touchstart', { event, info })
+	triggerMovableEvent('touchstart', event)
 }
 
 function drag(event) {
@@ -263,17 +273,13 @@ function drag(event) {
 		const scale = Math.min(Math.max(startScale * distance / Math.max(startDistance, 1), props.scaleMin, 0.5), props.scaleMax, 10)
 		if (scale !== currentScale.value) {
 			currentScale.value = Number(scale.toFixed(3))
-			triggerEvent('scale', {
-				event,
-				info,
-				detail: { scale: currentScale.value, x: currentX.value, y: currentY.value },
-			})
+			triggerMovableEvent('scale', event, { scale: currentScale.value, x: currentX.value, y: currentY.value })
 		}
 		return
 	}
 	if (props.disabled || !isDragging) {
 		if (props.disabled) {
-			triggerEvent('touchmove', { event, info })
+			triggerMovableEvent('touchmove', event)
 		}
 		return
 	}
@@ -320,14 +326,10 @@ function drag(event) {
 		}
 
 		if (props.direction !== 'none') {
-			triggerEvent('change', {
-				event,
-				info,
-				detail: {
-					x: currentX.value,
-					y: currentY.value,
-					source: constrained.x === dx && constrained.y === dy ? 'touch' : 'touch-out-of-bounds',
-				},
+			triggerMovableEvent('change', event, {
+				x: currentX.value,
+				y: currentY.value,
+				source: constrained.x === dx && constrained.y === dy ? 'touch' : 'touch-out-of-bounds',
 			})
 		}
 	})
@@ -335,13 +337,13 @@ function drag(event) {
 
 function endDrag(event) {
 	if (props.disabled) {
-		triggerEvent('touchend', { event, info })
+		triggerMovableEvent('touchend', event)
 		return
 	}
 
 	if (isScaling) {
 		isScaling = false
-		triggerEvent('touchend', { event, info })
+		triggerMovableEvent('touchend', event)
 		return
 	}
 
@@ -371,7 +373,7 @@ function endDrag(event) {
 		currentY.value = nextY
 		emit('update:x', nextX)
 		emit('update:y', nextY)
-		triggerEvent('change', { event, info, detail: { x: nextX, y: nextY, source } })
+		triggerMovableEvent('change', event, { x: nextX, y: nextY, source })
 	}
 
 	if (rafId) {
@@ -379,7 +381,7 @@ function endDrag(event) {
 		rafId = null
 	}
 
-	triggerEvent('touchend', { event, info })
+	triggerMovableEvent('touchend', event)
 }
 
 watch([() => props.x, () => props.y], ([nX, nY], [pX, pY]) => {

@@ -1,6 +1,9 @@
+import { getDataAttributes } from '@dimina/common'
+import { deepToRaw } from './utils'
 import { createComponentDescriptor } from './wxsDescriptor'
 
 const initTimeStamp = Date.now()
+const componentEventElement = Symbol('componentEventElement')
 
 function useInfo() {
 	const bridgeId = inject('bridgeId')
@@ -36,6 +39,15 @@ function useInfo() {
 	}
 }
 
+function getEventTarget(info, element) {
+	// 同步派发时 DOM 可能还未挂载或没有反映本轮 WXML 属性。
+	return {
+		[componentEventElement]: element,
+		id: String(info.attrs.id ?? ''),
+		dataset: getDataAttributes(info.attrs, deepToRaw),
+	}
+}
+
 function getCaptureCatchHandler(attrs, type) {
 	return attrs[`capture-catch${type}`] || attrs[`capture-catch:${type}`]
 }
@@ -57,7 +69,7 @@ function getMutBindHandler(attrs, type) {
  * @param {*} type
  * @param {*} any
  */
-function triggerEvent(type, { event, detail, info, success, currentTarget, capture = false }) {
+function triggerEvent(type, { event, detail, info, success, currentTarget, currentTargetId, eventPathCurrentTarget, capture = false }) {
 	if (!info.attrs) {
 		return
 	}
@@ -73,6 +85,8 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, captu
 				success,
 				event,
 				currentTarget,
+				currentTargetId,
+				eventPathCurrentTarget,
 			})
 			return
 		}
@@ -86,6 +100,8 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, captu
 				success,
 				event,
 				currentTarget,
+				currentTargetId,
+				eventPathCurrentTarget,
 			})
 		}
 		const captureBind = getCaptureBindHandler(info.attrs, type)
@@ -97,6 +113,8 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, captu
 				success,
 				event,
 				currentTarget,
+				currentTargetId,
+				eventPathCurrentTarget,
 			})
 		}
 		return
@@ -119,6 +137,8 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, captu
 			success,
 			event,
 			currentTarget,
+			currentTargetId,
+			eventPathCurrentTarget,
 		})
 		return
 	}
@@ -132,6 +152,8 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, captu
 			success,
 			event,
 			currentTarget,
+			currentTargetId,
+			eventPathCurrentTarget,
 		})
 	}
 
@@ -144,6 +166,8 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, captu
 			success,
 			event,
 			currentTarget,
+			currentTargetId,
+			eventPathCurrentTarget,
 		})
 	}
 }
@@ -175,26 +199,30 @@ function mapTouchPoint(touch) {
  * https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxml/event.html
  * @param {*} methodName
  * @param {*} param
- * @param {Element} [param.currentTarget] 覆盖事件自带的 currentTarget，供容器组件转发子项事件时使用
+ * @param {Element|object} [param.currentTarget] 绑定事件的组件根节点，或挂载前的 WXML 属性
+ * @param {string} [param.currentTargetId] 组件声明的 id，供 id 保留在内部原生控件的组件使用
+ * @param {Element} [param.eventPathCurrentTarget] 转发原生事件时用来查找 target 和 mark 的实际监听节点
  */
-function sendTriggerEvent(methodName, { type, detail = {}, info, success, event = {}, currentTarget }) {
+function sendTriggerEvent(methodName, { type, detail = {}, info, success, event = {}, currentTarget, currentTargetId, eventPathCurrentTarget }) {
 	const { target, pageX, pageY, changedTouches = [], touches = [] } = event
 	const { bridgeId, moduleId } = info
 	// 容器组件（radio-group、checkbox-group 等）用子项的那次事件派发自己的事件，
 	// 而 currentTarget 按定义是绑定处理器的那个元素，所以由容器显式给出自己的根元素。
-	const currentTargetElement = currentTarget ?? event.currentTarget
+	const eventCurrentTarget = currentTarget ?? event.currentTarget
+	const hasComponentTarget = eventCurrentTarget && Object.prototype.hasOwnProperty.call(eventCurrentTarget, componentEventElement)
+	const currentTargetElement = hasComponentTarget ? eventCurrentTarget[componentEventElement] : eventCurrentTarget
 
 	if (pageX !== undefined && pageY !== undefined) {
 		detail.x = pageX
 		detail.y = pageY
 	}
 
-	const currentTargetInfo = currentTargetElement
+	const currentTargetInfo = eventCurrentTarget
 		? {
-				id: currentTargetElement.id,
-				dataset: { ...currentTargetElement.dataset, ...currentTargetElement._ds },
-				offsetLeft: currentTargetElement.offsetLeft,
-				offsetTop: currentTargetElement.offsetTop,
+				id: currentTargetId ?? eventCurrentTarget.id,
+				dataset: { ...eventCurrentTarget.dataset, ...eventCurrentTarget._ds },
+				offsetLeft: currentTargetElement?.offsetLeft,
+				offsetTop: currentTargetElement?.offsetTop,
 			}
 		: {}
 	const targetInfo = target
@@ -216,7 +244,7 @@ function sendTriggerEvent(methodName, { type, detail = {}, info, success, event 
 		changedTouches: Array.from(changedTouches).map(mapTouchPoint),
 		touches: Array.from(touches).map(mapTouchPoint),
 	}
-	const wxmlInfo = window.__diminaEventInfo?.(target, currentTargetElement, moduleId)
+	const wxmlInfo = window.__diminaEventInfo?.(target, eventPathCurrentTarget ?? currentTargetElement, moduleId)
 	if (wxmlInfo) {
 		eventPayload.target = wxmlInfo.target
 		eventPayload.mark = wxmlInfo.mark
@@ -226,7 +254,7 @@ function sendTriggerEvent(methodName, { type, detail = {}, info, success, event 
 		const scopeElement = window.__diminaGetWxsScope?.(moduleId) || document.body
 		const ownerContext = { bridgeId, moduleId, scopeElement }
 		const ownerInstance = createComponentDescriptor(scopeElement, ownerContext)
-		const instance = createComponentDescriptor(currentTargetElement, ownerContext)
+		const instance = createComponentDescriptor(currentTargetElement, ownerContext, hasComponentTarget ? currentTargetInfo.dataset : undefined)
 		const wxsEvent = { ...eventPayload, instance }
 		const result = methodName(wxsEvent, ownerInstance)
 		if (result === false) {
@@ -366,4 +394,4 @@ function hasInteractionEvent(info) {
 	return INTERACTION_EVENTS.some(eventType => hasEvent(info, eventType))
 }
 
-export { hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerEvent, useInfo }
+export { getEventTarget, hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerEvent, useInfo }

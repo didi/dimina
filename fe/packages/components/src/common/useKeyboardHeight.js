@@ -1,10 +1,10 @@
-import { hasEvent, triggerEvent } from './events'
+import { getEventTarget, hasEvent, triggerEvent } from './events'
 
 /**
  * Web approximation of the mini-program keyboardheightchange event. Native
  * containers can still deliver their own exact keyboard animation duration.
  */
-export function useKeyboardHeight(info, active) {
+export function useKeyboardHeight(info, active, wrapperRef, getControlId) {
 	if (!hasEvent(info, 'keyboardheightchange')) return
 
 	let layoutHeight = 0
@@ -16,6 +16,8 @@ export function useKeyboardHeight(info, active) {
 		lastHeight = nextHeight
 		triggerEvent('keyboardheightchange', {
 			info,
+			currentTarget: getEventTarget(info, wrapperRef.value),
+			currentTargetId: String(getControlId() ?? ''),
 			detail: { height: nextHeight, duration: 0 },
 		})
 	}

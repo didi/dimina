@@ -3,7 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/swiper.html
 
 import { transformRpx } from '@dimina/common'
-import { triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -170,6 +170,7 @@ function cloneSwiperItems(items, position) {
 	}))
 }
 
+const swiperRoot = ref(null)
 const swiperSliders = ref(null)
 const swiperFrame = ref(null)
 
@@ -428,6 +429,7 @@ function setNewCurrent(newCurrent) {
 
 	triggerEvent('change', {
 		info,
+		currentTarget: getEventTarget(info, swiperRoot.value),
 		detail: {
 			current: getVisibleCurrent(newCurrent),
 			currentItemId: getItemId(newCurrent),
@@ -788,6 +790,7 @@ function handleTransitionEnd(event) {
 	triggerEvent('animationfinish', {
 		event,
 		info,
+		currentTarget: swiperRoot.value,
 		detail: {
 			current: getVisibleCurrent(),
 			currentItemId: getItemId(),
@@ -830,6 +833,7 @@ function monitorAnimation() {
 		const dy = lastPositionY - rect.y
 		triggerEvent('transition', {
 			info,
+			currentTarget: swiperRoot.value,
 			detail: {
 				dx: 0,
 				dy,
@@ -840,6 +844,7 @@ function monitorAnimation() {
 		const dx = lastPositionX - rect.x
 		triggerEvent('transition', {
 			info,
+			currentTarget: swiperRoot.value,
 			detail: {
 				dx,
 				dy: 0,
@@ -886,7 +891,6 @@ onMounted(() => {
 	startAutoplay() // 组件挂载后开始自动播放
 })
 
-const swiperRoot = ref(null)
 useTouchEvents(info, swiperRoot)
 
 onBeforeUnmount(() => {

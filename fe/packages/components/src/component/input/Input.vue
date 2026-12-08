@@ -4,7 +4,7 @@
 // https://github.com/Tencent/weui/blob/master/src/example/input/input.html
 
 import { isDesktop, transformRpx } from '@dimina/common'
-import { invokeAPI, triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, invokeAPI, triggerEvent, useInfo } from '@/common/events'
 import { useLabelActivation } from '@/common/labelActivation'
 import { useKeyboardHeight } from '@/common/useKeyboardHeight'
 import { getActualBottom } from '@/common/utils'
@@ -351,7 +351,7 @@ useLabelActivation(wrapperRef, () => {
 const info = useInfo()
 const keyboardAccessoryVisible = ref(false)
 provide('keyboardAccessoryVisible', keyboardAccessoryVisible)
-useKeyboardHeight(info, keyboardAccessoryVisible)
+useKeyboardHeight(info, keyboardAccessoryVisible, wrapperRef, () => props.id)
 
 function handleKeydown(event) {
 	keyCode.value = event.keyCode
@@ -364,6 +364,9 @@ function handleKeydown(event) {
 		triggerEvent('confirm', {
 			event,
 			info,
+			// dataset 在包裹层，原生 input 保留 id 供 label for 使用。
+			currentTarget: wrapperRef.value,
+			currentTargetId: inputRef.value?.id,
 			detail: {
 				value: event.target.value,
 			},
@@ -413,6 +416,9 @@ function handleWrapperEvent(event) {
 			triggerEvent('focus', {
 				event,
 				info,
+				// focus 的监听器可能在本轮属性更新到 DOM 之前触发。
+				currentTarget: getEventTarget(info, wrapperRef.value),
+				currentTargetId: String(props.id ?? ''),
 				detail: {
 					value,
 				},
@@ -440,6 +446,8 @@ function handleWrapperEvent(event) {
 			triggerEvent('blur', {
 				event,
 				info,
+				currentTarget: wrapperRef.value,
+				currentTargetId: inputRef.value?.id,
 				detail: {
 					value,
 					cursor: event.target.selectionEnd,
@@ -448,7 +456,13 @@ function handleWrapperEvent(event) {
 			break
 
 		case 'change':
-			triggerEvent('change', { event, info, detail: { value } })
+			triggerEvent('change', {
+				event,
+				info,
+				currentTarget: wrapperRef.value,
+				currentTargetId: inputRef.value?.id,
+				detail: { value },
+			})
 			break
 	}
 }
@@ -471,6 +485,8 @@ function publishInput(event) {
 	triggerEvent('input', {
 		event,
 		info,
+		currentTarget: wrapperRef.value,
+		currentTargetId: inputRef.value?.id,
 		detail: {
 			value,
 			cursor: event.target.selectionEnd,

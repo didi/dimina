@@ -64,4 +64,5 @@ export class Attributes {
   javascript?: string
   attrs?: object
   moduleId?: string
+  nativeMountToken?: string
 }

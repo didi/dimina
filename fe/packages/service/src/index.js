@@ -353,12 +353,13 @@ class Service {
 
 			// postMessage 需要单独处理
 			if (actionName === 'postMessage' && msg.parentWebViewId) {
-				const { moduleId, attrs, params } = msg
+				const { moduleId, attrs, params, parentWebViewId, nativeWebViewId, nativeWebViewMountToken } = msg
+				const binding = runtime.getNativeWebViewMessageBinding(parentWebViewId, moduleId, nativeWebViewId, nativeWebViewMountToken)
+				const methodName = binding ? binding.methodName : attrs?.message
 				// todo 网页向小程序 postMessage 时，会在以下特定时机触发并收到消息：小程序后退、组件销毁、分享、复制链接（2.31.1）。e.detail = { data }，data是多次 postMessage 的参数组成的数组。
 				// https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html#%E5%B1%9E%E6%80%A7%E8%AF%B4%E6%98%8E
 				const event = { detail: { data: [params?.data?.params?.data] } }
-				const methodName = attrs.message
-				const parentWebViewId = msg.parentWebViewId
+				if (binding) event.currentTarget = binding.currentTarget
 
 				const data = await runtime.triggerEvent({ bridgeId: parentWebViewId, moduleId, methodName, event })
 

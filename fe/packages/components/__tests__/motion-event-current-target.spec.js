@@ -1,0 +1,176 @@
+/** @vitest-environment jsdom */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { createApp, h, nextTick, provide, ref } from 'vue'
+import MovableArea from '../src/component/movable-area/MovableArea.vue'
+import MovableView from '../src/component/movable-view/MovableView.vue'
+import Progress from '../src/component/progress/Progress.vue'
+import ScrollView from '../src/component/scroll-view/ScrollView.vue'
+import Swiper from '../src/component/swiper/Swiper.vue'
+import SwiperItem from '../src/component/swiper-item/SwiperItem.vue'
+
+const mounts = []
+
+function mount(render) {
+	const host = document.body.appendChild(document.createElement('div'))
+	const app = createApp({
+		setup() {
+			provide('bridgeId', 'bridge')
+			provide('path', 'page')
+			provide('page', { id: 'module' })
+			return render
+		},
+	})
+	app.mount(host)
+	mounts.push({ app, host })
+	return host
+}
+
+function sentEvent(methodName) {
+	const messages = window.__message.send.mock.calls.filter(([message]) => message.body.methodName === methodName)
+	expect(messages).toHaveLength(1)
+	return messages[0][0].body.event
+}
+
+function identify(id) {
+	return { id, 'data-owner': id }
+}
+
+function target(id) {
+	return { id, dataset: { owner: id } }
+}
+
+beforeEach(() => {
+	vi.useFakeTimers()
+	vi.stubGlobal('ResizeObserver', class {
+		observe() {}
+		disconnect() {}
+	})
+	window.__message = { send: vi.fn(), invoke: vi.fn(), on: vi.fn(), off: vi.fn() }
+})
+
+afterEach(() => {
+	for (const { app, host } of mounts.splice(0)) {
+		app.unmount()
+		host.remove()
+	}
+	vi.useRealTimers()
+	vi.unstubAllGlobals()
+})
+
+it('reports the swiper as currentTarget for change, transition, and animationfinish', async () => {
+	const attrs = ref({ ...identify('before'), current: 0 })
+	const host = mount(() => h(Swiper, {
+		...attrs.value,
+		bindchange: 'change',
+		bindtransition: 'transition',
+		bindanimationfinish: 'finish',
+	}, () => [h(SwiperItem, { itemId: 'first' }), h(SwiperItem, { itemId: 'second' })]))
+	await nextTick()
+	attrs.value = { ...identify('swiper'), current: 1 }
+	await nextTick()
+	await vi.advanceTimersByTimeAsync(20)
+	host.querySelector('.dd-swiper-slide-frame').dispatchEvent(new Event('transitionend'))
+
+	const currentTarget = target('swiper')
+	const slide = { current: 1, currentItemId: 'second', source: '' }
+	expect(sentEvent('change')).toMatchObject({ currentTarget, detail: slide })
+	expect(sentEvent('transition')).toMatchObject({ currentTarget, detail: { dx: 0, dy: 0 } })
+	expect(sentEvent('finish')).toMatchObject({ currentTarget, detail: slide })
+})
+
+it('reports the scroll-view as currentTarget when refresher-triggered changes', async () => {
+	const attrs = ref({ ...identify('before'), refresherTriggered: false })
+	const host = mount(() => h(ScrollView, {
+		...attrs.value,
+		scrollY: true,
+		refresherEnabled: true,
+		bindrefresherrefresh: 'refresh',
+		bindrefresherrestore: 'restore',
+		bindscroll: 'scroll',
+	}))
+	attrs.value = { ...identify('refreshing'), refresherTriggered: true }
+	await nextTick()
+	attrs.value = { ...identify('restored'), refresherTriggered: false }
+	await nextTick()
+	host.firstElementChild.dispatchEvent(new Event('scroll'))
+
+	expect(sentEvent('refresh')).toMatchObject({ currentTarget: target('refreshing'), detail: { dy: 45 } })
+	expect(sentEvent('restore')).toMatchObject({ currentTarget: target('restored'), detail: { dy: 0 } })
+	expect(sentEvent('scroll').currentTarget).toMatchObject(target('restored'))
+})
+
+it('reports the movable-view as currentTarget when the drag event runs in an animation frame', async () => {
+	const host = mount(() => h(MovableArea, null, () => h(MovableView, {
+		...identify('view'), direction: 'all', bindchange: 'change',
+	})))
+	const movable = host.querySelector('.dd-movable-view')
+	movable.dispatchEvent(new MouseEvent('mousedown', { clientX: 5, clientY: 5 }))
+	movable.dispatchEvent(new MouseEvent('mousemove', { clientX: 15, clientY: 20 }))
+	await vi.advanceTimersByTimeAsync(20)
+
+	expect(sentEvent('change')).toMatchObject({ currentTarget: target('view'), target: target('view') })
+})
+
+it('reports the movable-view as currentTarget for pinch events forwarded by the movable-area', () => {
+	const host = mount(() => h(MovableArea, { ...identify('area'), scaleArea: true }, () => h(MovableView, {
+		...identify('view'), scale: true, bindscale: 'scale', bindtouchstart: 'start', bindtouchend: 'end',
+	})))
+	const area = host.querySelector('.dd-movable-area')
+	const mark = { owner: 'area' }
+	vi.stubGlobal('__diminaEventInfo', (origin, listener) => {
+		if (origin === area && listener === area) return { target: target('area'), mark }
+	})
+	const twoTouches = distance => [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }]
+	const fire = (type, touches) => area.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches }))
+
+	fire('touchstart', twoTouches(5))
+	fire('touchmove', twoTouches(10))
+	fire('touchend', [])
+
+	for (const method of ['scale', 'start', 'end']) {
+		expect(sentEvent(method)).toMatchObject({ currentTarget: target('view'), target: target('area'), mark })
+	}
+})
+
+it('reports the progress currentTarget when its first animation tick completes synchronously', () => {
+	mount(() => h(Progress, {
+		...identify('progress'), 'data-extra-info': { count: 7 }, active: true, percent: 1, bindactiveend: 'end',
+	}))
+
+	expect(sentEvent('end')).toMatchObject({
+		currentTarget: { id: 'progress', dataset: { owner: 'progress', extraInfo: { count: 7 } } },
+		detail: { curPercent: 1 },
+	})
+})
+
+it('reports the progress currentTarget when the timer finishes the animation', async () => {
+	mount(() => h(Progress, { ...identify('progress'), active: true, percent: 2, duration: 1, bindactiveend: 'end' }))
+	await vi.advanceTimersByTimeAsync(10)
+
+	expect(sentEvent('end')).toMatchObject({ currentTarget: target('progress'), detail: { curPercent: 2 } })
+})
+
+it('lets a synchronous progress WXS handler read its dataset and handle the missing DOM', () => {
+	const activeEnd = vi.fn(event => ({
+		dataset: event.instance.getDataset(),
+		style: event.instance.getComputedStyle(['width']),
+	}))
+	mount(() => h(Progress, {
+		...identify('progress'), 'data-extra-info': { count: 7 }, active: true, percent: 1, bindactiveend: activeEnd,
+	}))
+
+	expect(activeEnd).toHaveBeenCalledTimes(1)
+	expect(activeEnd).toHaveReturnedWith({ dataset: { owner: 'progress', extraInfo: { count: 7 } }, style: {} })
+})
+
+it('reports new progress attrs when an update finishes before the DOM is patched', async () => {
+	const attrs = ref({ ...identify('before'), active: false, percent: 0 })
+	const host = mount(() => h(Progress, { ...attrs.value, bindactiveend: 'end' }))
+	expect(host.firstElementChild.id).toBe('before')
+
+	attrs.value = { ...identify('after'), active: true, percent: 1 }
+	await nextTick()
+
+	expect(sentEvent('end')).toMatchObject({ currentTarget: target('after'), detail: { curPercent: 1 } })
+	expect(host.firstElementChild.id).toBe('after')
+})

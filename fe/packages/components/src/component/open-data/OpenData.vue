@@ -2,7 +2,7 @@
 // 用于展示微信开放数据。
 // https://developers.weixin.qq.com/miniprogram/dev/component/open-data.html
 
-import { invokeAPIWithCallback, triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, invokeAPIWithCallback, triggerEvent, useInfo } from '@/common/events'
 
 const props = defineProps({
 	type: { type: String, default: '' },
@@ -14,14 +14,19 @@ const props = defineProps({
 })
 
 const info = useInfo()
+const rootRef = ref(null)
 const displayText = ref('')
 const avatarUrl = ref('')
 let requestVersion = 0
 
+function emitOpenDataEvent(type, detail) {
+	triggerEvent(type, { info, detail, currentTarget: getEventTarget(info, rootRef.value) })
+}
+
 function showFallback(errMsg) {
 	avatarUrl.value = props.type === 'userAvatarUrl' ? props.defaultAvatar : ''
 	displayText.value = avatarUrl.value ? '' : props.defaultText
-	triggerEvent('error', { info, detail: { errMsg } })
+	emitOpenDataEvent('error', { errMsg })
 }
 
 function renderUserInfo(userInfo) {
@@ -81,8 +86,8 @@ function requestData() {
 			if (version !== requestVersion) return
 			if (props.type === 'groupName') {
 				displayText.value = result.roomTopic || props.defaultText
-				if (!result.roomTopic) triggerEvent('error', { info, detail: { errMsg: 'groupName is empty.' } })
-				triggerEvent('getgroupname', { info, detail: result })
+				if (!result.roomTopic) emitOpenDataEvent('error', { errMsg: 'groupName is empty.' })
+				emitOpenDataEvent('getgroupname', result)
 			}
 			else if (props.type.startsWith('user')) {
 				renderUserInfo(result.userInfo || result)
@@ -112,7 +117,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-	<span v-bind="$attrs" class="dd-open-data">
+	<span ref="rootRef" v-bind="$attrs" class="dd-open-data">
 		<img v-if="avatarUrl" :src="avatarUrl" alt="" class="dd-open-data-avatar">
 		<template v-else>{{ displayText }}</template>
 	</span>

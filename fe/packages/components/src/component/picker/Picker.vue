@@ -146,6 +146,7 @@ const handleTrigger = () => {
 	if (props.mode === 'region') {
 		triggerEvent('error', {
 			info,
+			currentTarget: rootRef.value,
 			detail: { errMsg: 'picker:fail region mode is not supported by the current container' },
 		})
 		return
@@ -175,10 +176,11 @@ const handleCancel = (event) => {
 	showPicker.value = false
 
 	triggerEvent('cancel', {
-			event,
-			info,
-			detail: {},
-		})
+		event,
+		info,
+		currentTarget: rootRef.value,
+		detail: {},
+	})
 }
 
 const info = useInfo()
@@ -188,12 +190,13 @@ const handleConfirm = (event) => {
 	collectFormValue?.(props.name, currentValue.value)
 	showPicker.value = false
 	triggerEvent('change', {
-			event,
-			info,
-			detail: {
-				value: tempValue.value
-			},
-		})
+		event,
+		info,
+		currentTarget: rootRef.value,
+		detail: {
+			value: tempValue.value
+		},
+	})
 }
 
 const collectFormValue = inject('collectFormValue', undefined)
@@ -316,6 +319,7 @@ const handleColumnChange = (event, columnIndex, value) => {
 		triggerEvent('columnchange', {
 			event,
 			info,
+			currentTarget: rootRef.value,
 			detail: {
 				column: columnIndex,
 				value: value

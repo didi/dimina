@@ -3,11 +3,12 @@
 // form 的 submit / reset、picker-view 的 change 都绑在容器上，所以事件里的 currentTarget
 // 必须是容器自己——小程序侧靠 currentTarget.dataset / id 认出是哪个容器变了。
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, provide, ref } from 'vue'
+import { createApp, h, nextTick, provide, ref } from 'vue'
 import Button from '../src/component/button/Button.vue'
 import Checkbox from '../src/component/checkbox/Checkbox.vue'
 import CheckboxGroup from '../src/component/checkbox-group/CheckboxGroup.vue'
 import Form from '../src/component/form/Form.vue'
+import Image from '../src/component/image/Image.vue'
 import Input from '../src/component/input/Input.vue'
 import Label from '../src/component/label/Label.vue'
 import PickerView from '../src/component/picker-view/PickerView.vue'
@@ -65,6 +66,60 @@ beforeEach(() => {
 	window.__message = { send: vi.fn(), invoke: vi.fn(), on: vi.fn(), off: vi.fn() }
 	window.__callback = { store: vi.fn(), remove: vi.fn() }
 	document.body.innerHTML = ''
+})
+
+describe('image load and error', () => {
+	const src = '/image.png'
+	const imageAttrs = { id: 'pic', 'data-foo': 'bar', bindload: 'onImageLoad', binderror: 'onImageError' }
+	const currentTarget = { id: 'pic', dataset: { foo: 'bar' } }
+
+	function setNaturalSize(image) {
+		Object.defineProperties(image, {
+			naturalWidth: { value: 20 },
+			naturalHeight: { value: 30 },
+		})
+	}
+
+	it('reports the image as currentTarget on a native load event', () => {
+		const container = mount(() => h(Image, { ...imageAttrs, src }))
+		const image = container.querySelector('img')
+		setNaturalSize(image)
+		image.dispatchEvent(new Event('load'))
+
+		expect(sentEvent('onImageLoad')).toMatchObject({
+			type: 'load',
+			currentTarget,
+			detail: { width: 20, height: 30 },
+		})
+	})
+
+	it('reports the image as currentTarget on a native error event', () => {
+		const container = mount(() => h(Image, { ...imageAttrs, src }))
+		container.querySelector('img').dispatchEvent(new Event('error'))
+
+		expect(sentEvent('onImageError')).toMatchObject({
+			type: 'error',
+			currentTarget,
+			detail: { errMsg: src },
+		})
+	})
+
+	it('reports the image as currentTarget when the new source is already complete', async () => {
+		const source = ref('')
+		const container = mount(() => h(Image, { ...imageAttrs, src: source.value }))
+		const image = container.querySelector('img')
+		setNaturalSize(image)
+		Object.defineProperty(image, 'complete', { value: true })
+		source.value = src
+		await nextTick()
+		await nextTick()
+
+		expect(sentEvent('onImageLoad')).toMatchObject({
+			type: 'load',
+			currentTarget,
+			detail: { width: 20, height: 30 },
+		})
+	})
 })
 
 describe('radio-group change', () => {

@@ -97,7 +97,7 @@ function invokeNative(apiName) {
 function bindNativeEvent(eventType) {
 	const off = onEvent(`bind${eventType}`, (msg) => {
 		if (msg.id !== undefined && msg.id !== props.id && msg.cameraId !== props.id) return
-		triggerEvent(eventType, { type: eventType, info, detail: msg })
+		triggerCameraEvent(eventType, msg)
 	})
 	nativeEventOffs.push(off)
 }
@@ -122,7 +122,7 @@ function scheduleSyncRect() {
 }
 
 function triggerCameraEvent(eventType, detail = {}) {
-	triggerEvent(eventType, { type: eventType, info, detail })
+	triggerEvent(eventType, { info, detail, currentTarget: rootRef.value })
 }
 
 function stopDesktopCamera() {

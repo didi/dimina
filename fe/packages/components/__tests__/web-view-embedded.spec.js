@@ -3,7 +3,12 @@ import { createApp, h, nextTick, provide, reactive } from 'vue'
 import WebView from '../src/component/web-view/WebView.vue'
 
 const platform = vi.hoisted(() => ({ isAndroid: true, isDesktop: false, isHarmonyOS: false }))
-vi.mock('@dimina/common', () => platform)
+vi.mock('@dimina/common', async (importOriginal) => ({
+	...await importOriginal(),
+	get isAndroid() { return platform.isAndroid },
+	get isDesktop() { return platform.isDesktop },
+	get isHarmonyOS() { return platform.isHarmonyOS },
+}))
 vi.mock('../src/common/nativeLayerTouchBridge', () => ({ ensureNativeLayerTouchBridge: vi.fn() }))
 const mounts = []
 const channel = 'dimina:web-view:v1'
@@ -136,12 +141,57 @@ it('preserves native default and cleans up the old native identity when changing
 	expect(window.__message.invoke.mock.calls.at(-1)[0].body.name).toBe('componentMount')
 })
 
+it('keeps the native mount identity for updates and changes it when the same id remounts', async () => {
+	const { props } = mount({ embedded: false })
+	const lastCall = () => window.__message.invoke.mock.lastCall[0].body
+	const firstToken = lastCall().params.attributes.nativeMountToken
+	expect(firstToken).toEqual(expect.any(String))
+
+	props.src = 'https://card.example/updated'
+	await nextTick()
+	expect(lastCall()).toMatchObject({ name: 'propsUpdate', params: { attributes: { nativeMountToken: firstToken } } })
+
+	props.embedded = true
+	await nextTick()
+	expect(lastCall()).toMatchObject({ name: 'componentUnmount', params: { attributes: { nativeMountToken: firstToken } } })
+
+	props.embedded = false
+	await nextTick()
+	expect(lastCall()).toMatchObject({ name: 'componentMount', params: { id: 'card' } })
+	const newToken = lastCall().params.attributes.nativeMountToken
+	expect(newToken).toEqual(expect.any(String))
+	expect(newToken).not.toBe(firstToken)
+})
+
 it('rejects executable embedded URLs and emits error without a success event', () => {
-	const { frame } = mount({ src: 'javascript:alert(1)' })
+	const { frame } = mount({ 'src': 'javascript:alert(1)', 'data-card': 'blocked' })
 	expect(frame().getAttribute('src')).toBe('about:blank')
 	frame().dispatchEvent(new Event('load'))
 	expect(window.__message.send).toHaveBeenCalledTimes(1)
-	expect(window.__message.send.mock.calls[0][0].body.methodName).toBe('failed')
+	expect(window.__message.send.mock.calls[0][0].body).toMatchObject({
+		methodName: 'failed',
+		event: {
+			currentTarget: { id: 'card', dataset: { card: 'blocked' } },
+			detail: { errMsg: 'web-view:fail unsupported embedded URL' },
+		},
+	})
+})
+
+it('uses the web-view metadata for events relayed by the native host', () => {
+	const src = 'https://card.example/form'
+	mount({ 'embedded': false, 'src': src, 'data-card': 'legacy' })
+	const handlers = new Map(window.__message.on.mock.calls)
+
+	handlers.get('bindload')({ id: 'card', src })
+	handlers.get('binderror')({ id: 'card', url: src, fullUrl: src })
+	handlers.get('bindmessage')({ id: 'card', data: [{ action: 'save' }] })
+
+	const currentTarget = { id: 'card', dataset: { card: 'legacy' } }
+	expect(window.__message.send.mock.calls.map(([message]) => message.body)).toMatchObject([
+		{ methodName: 'loaded', event: { currentTarget, detail: { id: 'card', src } } },
+		{ methodName: 'failed', event: { currentTarget, detail: { id: 'card', url: src, fullUrl: src } } },
+		{ methodName: 'receive', event: { currentTarget, detail: { data: [{ action: 'save' }] } } },
+	])
 })
 
 it('keeps embedded H5 away from Android legacy native interfaces', () => {

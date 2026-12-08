@@ -1,7 +1,7 @@
 <script setup>
 // 可滚动视图区域。使用竖向滚动时，需要给scroll-view一个固定高度，通过 WXSS 设置 height。组件属性的长度单位默认为px
 // https://developers.weixin.qq.com/miniprogram/dev/component/scroll-view.html
-import { triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 function parseLengthToPx(value, fallback = 0) {
@@ -391,11 +391,19 @@ function handleTouchEnd(event) {
 watch(() => props.refresherTriggered, (triggered, previous) => {
 	if (triggered && !previous && !refreshing) {
 		refreshing = true
-		triggerEvent('refresherrefresh', { info, detail: { dy: props.refresherThreshold } })
+		triggerEvent('refresherrefresh', {
+			info,
+			currentTarget: getEventTarget(info, scrollView.value),
+			detail: { dy: props.refresherThreshold },
+		})
 	}
 	else if (!triggered && previous && refreshing) {
 		refreshing = false
-		triggerEvent('refresherrestore', { info, detail: { dy: 0 } })
+		triggerEvent('refresherrestore', {
+			info,
+			currentTarget: getEventTarget(info, scrollView.value),
+			detail: { dy: 0 },
+		})
 	}
 })
 

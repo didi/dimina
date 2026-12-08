@@ -23,7 +23,7 @@ import {
 	canvasPixelBudgetError,
 	normalizeCanvasBitmapDimension,
 } from '@dimina/common'
-import { triggerEvent, useInfo } from '@/common/events'
+import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -152,10 +152,13 @@ function retryClaim() {
 	isError.value = false
 }
 
+function reportClaimError(errMsg) {
+	triggerEvent('error', { info, detail: { errMsg }, currentTarget: getEventTarget(info, contractRoot) })
+}
+
 // 属性变了就把登记改到当前该占的那个 key 上：不然旧 id 一直被自己占着，新 id 谁都没占。
 // 先归还再登记，中间不留窗口。
-function syncClaim() {
-	const key = desiredKey()
+function syncClaim(key) {
 	// 已经占着该占的那个 key 时不能重新登记：归还会放走排在后面等这个 key 的实例。
 	if (key && claimedKey === key) {
 		return
@@ -168,7 +171,7 @@ function syncClaim() {
 	}
 	if (!key) {
 		isError.value = true
-		triggerEvent('error', { info, detail: { errMsg: 'canvas-id attribute is undefined' } })
+		reportClaimError('canvas-id attribute is undefined')
 		return
 	}
 	if (!claimedCanvasIds.has(key)) {
@@ -183,12 +186,12 @@ function syncClaim() {
 	// 立即报错会给出一条随后就被撤销的假 error。
 	queueMicrotask(() => {
 		if (claimedKey !== null) return
-		triggerEvent('error', { info, detail: { errMsg: `canvas-id ${props.canvasId} in this page has already existed` } })
+		reportClaimError(`canvas-id ${props.canvasId} in this page has already existed`)
 	})
 }
 
-// 依赖由 desiredKey() 自己读到的属性决定，新增属性参与判重时不需要再补一条监听。
-watchEffect(syncClaim)
+// 监听登记键，派发错误时读取的 dataset 不参与判重。
+watch(desiredKey, syncClaim, { immediate: true })
 watchEffect(syncCanvasContract)
 
 // 根节点承载小程序声明的 id、dataset 和布局，内部 canvas 承载真正的 Canvas API。两者通过

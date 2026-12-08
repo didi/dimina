@@ -100,7 +100,12 @@ class NativeComponentHost(
             when (apiName) {
                 "componentMount" -> mountComponent(type, id, params)
                 "propsUpdate" -> updateComponent(type, id, params)
-                "componentUnmount" -> unmountComponent(id)
+                "componentUnmount" -> {
+                    val component = components[id]
+                    if (component !is NativeWebViewComponent || component.matchesMount(params)) {
+                        unmountComponent(id)
+                    }
+                }
                 "videoContext" -> (components[id] as? NativeVideoComponent)?.handleCommand(params)
             }
         }
@@ -236,11 +241,12 @@ class NativeComponentHost(
 
     private fun mountComponent(type: String, id: String, params: JSONObject) {
         val existing = components[id]
-        if (existing != null && existing.type != type) {
+        val replacesWebView = existing is NativeWebViewComponent && !existing.matchesMount(params)
+        if (existing != null && (existing.type != type || replacesWebView)) {
             unmountComponent(id)
         }
         val component = components.getOrPut(id) {
-            createComponent(type, id).also { component ->
+            createComponent(type, id, params).also { component ->
                 try { backend.attach(id, type, component.view, component::onVisibilityChanged) }
                 catch (error: Exception) {
                     try { backend.detach(id) } finally { component.release() }
@@ -253,6 +259,7 @@ class NativeComponentHost(
 
     private fun updateComponent(type: String, id: String, params: JSONObject) {
         components[id]?.let { component ->
+            if (component is NativeWebViewComponent && !component.matchesMount(params)) return
             component.update(params)
         } ?: mountComponent(type, id, params)
     }
@@ -263,11 +270,11 @@ class NativeComponentHost(
         }
     }
 
-    private fun createComponent(type: String, id: String): NativeComponent {
+    private fun createComponent(type: String, id: String, params: JSONObject): NativeComponent {
         return when (type) {
             COVER_VIEW_TYPE -> NativeCoverViewComponent(id)
             COVER_IMAGE_TYPE -> NativeCoverImageComponent(id)
-            WEB_VIEW_TYPE -> NativeWebViewComponent(id)
+            WEB_VIEW_TYPE -> NativeWebViewComponent(id, NativeWebViewPolicy.mountToken(params.optJSONObject("attributes")))
             VIDEO_TYPE -> NativeVideoComponent(id)
             else -> error("Unsupported native component type: $type")
         }
@@ -423,7 +430,7 @@ class NativeComponentHost(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private inner class NativeWebViewComponent(id: String) :
+    private inner class NativeWebViewComponent(id: String, private val mountToken: String?) :
         BaseNativeComponent(id, WEB_VIEW_TYPE) {
         override val view: WebView = WebView(activity).apply {
             overScrollMode = WebView.OVER_SCROLL_NEVER
@@ -440,7 +447,12 @@ class NativeComponentHost(
                 userAgentString = "$userAgentString dimina miniProgram"
             }
             addJavascriptInterface(
-                EmbeddedWebViewBridge { message -> embeddedMessageHandler(message) },
+                EmbeddedWebViewBridge { message ->
+                    if (!released) {
+                        NativeWebViewPolicy.routeEmbeddedMessage(message, bridgeId, id, attributes, mountToken)
+                            ?.let(embeddedMessageHandler)
+                    }
+                },
                 EMBEDDED_WEB_VIEW_BRIDGE,
             )
             webViewClient = object : WebViewClient() {
@@ -512,6 +524,10 @@ class NativeComponentHost(
         private var reportedErrorKey: String? = null
         private var released = false
 
+        // A props update must never retag an already loaded guest as a replacement WebView.
+        fun matchesMount(params: JSONObject): Boolean =
+            NativeWebViewPolicy.mountToken(params.optJSONObject("attributes")) == mountToken
+
         override fun update(params: JSONObject) {
             super.update(params)
             bridgeId = params.optString("bridgeId", bridgeId)
@@ -578,16 +594,25 @@ class NativeComponentHost(
         }
     }
 
-    private class EmbeddedWebViewBridge(
+    private inner class EmbeddedWebViewBridge(
         private val messageHandler: (JSONObject) -> Unit,
     ) {
         @Suppress("unused")
         @JavascriptInterface
         fun invoke(message: String) {
-            try {
-                messageHandler(JSONObject(message))
+            val parsed = try {
+                JSONObject(message)
             } catch (e: Exception) {
                 LogUtils.e(TAG, "Embedded web-view bridge failed: ${e.message}")
+                return
+            }
+            // Component attributes and release state are owned by the UI thread.
+            activity.runOnUiThread {
+                try {
+                    messageHandler(parsed)
+                } catch (e: Exception) {
+                    LogUtils.e(TAG, "Embedded web-view bridge failed: ${e.message}")
+                }
             }
         }
     }

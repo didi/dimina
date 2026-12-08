@@ -1,4 +1,4 @@
-import { isFunction, LinkedOrder, WxmlTree } from '@dimina/common'
+import { cloneDeep, isFunction, LinkedOrder, WxmlTree } from '@dimina/common'
 import { emitAppHide, emitAppShow, reportAppError } from './app-events'
 import { invokeSafely } from './safe-callback'
 import { App } from '../instance/app/app'
@@ -286,6 +286,22 @@ class Runtime {
 			instance.id = node.id
 			instance.dataset = node.dataset
 			instance.__targetInfo__ = { id: node.id, class: node.class, dataset: node.dataset }
+		}
+	}
+
+	getNativeWebViewMessageBinding(bridgeId, moduleId, nativeId, nativeMountToken) {
+		const tree = this.wxmlTrees.get(bridgeId)
+		if (!tree || typeof nativeId !== 'string' || typeof nativeMountToken !== 'string' || !nativeMountToken) return
+		let match
+		for (const node of tree.nodes.values()) {
+			if (node.tag !== 'web-view' || node.scopeId !== moduleId || node.nativeId !== nativeId) continue
+			if (node.nativeMountToken !== nativeMountToken) continue
+			if (match) return
+			match = node
+		}
+		if (match) {
+			const binding = match.eventAttr?.message
+			return { methodName: binding?.catch || binding?.bind, currentTarget: cloneDeep(tree.targetInfo(match)) }
 		}
 	}
 

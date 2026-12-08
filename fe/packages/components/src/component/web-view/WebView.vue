@@ -1,7 +1,7 @@
 <script setup>
 // 承载网页的容器
 // https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html
-import { isAndroid, isDesktop, isHarmonyOS } from '@dimina/common'
+import { isAndroid, isDesktop, isHarmonyOS, uuid, WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP } from '@dimina/common'
 import { invokeAPI, onEvent, triggerEvent, useInfo } from '@/common/events'
 import { ensureNativeLayerTouchBridge } from '@/common/nativeLayerTouchBridge'
 
@@ -43,6 +43,7 @@ let resizeObserver
 let nativeMounted = false
 let mounted = false
 let nativeParams
+let nativeMountRoot
 
 function getRect() {
 	const element = rootRef.value
@@ -86,6 +87,7 @@ function getNativeParams() {
 			moduleId: info.moduleId,
 			attrs: getEventAttrs(),
 			src: url.value,
+			nativeMountToken: nativeMountRoot?.[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP],
 			javascript: `
 				function handleSdkFn(){
 					window.__wxjs_environment = 'miniprogram';
@@ -134,6 +136,7 @@ function bindNativeEvent(nativeEvent, eventType, detailFactory = msg => msg) {
 		triggerEvent(eventType, {
 			type: eventType,
 			info,
+			currentTarget: rootRef.value,
 			detail: detailFactory(msg),
 		})
 	})
@@ -217,6 +220,7 @@ function handleFrameError(event) {
 		type: 'error',
 		event,
 		info,
+		currentTarget: rootRef.value,
 		detail: { url: url.value, fullUrl: url.value, errMsg: frameLoadError.value || 'web-view:fail load error' },
 	})
 }
@@ -227,6 +231,10 @@ function startNative() {
 		invokeNative('propsUpdate')
 		return
 	}
+	const element = rootRef.value
+	if (!element) return
+	nativeMountRoot = element
+	element[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP] = uuid()
 
 	bindNativeEvent('bindmessage', 'message', msg => ({ data: msg.data }))
 	bindNativeEvent('bindload', 'load', msg => ({ src: msg.src || msg.url, id: msg.id }))
@@ -259,6 +267,8 @@ function stopNative() {
 	window.removeEventListener('resize', scheduleSyncRect)
 	window.removeEventListener('scroll', scheduleSyncRect, true)
 	invokeNative('componentUnmount')
+	delete nativeMountRoot[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP]
+	nativeMountRoot = undefined
 	nativeMounted = false
 	nativeEventOffs.splice(0).forEach(off => off())
 }

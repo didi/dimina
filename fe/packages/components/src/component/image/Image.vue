@@ -187,6 +187,7 @@ function handleLoaded(event) {
 	triggerEvent('load', {
 		event,
 		info,
+		currentTarget: conRef.value,
 		detail: {
 			width: imgRef.value?.naturalWidth || imgRef.value?.width,
 			height: imgRef.value?.naturalHeight || imgRef.value?.height,
@@ -225,6 +226,7 @@ function handleError(event) {
 	triggerEvent('error', {
 		event,
 		info,
+		currentTarget: conRef.value,
 		detail: {
 			errMsg: props.src,
 		},

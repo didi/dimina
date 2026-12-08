@@ -39,7 +39,7 @@ function normalizeClassTokens(args) {
  * and `change:prop` observers (`ownerInstance` / `event.instance` / `instance`).
  * https://developers.weixin.qq.com/miniprogram/dev/framework/view/interactive-animation.html
  */
-export function createComponentDescriptor(element, ownerContext = {}) {
+export function createComponentDescriptor(element, ownerContext = {}, dataset) {
 	const { bridgeId, moduleId, scopeElement } = ownerContext
 	const queryRoot = element?.querySelector ? element : (scopeElement?.querySelector ? scopeElement : document.body)
 
@@ -76,8 +76,8 @@ export function createComponentDescriptor(element, ownerContext = {}) {
 			return element.classList.contains(className.trim())
 		},
 		getDataset() {
-			if (!element) return {}
-			return { ...element.dataset, ...element._ds }
+			if (dataset) return { ...dataset }
+			return { ...element?.dataset, ...element?._ds }
 		},
 		getState() {
 			if (!element) return {}
