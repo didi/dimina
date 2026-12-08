@@ -244,7 +244,8 @@ body {
 	inset-block-start: 5.25rem;
 	max-block-size: calc(100dvh - 6.5rem);
 	overflow: auto;
-	padding-inline-end: var(--space-sm);
+	padding: 3px var(--space-sm) 3px 3px;
+	margin: -3px 0 -3px -3px;
 	scrollbar-width: thin;
 }
 
@@ -263,16 +264,23 @@ body {
 		color: var(--color-ink);
 		font-family: var(--font-body);
 		font-size: var(--text-sm);
-		outline: 2px solid transparent;
-		outline-offset: 1px;
+		appearance: none;
+		-webkit-appearance: none;
+		outline: none;
+		transition:
+			border-color var(--dur-short) var(--ease-out),
+			background-color var(--dur-short) var(--ease-out),
+			box-shadow var(--dur-short) var(--ease-out);
 
 		&::placeholder {
 			color: var(--color-ink-muted);
 		}
 
+		&:focus,
 		&:focus-visible {
-			outline-color: var(--color-focus);
-			border-color: var(--color-rule-strong);
+			background: var(--color-paper);
+			border-color: var(--color-focus);
+			box-shadow: inset 0 0 0 1px var(--color-focus);
 		}
 	}
 }
@@ -321,7 +329,7 @@ body {
 
 		&:focus-visible {
 			outline: 2px solid var(--color-focus);
-			outline-offset: 1px;
+			outline-offset: -2px;
 		}
 	}
 
@@ -546,6 +554,70 @@ body {
 
 	.docs-figure {
 		margin: var(--space-xl) 0;
+		display: flex;
+		justify-content: center;
+
+		a {
+			display: inline-block;
+		}
+
+		img {
+			margin: 0;
+		}
+	}
+
+	.docs-badges {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: var(--space-xs);
+		margin: 0 0 var(--space-lg);
+
+		a {
+			display: inline-flex;
+			line-height: 1;
+		}
+
+		img {
+			display: block;
+			margin: 0;
+			border: 0;
+			border-radius: 0;
+			background: transparent;
+		}
+	}
+
+	.docs-html-links {
+		margin: 0 0 var(--space-lg);
+		color: var(--color-ink-secondary);
+		font-size: var(--text-sm);
+		line-height: 1.7;
+
+		&--right {
+			text-align: end;
+		}
+	}
+
+	.docs-details {
+		margin: var(--space-lg) 0 var(--space-xl);
+		padding: var(--space-md) var(--space-lg);
+		border: 1px solid var(--color-rule);
+		border-radius: var(--radius-panel);
+		background: var(--color-paper-sunken);
+
+		> summary {
+			cursor: pointer;
+			font-weight: 600;
+			color: var(--color-ink);
+		}
+
+		.docs-figure {
+			margin: var(--space-md) 0 0;
+		}
+	}
+
+	td img {
+		margin: 0 auto;
 	}
 }
 

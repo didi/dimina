@@ -1,4 +1,13 @@
+import heroSvgUrl from '../../../../assets/hero.svg?url'
+import heroEnSvgUrl from '../../../../assets/hero-en.svg?url'
+import runtimeSvgUrl from '../../../../assets/runtime.svg?url'
+import runtimeEnSvgUrl from '../../../../assets/runtime-en.svg?url'
 import architectureDiagramUrl from '../../../../docs/Dimina-Architecture-Diagram.svg?url'
+import androidScreenshotUrl from '../../../../static/android.jpg?url'
+import iosScreenshotUrl from '../../../../static/ios.jpg?url'
+import harmonyScreenshotUrl from '../../../../static/harmony.jpg?url'
+import wechatQrUrl from '../../../../static/wechat.jpg?url'
+import donateQrUrl from '../../../../static/donate.png?url'
 
 export const DOCS_SITE_ORIGIN = 'https://didi.github.io'
 export const DOCS_SITE_PATH = '/dimina/docs.html'
@@ -9,7 +18,16 @@ const GITHUB_RAW_BASE = 'https://raw.githubusercontent.com/didi/dimina/HEAD/'
 const GITHUB_BLOB_RE = /^https:\/\/github\.com\/didi\/dimina\/blob\/(?:HEAD|main)\/([^#?]+)(#.*)?$/i
 
 const LOCAL_ASSETS = new Map([
+	['assets/hero.svg', heroSvgUrl],
+	['assets/hero-en.svg', heroEnSvgUrl],
+	['assets/runtime.svg', runtimeSvgUrl],
+	['assets/runtime-en.svg', runtimeEnSvgUrl],
 	['docs/Dimina-Architecture-Diagram.svg', architectureDiagramUrl],
+	['static/android.jpg', androidScreenshotUrl],
+	['static/ios.jpg', iosScreenshotUrl],
+	['static/harmony.jpg', harmonyScreenshotUrl],
+	['static/wechat.jpg', wechatQrUrl],
+	['static/donate.png', donateQrUrl],
 ])
 
 export const DOC_GROUPS = [

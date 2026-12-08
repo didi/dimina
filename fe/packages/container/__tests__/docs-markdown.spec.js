@@ -64,9 +64,45 @@ describe('docs registry and markdown renderer', () => {
 		expect(localSvg).toBeTruthy()
 		expect(localSvg).not.toContain('raw.githubusercontent.com')
 
-		expect(resolveDocImage('../static/android.jpg', 'docs/README.md')).toBe(
-			'https://raw.githubusercontent.com/didi/dimina/HEAD/static/android.jpg',
+		expect(resolveDocImage('../static/android.jpg', 'docs/README.md')).not.toContain('raw.githubusercontent.com')
+		expect(resolveDocImage('./static/wechat.jpg', 'README.md')).not.toContain('raw.githubusercontent.com')
+		expect(resolveDocImage('./static/donate.png', 'README.md')).not.toContain('raw.githubusercontent.com')
+		expect(resolveDocImage('./static/unbundled-example.png', 'README.md')).toBe(
+			'https://raw.githubusercontent.com/didi/dimina/HEAD/static/unbundled-example.png',
 		)
+	})
+
+	it('renders README HTML details, QR figures, hero images, and screenshot tables safely', () => {
+		const md = [
+			'<p align="center">',
+			'  <img src="./assets/hero.svg" width="100%" alt="Hero">',
+			'</p>',
+			'',
+			'<details open>',
+			'  <summary>来微信交流群聊聊</summary>',
+			'  <p align="center">',
+			'    <a href="./static/wechat.jpg"><img src="./static/wechat.jpg" alt="微信群" width="240"></a>',
+			'  </p>',
+			'</details>',
+			'',
+			'<p align="center">',
+			'  <a href="./static/donate.png"><img src="./static/donate.png" alt="赞赏码" width="300"></a>',
+			'</p>',
+		].join('\n')
+
+		const { html } = renderMarkdown(md, {
+			currentRepoPath: 'README.md',
+			resolveHref: resolveDocHref,
+			resolveImage: resolveDocImage,
+		})
+
+		expect(html).toContain('alt="Hero"')
+		expect(html).toContain('<details class="docs-details" open><summary>来微信交流群聊聊</summary>')
+		expect(html).toContain('alt="微信群"')
+		expect(html).toContain('max-width:min(100%, 240px)')
+		expect(html).toContain('alt="赞赏码"')
+		expect(html).toContain('max-width:min(100%, 300px)')
+		expect(html).not.toContain('&lt;a href=')
 	})
 
 	it('renders headings, TOC, tables, highlighted code blocks, and escapes raw HTML safely', () => {

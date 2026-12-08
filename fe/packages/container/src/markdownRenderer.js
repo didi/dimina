@@ -224,6 +224,74 @@ function parseTableAlignments(line) {
 	})
 }
 
+function getHtmlAttr(tag, name) {
+	const match = tag.match(new RegExp(`\\b${name}="([^"]*)"`, 'i'))
+	return match ? match[1] : ''
+}
+
+function renderSafeHtmlImage(imgTag, options) {
+	const rawSrc = getHtmlAttr(imgTag, 'src')
+	if (!rawSrc) return ''
+	const alt = getHtmlAttr(imgTag, 'alt')
+	const width = getHtmlAttr(imgTag, 'width').trim()
+	const resolved = options.resolveImage ? options.resolveImage(rawSrc, options.currentRepoPath) : rawSrc
+	let styleAttr = ''
+	if (/^\d+$/.test(width)) {
+		styleAttr = ` style="max-width:min(100%, ${width}px)"`
+	}
+	return `<img src="${escapeHtml(resolved)}" alt="${escapeHtml(alt)}" loading="lazy"${styleAttr}>`
+}
+
+function renderSafeHtmlAnchor(anchorHtml, options) {
+	const match = anchorHtml.match(/^<a\b([^>]*)>([\s\S]*?)<\/a>$/i)
+	if (!match) return ''
+	const href = getHtmlAttr(match[1], 'href')
+	const inner = match[2].trim()
+	const imgMatch = inner.match(/<img\b[^>]*>/i)
+	let innerHtml
+	if (imgMatch) {
+		innerHtml = renderSafeHtmlImage(imgMatch[0], options)
+	}
+	else {
+		const strongMatch = inner.match(/^<strong>([\s\S]*?)<\/strong>$/i)
+		innerHtml = strongMatch
+			? `<strong>${escapeHtml(strongMatch[1])}</strong>`
+			: escapeHtml(inner.replace(/<[^>]+>/g, ''))
+	}
+	if (!innerHtml) return ''
+
+	// When an anchor simply links to its own image (e.g. QR code / screenshot preview), link to the resolved image URL.
+	if (imgMatch && href && href === getHtmlAttr(imgMatch[0], 'src')) {
+		const resolvedImg = options.resolveImage ? options.resolveImage(href, options.currentRepoPath) : href
+		return `<a href="${escapeHtml(resolvedImg)}" target="_blank" rel="noreferrer">${innerHtml}</a>`
+	}
+
+	const resolved = options.resolveHref ? options.resolveHref(href, options.currentRepoPath) : { type: 'external', url: href }
+	if (resolved.type === 'doc') {
+		return `<a href="${escapeHtml(resolved.url)}" data-doc-slug="${escapeHtml(resolved.slug)}" data-doc-hash="${escapeHtml(resolved.hash || '')}">${innerHtml}</a>`
+	}
+	if (resolved.type === 'hash') {
+		return `<a href="${escapeHtml(resolved.url)}">${innerHtml}</a>`
+	}
+	return `<a href="${escapeHtml(resolved.url)}" target="_blank" rel="noreferrer">${innerHtml}</a>`
+}
+
+function renderSafeHtmlFragment(fragment, options) {
+	const tokens = []
+	const regex = /<a\b[^>]*>[\s\S]*?<\/a>|<img\b[^>]*>/gi
+	let lastIndex = 0
+	for (const match of fragment.matchAll(regex)) {
+		const before = fragment.slice(lastIndex, match.index).replace(/<[^>]+>/g, '')
+		if (before) tokens.push(escapeHtml(before))
+		const part = match[0]
+		tokens.push(part.toLowerCase().startsWith('<a') ? renderSafeHtmlAnchor(part, options) : renderSafeHtmlImage(part, options))
+		lastIndex = match.index + part.length
+	}
+	const tail = fragment.slice(lastIndex).replace(/<[^>]+>/g, '')
+	if (tail) tokens.push(escapeHtml(tail))
+	return tokens.join('').trim()
+}
+
 /** Convert repository Markdown into styled HTML + TOC headings. */
 export function renderMarkdown(markdown = '', options = {}) {
 	const lines = String(markdown).replace(/\r\n?/g, '\n').split('\n')
@@ -358,13 +426,102 @@ export function renderMarkdown(markdown = '', options = {}) {
 			continue
 		}
 
-		// Raw HTML lines (e.g. centered badges/images in README)
-		if (/^<\/?(?:p|div|table|thead|tbody|tr|td|th|details|summary|br|hr)\b/i.test(trimmed)) {
-			const imgMatch = trimmed.match(/<img[^>]+src="([^"]+)"[^>]*alt="([^"]*)"/i)
-			if (imgMatch) {
-				const resolved = options.resolveImage ? options.resolveImage(imgMatch[1], options.currentRepoPath) : imgMatch[1]
-				blocks.push(`<figure class="docs-figure"><img src="${escapeHtml(resolved)}" alt="${escapeHtml(imgMatch[2])}" loading="lazy"></figure>`)
+		// Raw HTML blocks used in repository READMEs (<details>, <table>, <p>, standalone <img>/<a>)
+		if (/^<details\b/i.test(trimmed)) {
+			const isOpen = /\bopen\b/i.test(trimmed)
+			const innerLines = []
+			let summaryText = ''
+			i++
+			while (i < lines.length) {
+				const currTrim = lines[i].trim()
+				if (/^<\/details>/i.test(currTrim)) {
+					i++
+					break
+				}
+				const sumMatch = currTrim.match(/^<summary\b[^>]*>([\s\S]*?)<\/summary>$/i)
+				if (sumMatch) {
+					summaryText = sumMatch[1].replace(/<[^>]+>/g, '').trim()
+				}
+				else {
+					innerLines.push(lines[i])
+				}
+				i++
 			}
+			const innerHtml = renderMarkdown(innerLines.join('\n'), options).html
+			blocks.push(`<details class="docs-details"${isOpen ? ' open' : ''}><summary>${escapeHtml(summaryText || '展开详情')}</summary>${innerHtml}</details>`)
+			continue
+		}
+
+		if (/^<table\b/i.test(trimmed)) {
+			const tableLines = [trimmed]
+			i++
+			while (i < lines.length && !/<\/table>/i.test(tableLines[tableLines.length - 1])) {
+				tableLines.push(lines[i].trim())
+				i++
+			}
+			const rawTable = tableLines.join('\n')
+			const headers = [...rawTable.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/gi)].map(m => renderSafeHtmlFragment(m[1], options))
+			const bodyMatch = rawTable.match(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/i)
+			const rowSource = bodyMatch ? bodyMatch[1] : rawTable
+			const rows = [...rowSource.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)]
+				.map(m => [...m[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map(cell => renderSafeHtmlFragment(cell[1], options)))
+				.filter(cells => cells.length > 0)
+			if (headers.length || rows.length) {
+				const headHtml = headers.length
+					? `<thead><tr>${headers.map(cell => `<th style="text-align:center">${cell}</th>`).join('')}</tr></thead>`
+					: ''
+				const bodyHtml = rows.length
+					? `<tbody>${rows.map(row => `<tr>${row.map(cell => `<td style="text-align:center">${cell}</td>`).join('')}</tr>`).join('')}</tbody>`
+					: ''
+				blocks.push(`<div class="docs-table-wrap"><table>${headHtml}${bodyHtml}</table></div>`)
+			}
+			continue
+		}
+
+		if (/^<p\b/i.test(trimmed)) {
+			const align = getHtmlAttr(trimmed, 'align').toLowerCase()
+			const pLines = [trimmed]
+			if (!/<\/p>/i.test(trimmed)) {
+				i++
+				while (i < lines.length) {
+					pLines.push(lines[i].trim())
+					if (/<\/p>/i.test(lines[i])) {
+						i++
+						break
+					}
+					i++
+				}
+			}
+			else {
+				i++
+			}
+			const rawInner = pLines.join('\n').replace(/^<p\b[^>]*>/i, '').replace(/<\/p>\s*$/i, '').trim()
+			const rendered = renderSafeHtmlFragment(rawInner, options)
+			if (rendered) {
+				const imgCount = (rendered.match(/<img\b/gi) || []).length
+				const nonTagText = rendered.replace(/<[^>]+>/g, '').trim()
+				if (imgCount === 1 && !nonTagText) {
+					blocks.push(`<figure class="docs-figure">${rendered}</figure>`)
+				}
+				else if (imgCount > 1 && !nonTagText) {
+					blocks.push(`<p class="docs-badges">${rendered}</p>`)
+				}
+				else {
+					const alignClass = align === 'right' ? ' docs-html-links--right' : ''
+					blocks.push(`<p class="docs-html-links${alignClass}">${rendered}</p>`)
+				}
+			}
+			continue
+		}
+
+		if (/^<(?:img|a)\b/i.test(trimmed) && /<img\b/i.test(trimmed)) {
+			const rendered = renderSafeHtmlFragment(trimmed, options)
+			if (rendered) blocks.push(`<figure class="docs-figure">${rendered}</figure>`)
+			i++
+			continue
+		}
+
+		if (/^<\/?(?:p|div|table|thead|tbody|tr|td|th|details|summary|br|hr)\b/i.test(trimmed)) {
 			i++
 			continue
 		}
