@@ -3,13 +3,39 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { modDefine, modRequire } from '@dimina/common'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 
-let project, output, previousTarget, previousUint8, render, service, serviceLoader, renderLoader
-beforeEach(() => {
-	previousTarget = process.env.TARGET_PATH
+let project, output, previousTarget, previousUint8
+let storeInfo, getPages, compileML, compileJS, serviceEntry, renderEntry, service, serviceLoader, render, renderLoader
+
+beforeAll(async () => {
 	previousUint8 = globalThis.Uint8Array
 	globalThis.Uint8Array = new TextEncoder().encode('').constructor
+	globalThis.DiminaServiceBridge = { invoke: vi.fn(), publish: vi.fn() }
+	window.DiminaRenderBridge = { invoke: vi.fn(), publish: vi.fn() }
+	const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+	try {
+		;({ storeInfo, getPages } = await import('../../compiler/src/env.js'))
+		;({ compileML } = await import('../../compiler/src/core/view-compiler.js'))
+		;({ compileJS } = await import('../../compiler/src/core/logic-compiler.js'))
+		serviceEntry = (await import('../../service/src/index.js')).default
+		renderEntry = (await import('../src/index.js')).default
+		service = (await import('../../service/src/core/runtime.js')).default
+		serviceLoader = (await import('../../service/src/core/loader.js')).default
+		render = (await import('../src/core/runtime.js')).default
+		renderLoader = (await import('../src/core/loader.js')).default
+	}
+	finally {
+		logSpy.mockRestore()
+	}
+}, 30000)
+
+afterAll(() => {
+	globalThis.Uint8Array = previousUint8
+})
+
+beforeEach(() => {
+	previousTarget = process.env.TARGET_PATH
 	project = fs.mkdtempSync(path.join(os.tmpdir(), 'dimina-wxml-tree-'))
 	output = path.join(project, 'out')
 	process.env.TARGET_PATH = output
@@ -21,7 +47,6 @@ afterEach(() => {
 	if (service) { service.instances = {}; service.pageStates.clear(); service.wxmlTrees.clear() }
 	if (serviceLoader) serviceLoader.staticModules = {}
 	if (renderLoader) renderLoader.staticModules = {}
-	globalThis.Uint8Array = previousUint8
 	if (previousTarget === undefined) delete process.env.TARGET_PATH
 	else process.env.TARGET_PATH = previousTarget
 	if (project) fs.rmSync(project, { recursive: true, force: true })
@@ -41,9 +66,6 @@ async function openPage(pagePath, bridgeId, componentPaths) {
 	write('app.json', JSON.stringify({ pages: [pagePath] }))
 	write('app.js', 'App({})')
 	write('project.config.json', JSON.stringify({ appid: bridgeId }))
-	const { storeInfo, getPages } = await import('../../compiler/src/env.js')
-	const { compileML } = await import('../../compiler/src/core/view-compiler.js')
-	const { compileJS } = await import('../../compiler/src/core/logic-compiler.js')
 	storeInfo(project)
 	const pages = getPages().mainPages
 	await compileML(pages, null, { completedTasks: 0 })
@@ -56,14 +78,8 @@ async function openPage(pagePath, bridgeId, componentPaths) {
 		invoke: vi.fn(),
 		publish: vi.fn(payload => globalThis.DiminaServiceBridge.onMessage(JSON.parse(payload))),
 	}
-	const { default: serviceEntry } = await import('../../service/src/index.js')
-	const { default: renderEntry } = await import('../src/index.js')
 	serviceEntry.message.init()
 	renderEntry.message.init()
-	service = (await import('../../service/src/core/runtime.js')).default
-	serviceLoader = (await import('../../service/src/core/loader.js')).default
-	render = (await import('../src/core/runtime.js')).default
-	renderLoader = (await import('../src/core/loader.js')).default
 	serviceLoader.staticModules = {}
 	renderLoader.staticModules = {}
 	service.instances = {}
