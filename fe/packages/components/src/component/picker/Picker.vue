@@ -2,7 +2,7 @@
 // 从底部弹起的滚动选择器
 // https://developers.weixin.qq.com/miniprogram/dev/component/picker.html
 
-import { triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { attachTouchEvents } from '@/common/touchGestures'
 import { useTouchEvents } from '@/common/useTouchEvents'
 import PickerColumn from './PickerColumn.vue'
@@ -144,9 +144,9 @@ watch(() => props.mode, () => {
 const handleTrigger = () => {
 	if (props.disabled) return
 	if (props.mode === 'region') {
-		triggerEvent('error', {
+		triggerComponentEvent('error', {
 			info,
-			currentTarget: rootRef.value,
+			element: rootRef.value,
 			detail: { errMsg: 'picker:fail region mode is not supported by the current container' },
 		})
 		return
@@ -172,29 +172,27 @@ const handleTrigger = () => {
 }
 
 // 取消选择
-const handleCancel = (event) => {
+const handleCancel = () => {
 	showPicker.value = false
 
-	triggerEvent('cancel', {
-		event,
+	triggerComponentEvent('cancel', {
 		info,
-		currentTarget: rootRef.value,
+		element: rootRef.value,
 		detail: {},
 	})
 }
 
 const info = useInfo()
 // 确认选择
-const handleConfirm = (event) => {
+const handleConfirm = () => {
 	currentValue.value = tempValue.value
 	collectFormValue?.(props.name, currentValue.value)
 	showPicker.value = false
-	triggerEvent('change', {
-		event,
+	triggerComponentEvent('change', {
 		info,
-		currentTarget: rootRef.value,
+		element: rootRef.value,
 		detail: {
-			value: tempValue.value
+			value: props.mode === 'selector' ? String(tempValue.value) : tempValue.value,
 		},
 	})
 }
@@ -304,7 +302,7 @@ const getDateOptions = () => {
 
 
 // 处理列变化（多列选择器）
-const handleColumnChange = (event, columnIndex, value) => {
+const handleColumnChange = (columnIndex, value) => {
 	if (props.mode === 'multiSelector' && columnValues.value[columnIndex] !== value) {
 		// 更新对象属性
 		columnValues.value[columnIndex] = value
@@ -316,10 +314,9 @@ const handleColumnChange = (event, columnIndex, value) => {
 		}
 		tempValue.value = tempArray
 		
-		triggerEvent('columnchange', {
-			event,
+		triggerComponentEvent('columnchange', {
 			info,
-			currentTarget: rootRef.value,
+			element: rootRef.value,
 			detail: {
 				column: columnIndex,
 				value: value
@@ -406,9 +403,9 @@ watch(popupRef, (element, _previous, onCleanup) => {
 	const detach = attachTouchEvents({ attrs: {} }, element, {
 		tapHandler: ({ event }) => {
 			if (event.target === element || cancelRef.value?.contains(event.target)) {
-				handleCancel(event)
+				handleCancel()
 			} else if (confirmRef.value?.contains(event.target)) {
-				handleConfirm(event)
+				handleConfirm()
 			}
 		},
 	})
@@ -450,7 +447,7 @@ watch(popupRef, (element, _previous, onCleanup) => {
 							:key="`column-${index}`"
 							:options="column"
 							:value="columnValues[index] ?? 0"
-							@change="(event, value) => handleColumnChange(event, index, value)"
+						@change="(_event, value) => handleColumnChange(index, value)"
 						/>
 					</div>
 				</template>

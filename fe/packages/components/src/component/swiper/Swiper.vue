@@ -3,7 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/swiper.html
 
 import { transformRpx } from '@dimina/common'
-import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -427,9 +427,9 @@ function setNewCurrent(newCurrent) {
 	currentIndex.value = newCurrent
 	updateTransform()
 
-	triggerEvent('change', {
+	triggerComponentEvent('change', {
 		info,
-		currentTarget: getEventTarget(info, swiperRoot.value),
+		element: swiperRoot.value,
 		detail: {
 			current: getVisibleCurrent(newCurrent),
 			currentItemId: getItemId(newCurrent),
@@ -530,7 +530,7 @@ function startDrag(event) {
 	// 检查是否在过渡动画中，如果是则强制结束过渡
 	if (wrapperStyle.value.transition && wrapperStyle.value.transition !== 'none') {
 		// 强制触发 transitionend 事件处理
-		handleTransitionEnd({ type: 'transitionend' })
+		handleTransitionEnd()
 	}
 
 	// 重置transition以立即响应
@@ -765,7 +765,7 @@ function prevSlide(fallback) {
 	setNewCurrent(newCurrent)
 }
 
-function handleTransitionEnd(event) {
+function handleTransitionEnd() {
 	// 动画结束时重置内部变更标记
 	isInternalChange = false
 
@@ -787,10 +787,9 @@ function handleTransitionEnd(event) {
 		rafId = undefined
 	}
 
-	triggerEvent('animationfinish', {
-		event,
+	triggerComponentEvent('animationfinish', {
 		info,
-		currentTarget: swiperRoot.value,
+		element: swiperRoot.value,
 		detail: {
 			current: getVisibleCurrent(),
 			currentItemId: getItemId(),
@@ -829,28 +828,10 @@ function monitorAnimation() {
 
 	const rect = swiperFrame.value.getBoundingClientRect()
 
-	if (props.vertical) {
-		const dy = lastPositionY - rect.y
-		triggerEvent('transition', {
-			info,
-			currentTarget: swiperRoot.value,
-			detail: {
-				dx: 0,
-				dy,
-			},
-		})
-	}
-	else {
-		const dx = lastPositionX - rect.x
-		triggerEvent('transition', {
-			info,
-			currentTarget: swiperRoot.value,
-			detail: {
-				dx,
-				dy: 0,
-			},
-		})
-	}
+	const detail = props.vertical
+		? { dx: 0, dy: lastPositionY - rect.y }
+		: { dx: lastPositionX - rect.x, dy: 0 }
+	triggerComponentEvent('transition', { info, element: swiperRoot.value, detail })
 }
 
 // 开始自动播放

@@ -48,6 +48,11 @@ function getEventTarget(info, element) {
 	}
 }
 
+function triggerComponentEvent(type, { event, detail, info, element, id, success }) {
+	const currentTargetId = id == null ? undefined : String(id)
+	triggerEvent(type, { event, detail, info, success, currentTarget: element, currentTargetId, componentEvent: true })
+}
+
 function getCaptureCatchHandler(attrs, type) {
 	return attrs[`capture-catch${type}`] || attrs[`capture-catch:${type}`]
 }
@@ -69,7 +74,8 @@ function getMutBindHandler(attrs, type) {
  * @param {*} type
  * @param {*} any
  */
-function triggerEvent(type, { event, detail, info, success, currentTarget, currentTargetId, eventPathCurrentTarget, capture = false }) {
+function triggerEvent(type, options) {
+	const { event, info, capture = false } = options
 	if (!info.attrs) {
 		return
 	}
@@ -78,44 +84,17 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, curre
 		const captureCatch = getCaptureCatchHandler(info.attrs, type)
 		if (captureCatch) {
 			event?.stopPropagation()
-			sendTriggerEvent(captureCatch, {
-				type,
-				detail,
-				info,
-				success,
-				event,
-				currentTarget,
-				currentTargetId,
-				eventPathCurrentTarget,
-			})
+			sendTriggerEvent(captureCatch, type, options)
 			return
 		}
 		const captureMutBind = getCaptureMutBindHandler(info.attrs, type)
 		if (captureMutBind && !event?.isMutBound?.()) {
 			event?.markMutBound?.()
-			sendTriggerEvent(captureMutBind, {
-				type,
-				detail,
-				info,
-				success,
-				event,
-				currentTarget,
-				currentTargetId,
-				eventPathCurrentTarget,
-			})
+			sendTriggerEvent(captureMutBind, type, options)
 		}
 		const captureBind = getCaptureBindHandler(info.attrs, type)
 		if (captureBind) {
-			sendTriggerEvent(captureBind, {
-				type,
-				detail,
-				info,
-				success,
-				event,
-				currentTarget,
-				currentTargetId,
-				eventPathCurrentTarget,
-			})
+			sendTriggerEvent(captureBind, type, options)
 		}
 		return
 	}
@@ -130,45 +109,18 @@ function triggerEvent(type, { event, detail, info, success, currentTarget, curre
 		// catch 只管理小程序事件传播。原生滚动是否可继续由触摸状态机
 		// 在 catchtouchmove 上结合方向、边界和嵌套滚动容器统一裁决。
 		event?.stopPropagation()
-		sendTriggerEvent(catchHandler, {
-			type,
-			detail,
-			info,
-			success,
-			event,
-			currentTarget,
-			currentTargetId,
-			eventPathCurrentTarget,
-		})
+		sendTriggerEvent(catchHandler, type, options)
 		return
 	}
 
 	if (mutBindHandler && !event?.isMutBound?.()) {
 		event?.markMutBound?.()
-		sendTriggerEvent(mutBindHandler, {
-			type,
-			detail,
-			info,
-			success,
-			event,
-			currentTarget,
-			currentTargetId,
-			eventPathCurrentTarget,
-		})
+		sendTriggerEvent(mutBindHandler, type, options)
 	}
 
 	// 没有catch时，执行bind
 	if (bindHandler) {
-		sendTriggerEvent(bindHandler, {
-			type,
-			detail,
-			info,
-			success,
-			event,
-			currentTarget,
-			currentTargetId,
-			eventPathCurrentTarget,
-		})
+		sendTriggerEvent(bindHandler, type, options)
 	}
 }
 
@@ -198,17 +150,18 @@ function mapTouchPoint(touch) {
 /**
  * https://developers.weixin.qq.com/miniprogram/dev/framework/view/wxml/event.html
  * @param {*} methodName
+ * @param {string} type
  * @param {*} param
  * @param {Element|object} [param.currentTarget] 绑定事件的组件根节点，或挂载前的 WXML 属性
  * @param {string} [param.currentTargetId] 组件声明的 id，供 id 保留在内部原生控件的组件使用
  * @param {Element} [param.eventPathCurrentTarget] 转发原生事件时用来查找 target 和 mark 的实际监听节点
  */
-function sendTriggerEvent(methodName, { type, detail = {}, info, success, event = {}, currentTarget, currentTargetId, eventPathCurrentTarget }) {
-	const { target, pageX, pageY, changedTouches = [], touches = [] } = event
+function sendTriggerEvent(methodName, type, { detail = {}, info, success, event = {}, currentTarget, currentTargetId, eventPathCurrentTarget, componentEvent = false }) {
+	const { target, pageX, pageY, changedTouches = [], touches = [] } = componentEvent ? {} : event
 	const { bridgeId, moduleId } = info
 	// 容器组件（radio-group、checkbox-group 等）用子项的那次事件派发自己的事件，
 	// 而 currentTarget 按定义是绑定处理器的那个元素，所以由容器显式给出自己的根元素。
-	const eventCurrentTarget = currentTarget ?? event.currentTarget
+	const eventCurrentTarget = componentEvent ? getEventTarget(info, currentTarget) : (currentTarget ?? event.currentTarget)
 	const hasComponentTarget = eventCurrentTarget && Object.prototype.hasOwnProperty.call(eventCurrentTarget, componentEventElement)
 	const currentTargetElement = hasComponentTarget ? eventCurrentTarget[componentEventElement] : eventCurrentTarget
 
@@ -239,13 +192,18 @@ function sendTriggerEvent(methodName, { type, detail = {}, info, success, event 
 		timeStamp: Date.now() - initTimeStamp, // 页面打开到触发事件所经过的毫秒数
 		detail, // 自定义事件所携带的数据
 		currentTarget: currentTargetInfo, // 当前处理事件的元素（即绑定事件监听器的元素）
-		target: targetInfo,	// 触发事件的元素
+		target: componentEvent ? currentTargetInfo : targetInfo, // 触发事件的元素
 		mark: {},
 		changedTouches: Array.from(changedTouches).map(mapTouchPoint),
 		touches: Array.from(touches).map(mapTouchPoint),
 	}
-	const wxmlInfo = window.__diminaEventInfo?.(target, eventPathCurrentTarget ?? currentTargetElement, moduleId)
-	if (wxmlInfo) {
+	const wxmlInfo = window.__diminaEventInfo?.(target, eventPathCurrentTarget ?? currentTargetElement, moduleId, componentEvent)
+	if (componentEvent) {
+		const marks = Object.entries(info.attrs).filter(([key]) => key.startsWith('mark:'))
+			.map(([key, value]) => [key.slice(5), deepToRaw(value)])
+		eventPayload.mark = { ...wxmlInfo?.mark, ...Object.fromEntries(marks) }
+	}
+	else if (wxmlInfo) {
 		eventPayload.target = wxmlInfo.target
 		eventPayload.mark = wxmlInfo.mark
 	}
@@ -394,4 +352,4 @@ function hasInteractionEvent(info) {
 	return INTERACTION_EVENTS.some(eventType => hasEvent(info, eventType))
 }
 
-export { getEventTarget, hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerEvent, useInfo }
+export { getEventTarget, hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerComponentEvent, triggerEvent, useInfo }

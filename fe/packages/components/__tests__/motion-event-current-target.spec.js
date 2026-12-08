@@ -57,7 +57,7 @@ afterEach(() => {
 	vi.unstubAllGlobals()
 })
 
-it('reports the swiper as currentTarget for change, transition, and animationfinish', async () => {
+it('dispatches change, transition, and animationfinish from the swiper', async () => {
 	const attrs = ref({ ...identify('before'), current: 0 })
 	const host = mount(() => h(Swiper, {
 		...attrs.value,
@@ -71,14 +71,14 @@ it('reports the swiper as currentTarget for change, transition, and animationfin
 	await vi.advanceTimersByTimeAsync(20)
 	host.querySelector('.dd-swiper-slide-frame').dispatchEvent(new Event('transitionend'))
 
-	const currentTarget = target('swiper')
+	const owner = target('swiper')
 	const slide = { current: 1, currentItemId: 'second', source: '' }
-	expect(sentEvent('change')).toMatchObject({ currentTarget, detail: slide })
-	expect(sentEvent('transition')).toMatchObject({ currentTarget, detail: { dx: 0, dy: 0 } })
-	expect(sentEvent('finish')).toMatchObject({ currentTarget, detail: slide })
+	expect(sentEvent('change')).toMatchObject({ target: owner, currentTarget: owner, detail: slide })
+	expect(sentEvent('transition')).toMatchObject({ target: owner, currentTarget: owner, detail: { dx: 0, dy: 0 } })
+	expect(sentEvent('finish')).toMatchObject({ target: owner, currentTarget: owner, detail: slide })
 })
 
-it('reports the scroll-view as currentTarget when refresher-triggered changes', async () => {
+it('dispatches programmatic refresher events from the scroll-view and restores the last distance', async () => {
 	const attrs = ref({ ...identify('before'), refresherTriggered: false })
 	const host = mount(() => h(ScrollView, {
 		...attrs.value,
@@ -94,24 +94,64 @@ it('reports the scroll-view as currentTarget when refresher-triggered changes', 
 	await nextTick()
 	host.firstElementChild.dispatchEvent(new Event('scroll'))
 
-	expect(sentEvent('refresh')).toMatchObject({ currentTarget: target('refreshing'), detail: { dy: 45 } })
-	expect(sentEvent('restore')).toMatchObject({ currentTarget: target('restored'), detail: { dy: 0 } })
+	const refreshOwner = target('refreshing')
+	const restoreOwner = target('restored')
+	expect(sentEvent('restore').detail).toEqual({ dy: 45 })
+	expect(sentEvent('refresh')).toMatchObject({ target: refreshOwner, currentTarget: refreshOwner, detail: { dy: 45 } })
+	expect(sentEvent('restore')).toMatchObject({ target: restoreOwner, currentTarget: restoreOwner })
 	expect(sentEvent('scroll').currentTarget).toMatchObject(target('restored'))
 })
 
-it('reports the movable-view as currentTarget when the drag event runs in an animation frame', async () => {
+it('keeps a disabled scroll-view refresher inactive when its triggered flag changes', async () => {
+	const triggered = ref(false)
+	mount(() => h(ScrollView, {
+		refresherEnabled: false, refresherTriggered: triggered.value,
+		bindrefresherrefresh: 'refresh', bindrefresherrestore: 'restore',
+	}))
+	triggered.value = true
+	await nextTick()
+	triggered.value = false
+	await nextTick()
+	expect(window.__message.send).not.toHaveBeenCalled()
+})
+
+it('keeps the scroll-view refresher pull distance separate from raw touch coordinates', async () => {
+	const triggered = ref(false)
+	const root = mount(() => h(ScrollView, {
+		...identify('scroll'), scrollY: true, refresherEnabled: true, refresherTriggered: triggered.value,
+		bindrefresherpulling: 'pulling', bindrefresherrefresh: 'refresh', bindrefresherrestore: 'restore',
+	})).firstElementChild
+	const touch = (type, touches) => root.dispatchEvent(Object.assign(new Event(type), { touches, pageX: 10, pageY: 20 }))
+	touch('touchstart', [{ clientY: 0 }])
+	touch('touchmove', [{ clientY: 75 }])
+	touch('touchend', [])
+	triggered.value = true
+	await nextTick()
+	triggered.value = false
+	await nextTick()
+	for (const type of ['pulling', 'refresh', 'restore']) {
+		const event = sentEvent(type)
+		expect(event.detail).toEqual({ dy: 75 })
+		expect(event).toMatchObject({ target: target('scroll'), currentTarget: target('scroll') })
+	}
+})
+
+it('does not replace movable-view position with raw pointer coordinates when dispatching change', async () => {
 	const host = mount(() => h(MovableArea, null, () => h(MovableView, {
 		...identify('view'), direction: 'all', bindchange: 'change',
 	})))
+	await nextTick()
 	const movable = host.querySelector('.dd-movable-view')
 	movable.dispatchEvent(new MouseEvent('mousedown', { clientX: 5, clientY: 5 }))
 	movable.dispatchEvent(new MouseEvent('mousemove', { clientX: 15, clientY: 20 }))
 	await vi.advanceTimersByTimeAsync(20)
 
-	expect(sentEvent('change')).toMatchObject({ currentTarget: target('view'), target: target('view') })
+	expect(sentEvent('change')).toMatchObject({
+		currentTarget: target('view'), target: target('view'), detail: { x: 0, y: 0, source: 'touch-out-of-bounds' },
+	})
 })
 
-it('reports the movable-view as currentTarget for pinch events forwarded by the movable-area', () => {
+it('uses the movable-view as the scale event source and preserves forwarded raw touch metadata', () => {
 	const host = mount(() => h(MovableArea, { ...identify('area'), scaleArea: true }, () => h(MovableView, {
 		...identify('view'), scale: true, bindscale: 'scale', bindtouchstart: 'start', bindtouchend: 'end',
 	})))
@@ -127,18 +167,21 @@ it('reports the movable-view as currentTarget for pinch events forwarded by the 
 	fire('touchmove', twoTouches(10))
 	fire('touchend', [])
 
-	for (const method of ['scale', 'start', 'end']) {
+	expect(sentEvent('scale')).toMatchObject({ currentTarget: target('view'), target: target('view') })
+	for (const method of ['start', 'end']) {
 		expect(sentEvent(method)).toMatchObject({ currentTarget: target('view'), target: target('area'), mark })
 	}
 })
 
-it('reports the progress currentTarget when its first animation tick completes synchronously', () => {
+it('dispatches activeend from the progress even when its first tick completes synchronously', () => {
 	mount(() => h(Progress, {
 		...identify('progress'), 'data-extra-info': { count: 7 }, active: true, percent: 1, bindactiveend: 'end',
 	}))
 
+	const owner = { id: 'progress', dataset: { owner: 'progress', extraInfo: { count: 7 } } }
 	expect(sentEvent('end')).toMatchObject({
-		currentTarget: { id: 'progress', dataset: { owner: 'progress', extraInfo: { count: 7 } } },
+		target: owner,
+		currentTarget: owner,
 		detail: { curPercent: 1 },
 	})
 })
@@ -147,7 +190,7 @@ it('reports the progress currentTarget when the timer finishes the animation', a
 	mount(() => h(Progress, { ...identify('progress'), active: true, percent: 2, duration: 1, bindactiveend: 'end' }))
 	await vi.advanceTimersByTimeAsync(10)
 
-	expect(sentEvent('end')).toMatchObject({ currentTarget: target('progress'), detail: { curPercent: 2 } })
+	expect(sentEvent('end')).toMatchObject({ target: target('progress'), currentTarget: target('progress'), detail: { curPercent: 2 } })
 })
 
 it('lets a synchronous progress WXS handler read its dataset and handle the missing DOM', () => {
@@ -171,6 +214,6 @@ it('reports new progress attrs when an update finishes before the DOM is patched
 	attrs.value = { ...identify('after'), active: true, percent: 1 }
 	await nextTick()
 
-	expect(sentEvent('end')).toMatchObject({ currentTarget: target('after'), detail: { curPercent: 1 } })
+	expect(sentEvent('end')).toMatchObject({ target: target('after'), currentTarget: target('after'), detail: { curPercent: 1 } })
 	expect(host.firstElementChild.id).toBe('after')
 })

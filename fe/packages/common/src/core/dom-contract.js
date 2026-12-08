@@ -19,5 +19,5 @@ export const CANVAS_CONTRACT_CHANGE_EVENT = 'dd-canvas-contract-change'
 // 更可靠：slot 内容也可能有 canvas，组件内部结构变化也不应改变 API 目标。
 export const CANVAS_NODE_PROP = '__ddCanvasNode'
 
-// 每次原生 web-view 挂载都有独立标识，避免复用公开 id 时接收上一实例的消息。
-export const WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP = '__ddWebViewNativeMountToken'
+// 原生 web-view 的挂载标识和时间用于匹配消息事件。
+export const WEB_VIEW_NATIVE_MOUNT_PROP = '__ddWebViewNativeMount'

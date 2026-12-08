@@ -2,7 +2,7 @@
 // 用于展示微信开放数据。
 // https://developers.weixin.qq.com/miniprogram/dev/component/open-data.html
 
-import { getEventTarget, invokeAPIWithCallback, triggerEvent, useInfo } from '@/common/events'
+import { invokeAPIWithCallback, triggerComponentEvent, useInfo } from '@/common/events'
 
 const props = defineProps({
 	type: { type: String, default: '' },
@@ -20,7 +20,7 @@ const avatarUrl = ref('')
 let requestVersion = 0
 
 function emitOpenDataEvent(type, detail) {
-	triggerEvent(type, { info, detail, currentTarget: getEventTarget(info, rootRef.value) })
+	triggerComponentEvent(type, { info, detail, element: rootRef.value })
 }
 
 function showFallback(errMsg) {
@@ -85,9 +85,10 @@ function requestData() {
 		success: (result = {}) => {
 			if (version !== requestVersion) return
 			if (props.type === 'groupName') {
-				displayText.value = result.roomTopic || props.defaultText
-				if (!result.roomTopic) emitOpenDataEvent('error', { errMsg: 'groupName is empty.' })
-				emitOpenDataEvent('getgroupname', result)
+				const { roomTopic, ...detail } = result
+				displayText.value = roomTopic || props.defaultText
+				if (!roomTopic) emitOpenDataEvent('error', { errMsg: 'groupName is empty.' })
+				emitOpenDataEvent('getgroupname', detail)
 			}
 			else if (props.type.startsWith('user')) {
 				renderUserInfo(result.userInfo || result)

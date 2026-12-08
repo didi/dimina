@@ -3,7 +3,7 @@ import { createApp, h, nextTick, reactive } from 'vue'
 import Image from '../src/component/image/Image.vue'
 import { resolveImageSource } from '../src/common/hostImages'
 
-vi.mock('../src/common/events', () => ({ useInfo: () => ({}), triggerEvent: vi.fn() }))
+vi.mock('../src/common/events', () => ({ useInfo: () => ({}), triggerComponentEvent: vi.fn() }))
 vi.mock('../src/common/useTouchEvents', () => ({ useTouchEvents: vi.fn() }))
 
 it.each(['https://dimina.local/pageFrame.html', 'dimina:///pageFrame.html', 'http://127.0.0.1/pageFrame.html', 'file:///pageFrame.html'])('resolves host IDs and nested paths on %s', (base) => {

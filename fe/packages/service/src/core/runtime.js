@@ -301,7 +301,11 @@ class Runtime {
 		}
 		if (match) {
 			const binding = match.eventAttr?.message
-			return { methodName: binding?.catch || binding?.bind, currentTarget: cloneDeep(tree.targetInfo(match)) }
+			return {
+				methodName: binding?.catch || binding?.bind,
+				currentTarget: cloneDeep(tree.targetInfo(match)),
+				startedAt: match.nativeMountStartedAt,
+			}
 		}
 	}
 

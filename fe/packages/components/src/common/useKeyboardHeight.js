@@ -1,36 +1,42 @@
-import { getEventTarget, hasEvent, triggerEvent } from './events'
+import { hasEvent, triggerComponentEvent } from './events'
 
 /**
  * Web approximation of the mini-program keyboardheightchange event. Native
  * containers can still deliver their own exact keyboard animation duration.
  */
 export function useKeyboardHeight(info, active, wrapperRef, getControlId) {
-	if (!hasEvent(info, 'keyboardheightchange')) return
-
 	let layoutHeight = 0
 	let lastHeight = 0
 
+	function getHeight() {
+		const viewport = window.visualViewport
+		const visibleBottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight
+		const height = Math.round(layoutHeight - visibleBottom)
+		return Number.isFinite(height) ? Math.max(height, 0) : 0
+	}
+	const getFocusHeight = () => window.visualViewport ? getHeight() : 0
+
+	onMounted(() => {
+		layoutHeight = Math.max(window.innerHeight, document.documentElement.clientHeight)
+	})
+	if (!hasEvent(info, 'keyboardheightchange')) return getFocusHeight
+
 	function emitHeight(height) {
-		const nextHeight = Math.max(Math.round(height), 0)
-		if (nextHeight === lastHeight) return
-		lastHeight = nextHeight
-		triggerEvent('keyboardheightchange', {
+		if (height === lastHeight) return
+		lastHeight = height
+		triggerComponentEvent('keyboardheightchange', {
 			info,
-			currentTarget: getEventTarget(info, wrapperRef.value),
-			currentTargetId: String(getControlId() ?? ''),
-			detail: { height: nextHeight, duration: 0 },
+			element: wrapperRef.value,
+			id: getControlId(),
+			detail: { height, duration: 0 },
 		})
 	}
 
 	function handleViewportResize() {
-		if (!active.value) return
-		const viewport = window.visualViewport
-		const visibleBottom = viewport ? viewport.height + viewport.offsetTop : window.innerHeight
-		emitHeight(layoutHeight - visibleBottom)
+		if (active.value) emitHeight(getHeight())
 	}
 
 	onMounted(() => {
-		layoutHeight = Math.max(window.innerHeight, document.documentElement.clientHeight)
 		window.visualViewport?.addEventListener('resize', handleViewportResize)
 		window.addEventListener('resize', handleViewportResize)
 	})
@@ -44,4 +50,5 @@ export function useKeyboardHeight(info, active, wrapperRef, getControlId) {
 		window.visualViewport?.removeEventListener('resize', handleViewportResize)
 		window.removeEventListener('resize', handleViewportResize)
 	})
+	return getFocusHeight
 }

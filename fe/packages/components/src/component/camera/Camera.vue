@@ -2,7 +2,7 @@
 // 系统相机
 // https://developers.weixin.qq.com/miniprogram/dev/component/camera.html
 import { isAndroid, isDesktop, isHarmonyOS, isIOS } from '@dimina/common'
-import { invokeAPI, onEvent, triggerEvent, useInfo } from '@/common/events'
+import { invokeAPI, onEvent, triggerComponentEvent, useInfo } from '@/common/events'
 import { ensureNativeLayerTouchBridge } from '@/common/nativeLayerTouchBridge'
 
 const props = defineProps({
@@ -122,7 +122,7 @@ function scheduleSyncRect() {
 }
 
 function triggerCameraEvent(eventType, detail = {}) {
-	triggerEvent(eventType, { info, detail, currentTarget: rootRef.value })
+	triggerComponentEvent(eventType, { info, detail, element: rootRef.value, id: props.id })
 }
 
 function stopDesktopCamera() {

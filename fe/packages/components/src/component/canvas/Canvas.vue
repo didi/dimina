@@ -23,7 +23,7 @@ import {
 	canvasPixelBudgetError,
 	normalizeCanvasBitmapDimension,
 } from '@dimina/common'
-import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -153,7 +153,7 @@ function retryClaim() {
 }
 
 function reportClaimError(errMsg) {
-	triggerEvent('error', { info, detail: { errMsg }, currentTarget: getEventTarget(info, contractRoot) })
+	triggerComponentEvent('error', { info, detail: { errMsg }, element: contractRoot })
 }
 
 // 属性变了就把登记改到当前该占的那个 key 上：不然旧 id 一直被自己占着，新 id 谁都没占。

@@ -87,14 +87,16 @@ describe('canvas-id duplicate detection is scoped to the owning component instan
 		expect(isHidden(first)).toBe(false)
 		expect(isHidden(second)).toBe(true)
 		expect(errorMessages()).toEqual(['canvas-id chart in this page has already existed'])
-		expect(errorEvents()[0].currentTarget).toMatchObject({ id: 'duplicate', dataset: { testId: 'second' } })
+		const target = { id: 'duplicate', dataset: { testId: 'second' } }
+		expect(errorEvents()[0]).toMatchObject({ target, currentTarget: target })
 	})
 
 	it('reports the declared id and dataset when the initial canvas-id is missing', () => {
 		mountHost({ canvasId: '', moduleId: 'module-a', id: 'missing', dataset: 12 })
 
 		expect(errorMessages()).toEqual(['canvas-id attribute is undefined'])
-		expect(errorEvents()[0].currentTarget).toMatchObject({ id: 'missing', dataset: { testId: 12 } })
+		const target = { id: 'missing', dataset: { testId: 12 } }
+		expect(errorEvents()[0]).toMatchObject({ target, currentTarget: target })
 	})
 
 	it('does not report the same missing canvas-id when nested dataset values change', async () => {

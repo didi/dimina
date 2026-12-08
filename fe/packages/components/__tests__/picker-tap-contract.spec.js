@@ -138,7 +138,7 @@ describe('picker popup touch boundary', () => {
 		host.querySelector('.dd-picker-confirm').click()
 		await flush()
 		expect(sent('onChange')).toHaveLength(1)
-		expect(sent('onChange')[0].event.detail.value).toBe(0)
+		expect(sent('onChange')[0].event.detail.value).toBe('0')
 		expect(host.querySelector('.dd-picker-overlay')).toBeNull()
 	})
 

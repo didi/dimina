@@ -1,7 +1,7 @@
 <script setup>
 // 承载网页的容器
 // https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html
-import { isAndroid, isDesktop, isHarmonyOS, uuid, WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP } from '@dimina/common'
+import { isAndroid, isDesktop, isHarmonyOS, uuid, WEB_VIEW_NATIVE_MOUNT_PROP } from '@dimina/common'
 import { invokeAPI, onEvent, triggerEvent, useInfo } from '@/common/events'
 import { ensureNativeLayerTouchBridge } from '@/common/nativeLayerTouchBridge'
 
@@ -87,7 +87,7 @@ function getNativeParams() {
 			moduleId: info.moduleId,
 			attrs: getEventAttrs(),
 			src: url.value,
-			nativeMountToken: nativeMountRoot?.[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP],
+			nativeMountToken: nativeMountRoot?.[WEB_VIEW_NATIVE_MOUNT_PROP]?.token,
 			javascript: `
 				function handleSdkFn(){
 					window.__wxjs_environment = 'miniprogram';
@@ -234,7 +234,7 @@ function startNative() {
 	const element = rootRef.value
 	if (!element) return
 	nativeMountRoot = element
-	element[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP] = uuid()
+	element[WEB_VIEW_NATIVE_MOUNT_PROP] = { token: uuid(), startedAt: Date.now() }
 
 	bindNativeEvent('bindmessage', 'message', msg => ({ data: msg.data }))
 	bindNativeEvent('bindload', 'load', msg => ({ src: msg.src || msg.url, id: msg.id }))
@@ -267,7 +267,7 @@ function stopNative() {
 	window.removeEventListener('resize', scheduleSyncRect)
 	window.removeEventListener('scroll', scheduleSyncRect, true)
 	invokeNative('componentUnmount')
-	delete nativeMountRoot[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP]
+	delete nativeMountRoot[WEB_VIEW_NATIVE_MOUNT_PROP]
 	nativeMountRoot = undefined
 	nativeMounted = false
 	nativeEventOffs.splice(0).forEach(off => off())

@@ -1,5 +1,5 @@
 <script setup>
-import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, useInfo } from '@/common/events'
 
 // 进度条。组件属性的长度单位默认为px
 // https://developers.weixin.qq.com/miniprogram/dev/component/progress.html
@@ -128,9 +128,9 @@ function runAnimation() {
 			currentPercent.value = target
 			previousTarget = target
 			clearAnimation()
-			triggerEvent('activeend', {
+			triggerComponentEvent('activeend', {
 				info,
-				currentTarget: getEventTarget(info, rootRef.value),
+				element: rootRef.value,
 				detail: { curPercent: currentPercent.value },
 			})
 			return

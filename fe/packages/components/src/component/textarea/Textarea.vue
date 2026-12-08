@@ -3,7 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/textarea.html
 
 import { isDesktop, transformRpx } from '@dimina/common'
-import { getEventTarget, invokeAPI, triggerEvent, useInfo } from '@/common/events'
+import { invokeAPI, triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { useKeyboardHeight } from '@/common/useKeyboardHeight'
 import { getActualBottom } from '@/common/utils'
 
@@ -332,7 +332,7 @@ const wrapperRef = ref(null)
 const info = useInfo()
 const keyboardAccessoryVisible = ref(false)
 provide('keyboardAccessoryVisible', keyboardAccessoryVisible)
-useKeyboardHeight(info, keyboardAccessoryVisible, wrapperRef, () => props.id)
+const getKeyboardHeight = useKeyboardHeight(info, keyboardAccessoryVisible, wrapperRef, () => props.id)
 
 function handleKeydown(event) {
 	keyCode.value = event.keyCode
@@ -358,7 +358,7 @@ function handleKeydown(event) {
 // 都只跟随 DOM 更新 auto-height、不通知；组合结束派发完 input 再和它比较，
 // 拼音临时折行又复原时业务不会收到多余的 linechange
 let lastLineCount
-function updateLineInfo(event) {
+function updateLineInfo() {
 	const element = textareaRef.value
 	if (!element) return
 	const style = window.getComputedStyle(element)
@@ -369,11 +369,10 @@ function updateLineInfo(event) {
 	if (props.autoHeight) wrapperRef.value.style.height = `${height}px`
 	if (!composing && lineCount !== lastLineCount) {
 		lastLineCount = lineCount
-		triggerEvent('linechange', {
-			event,
+		triggerComponentEvent('linechange', {
 			info,
-			currentTarget: wrapperRef.value,
-			currentTargetId: element.id,
+			element: wrapperRef.value,
+			id: props.id,
 			detail: {
 				height,
 				heightRpx: height * 750 / Math.max(window.innerWidth, 1),
@@ -410,7 +409,7 @@ function handleWrapperEvent(event) {
 			committedValue = value
 			// 先派发 input 再通知行数，业务在 bindlinechange 里读到的是选词后的文本
 			publishInput(event)
-			updateLineInfo(event)
+			updateLineInfo()
 			break
 
 		case 'input':
@@ -422,7 +421,7 @@ function handleWrapperEvent(event) {
 				// 组合期间只同步内部值和行高，让 :value 绑定和 auto-height 跟上 DOM，不派发给业务层
 				collectFormValue?.(props.name, value)
 				iValue.value = value
-				updateLineInfo(event)
+				updateLineInfo()
 				break
 			}
 			if (consumeCommittedEcho(value)) {
@@ -430,21 +429,17 @@ function handleWrapperEvent(event) {
 			}
 			// 先派发 input 再算行信息，业务在 bindlinechange 里读到的是本次输入后的文本
 			publishInput(event)
-			updateLineInfo(event)
+			updateLineInfo()
 			break
 
 		case 'focusin':
 			keyboardAccessoryVisible.value = true
 			applySelection(event.target)
-			triggerEvent('focus', {
-				event,
+			triggerComponentEvent('focus', {
 				info,
-				// focus 的监听器可能在本轮属性更新到 DOM 之前触发。
-				currentTarget: getEventTarget(info, wrapperRef.value),
-				currentTargetId: String(props.id ?? ''),
-				detail: {
-					value,
-				},
+				element: wrapperRef.value,
+				id: props.id,
+				detail: { value, height: getKeyboardHeight() },
 			})
 			if (!isDesktop && props.adjustPosition) {
 				const element = wrapperRef.value

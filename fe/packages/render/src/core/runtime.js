@@ -723,7 +723,7 @@ class Runtime {
 		this.wxmlSnapshots = new Map()
 		this.wxmlNativeIds = new WeakMap()
 		this.wxmlPublishPending = false
-		window.__diminaEventInfo = (target, currentTarget, moduleId) => this.nativeEventInfo(target, currentTarget, moduleId)
+		window.__diminaEventInfo = (target, currentTarget, moduleId, componentEvent) => this.nativeEventInfo(target, currentTarget, moduleId, componentEvent)
 		window.__diminaGetWxsScope = moduleId => this.resolveInstanceElementScope(this.instance.get(moduleId)) || document.body
 		this.setupData = new Map()
 		this.initializedModules = new Set()
@@ -1375,11 +1375,15 @@ class Runtime {
 		message.send({ type: 'mW', target: 'service', body: { bridgeId, nodes: snapshot.records } })
 	}
 
-	nativeEventInfo(target, currentTarget, moduleId) {
+	nativeEventInfo(target, currentTarget, moduleId, componentEvent) {
 		const snapshot = this.wxmlSnapshots.get(this.bridgeId)
 		if (!snapshot) return
-		const start = findRenderedNode(snapshot, target)
 		const listener = findRenderedNode(snapshot, currentTarget, moduleId)
+		if (componentEvent && listener) {
+			// 组件本身的 mark 可能在本轮属性更新中变化，由事件派发时的属性提供。
+			return { mark: snapshot.tree.collectMarks(snapshot.tree.nodes.get(listener.parentId)) }
+		}
+		const start = findRenderedNode(snapshot, target)
 		if (!start || !listener) return
 		const entry = snapshot.tree.eventPath(start, true).find(item => item.node.nodeId === listener.nodeId)
 		if (!entry) return

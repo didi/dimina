@@ -359,7 +359,12 @@ class Service {
 				// todo 网页向小程序 postMessage 时，会在以下特定时机触发并收到消息：小程序后退、组件销毁、分享、复制链接（2.31.1）。e.detail = { data }，data是多次 postMessage 的参数组成的数组。
 				// https://developers.weixin.qq.com/miniprogram/dev/component/web-view.html#%E5%B1%9E%E6%80%A7%E8%AF%B4%E6%98%8E
 				const event = { detail: { data: [params?.data?.params?.data] } }
-				if (binding) event.currentTarget = binding.currentTarget
+				if (binding) {
+					event.type = 'message'
+					event.target = binding.currentTarget
+					event.currentTarget = binding.currentTarget
+					event.timeStamp = Number.isFinite(binding.startedAt) ? Math.max(0, Date.now() - binding.startedAt) : 0
+				}
 
 				const data = await runtime.triggerEvent({ bridgeId: parentWebViewId, moduleId, methodName, event })
 

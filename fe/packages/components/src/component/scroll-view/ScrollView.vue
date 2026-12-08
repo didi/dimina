@@ -1,7 +1,7 @@
 <script setup>
 // 可滚动视图区域。使用竖向滚动时，需要给scroll-view一个固定高度，通过 WXSS 设置 height。组件属性的长度单位默认为px
 // https://developers.weixin.qq.com/miniprogram/dev/component/scroll-view.html
-import { getEventTarget, triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 function parseLengthToPx(value, fallback = 0) {
@@ -313,7 +313,16 @@ function handleTouchMove(event) {
 
 let refresherStartY
 let refresherDistance = 0
-let refreshing = false
+let refreshDistance
+
+function triggerRefresherEvent(type, dy) {
+	triggerComponentEvent(type, { info, element: scrollView.value, detail: { dy } })
+}
+
+function startRefresh(dy) {
+	refreshDistance = dy
+	triggerRefresherEvent('refresherrefresh', dy)
+}
 
 function handleTouchStart(event) {
 	if (!props.scrollEnabled) return
@@ -339,7 +348,7 @@ function getScrollDetail(extra = {}) {
 // top when refresherStartY was captured at scrollTop<=0, so touchmove/touchend
 // must re-check the container is still at the top before treating this as a
 // refresher gesture rather than trusting the touchstart-time snapshot.
-function cancelRefresherGestureAwayFromTop(event) {
+function cancelRefresherGestureAwayFromTop() {
 	if (refresherStartY === undefined || (scrollView.value?.scrollTop ?? 0) <= 0) return
 
 	const dy = refresherDistance
@@ -349,20 +358,16 @@ function cancelRefresherGestureAwayFromTop(event) {
 	// A refresherpulling already went out for this gesture; tell the consumer
 	// it ended instead of leaving it without a matching refresh/abort event.
 	if (dy > 0) {
-		triggerEvent('refresherabort', { event, info, detail: { dy } })
+		triggerRefresherEvent('refresherabort', dy)
 	}
 }
 
 function handleEnhancedTouchMove(event) {
-	cancelRefresherGestureAwayFromTop(event)
+	cancelRefresherGestureAwayFromTop()
 	if (refresherStartY !== undefined) {
 		refresherDistance = Math.max((event.touches?.[0]?.clientY || refresherStartY) - refresherStartY, 0)
 		if (refresherDistance > 0) {
-			triggerEvent('refresherpulling', {
-				event,
-				info,
-				detail: { dy: refresherDistance },
-			})
+			triggerRefresherEvent('refresherpulling', refresherDistance)
 		}
 	}
 	if (props.enhanced) {
@@ -371,14 +376,13 @@ function handleEnhancedTouchMove(event) {
 }
 
 function handleTouchEnd(event) {
-	cancelRefresherGestureAwayFromTop(event)
+	cancelRefresherGestureAwayFromTop()
 	if (refresherStartY !== undefined) {
 		if (refresherDistance >= props.refresherThreshold) {
-			refreshing = true
-			triggerEvent('refresherrefresh', { event, info, detail: { dy: refresherDistance } })
+			startRefresh(refresherDistance)
 		}
 		else if (refresherDistance > 0) {
-			triggerEvent('refresherabort', { event, info, detail: { dy: refresherDistance } })
+			triggerRefresherEvent('refresherabort', refresherDistance)
 		}
 		refresherStartY = undefined
 		refresherDistance = 0
@@ -388,22 +392,19 @@ function handleTouchEnd(event) {
 	}
 }
 
-watch(() => props.refresherTriggered, (triggered, previous) => {
-	if (triggered && !previous && !refreshing) {
-		refreshing = true
-		triggerEvent('refresherrefresh', {
-			info,
-			currentTarget: getEventTarget(info, scrollView.value),
-			detail: { dy: props.refresherThreshold },
-		})
+watch([() => props.refresherEnabled, () => props.refresherTriggered], ([enabled, triggered], [, previousTriggered]) => {
+	if (!enabled) {
+		refresherStartY = undefined
+		refresherDistance = 0
+		refreshDistance = undefined
 	}
-	else if (!triggered && previous && refreshing) {
-		refreshing = false
-		triggerEvent('refresherrestore', {
-			info,
-			currentTarget: getEventTarget(info, scrollView.value),
-			detail: { dy: 0 },
-		})
+	else if (triggered && refreshDistance === undefined) {
+		startRefresh(props.refresherThreshold)
+	}
+	else if (!triggered && previousTriggered && refreshDistance !== undefined) {
+		const dy = refreshDistance
+		refreshDistance = undefined
+		triggerRefresherEvent('refresherrestore', dy)
 	}
 })
 

@@ -82,6 +82,7 @@ describe.each([['input', Input], ['textarea', Textarea]])('%s event currentTarge
 		for (const handler of ['onInput', 'onFocus', 'onBlur', 'onConfirm', 'onChange']) {
 			expect(sentEvent(handler)).toMatchObject({ currentTarget: fieldTarget, detail: { value: 'text' } })
 		}
+		expect(sentEvent('onFocus')).toMatchObject({ target: fieldTarget, detail: { height: 0 } })
 	})
 
 	it('keeps the control metadata when the keyboard changes height and closes', async () => {
@@ -100,8 +101,8 @@ describe.each([['input', Input], ['textarea', Textarea]])('%s event currentTarge
 		await nextTick()
 
 		expect(sentEvents('onKeyboard')).toMatchObject([
-			{ currentTarget: fieldTarget, detail: { height: 160, duration: 0 } },
-			{ currentTarget: fieldTarget, detail: { height: 0, duration: 0 } },
+			{ target: fieldTarget, currentTarget: fieldTarget, detail: { height: 160, duration: 0 } },
+			{ target: fieldTarget, currentTarget: fieldTarget, detail: { height: 0, duration: 0 } },
 		])
 	})
 
@@ -126,8 +127,19 @@ describe.each([['input', Input], ['textarea', Textarea]])('%s event currentTarge
 
 		expect(host.querySelector(tag).id).toBe('after')
 		const currentTarget = { id: 'after', dataset: { count: 3 } }
-		expect(sentEvent('onFocus').currentTarget).toMatchObject(currentTarget)
-		expect(sentEvent('onKeyboard')).toMatchObject({ currentTarget, detail: { height: 160, duration: 0 } })
+		expect(sentEvent('onFocus')).toMatchObject({ currentTarget, target: currentTarget, detail: { height: 160 } })
+		expect(sentEvent('onKeyboard')).toMatchObject({ currentTarget, target: currentTarget, detail: { height: 160, duration: 0 } })
+	})
+
+	it('measures focus height without requiring a keyboardheightchange listener', () => {
+		const viewport = { height: window.innerHeight, offsetTop: 0 }
+		vi.stubGlobal('visualViewport', viewport)
+		mount(() => h(component, { ...fieldAttrs, adjustPosition: false, bindfocus: 'onFocus' }))
+
+		viewport.height -= 192
+		host.querySelector(`${tag}#field`).focus()
+
+		expect(sentEvent('onFocus').detail.height).toBe(192)
 	})
 })
 
@@ -142,8 +154,8 @@ it('keeps textarea metadata for both initial and input-driven line measurements'
 	fire(control, 'input')
 
 	expect(sentEvents('onLine')).toMatchObject([
-		{ currentTarget: fieldTarget, detail: { lineCount: 1 } },
-		{ currentTarget: fieldTarget, detail: { lineCount: 2 } },
+		{ target: fieldTarget, currentTarget: fieldTarget, detail: { lineCount: 1 } },
+		{ target: fieldTarget, currentTarget: fieldTarget, detail: { lineCount: 2 } },
 	])
 })
 
@@ -165,14 +177,19 @@ describe('picker event currentTarget', () => {
 		await tap(host.querySelector('.dd-picker-cancel'))
 
 		expect(sentEvents('onTap')).toMatchObject([{ currentTarget: pickerTarget }, { currentTarget: pickerTarget }])
-		expect(sentEvent('onChange')).toMatchObject({ currentTarget: pickerTarget, detail: { value: 0 } })
-		expect(sentEvent('onCancel')).toMatchObject({ currentTarget: pickerTarget })
+		const changeEvent = sentEvent('onChange')
+		const cancelEvent = sentEvent('onCancel')
+		expect(changeEvent).toMatchObject({ target: pickerTarget, currentTarget: pickerTarget })
+		expect(changeEvent.detail).toEqual({ value: '0' })
+		expect(cancelEvent).toMatchObject({ target: pickerTarget, currentTarget: pickerTarget })
+		expect(cancelEvent.detail).toEqual({})
 	})
 
 	it('reports the picker for an unsupported region selection', async () => {
 		await tap(mountPicker({ mode: 'region', binderror: 'onError' }))
 
 		expect(sentEvent('onError')).toMatchObject({
+			target: pickerTarget,
 			currentTarget: pickerTarget,
 			detail: { errMsg: 'picker:fail region mode is not supported by the current container' },
 		})
@@ -191,6 +208,6 @@ describe('picker event currentTarget', () => {
 			fire(document, 'mouseup', { clientY: 16 })
 		}
 
-		expect(sentEvent('onColumn')).toMatchObject({ currentTarget: pickerTarget, detail: { column: 0, value: 1 } })
+		expect(sentEvent('onColumn')).toMatchObject({ target: pickerTarget, currentTarget: pickerTarget, detail: { column: 0, value: 1 } })
 	})
 })

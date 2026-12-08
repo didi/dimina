@@ -2,7 +2,7 @@
   "name": "Dimina Desktop",
   "slug": "dimina-desktop",
   "identifier": "com.didi.dimina.desktop",
-  "version": "1.9.3-beta.5",
+  "version": "1.9.3-beta.6",
   "out": "build",
   "macos": {
     "infoPlist": {

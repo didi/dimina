@@ -1,5 +1,9 @@
 # 更新日志
 
+## [v1.9.3-beta.6] 2026-12-08
+
+- 与核心 SDK 同步升级到 `1.9.3-beta.6`，并精确依赖 `@didi-dimina/dimina` `1.9.3-beta.6`。
+
 ## [v1.9.3-beta.5] 2026-12-07
 
 - 与核心 SDK 同步升级到 `1.9.3-beta.5`，并精确依赖 `@didi-dimina/dimina` `1.9.3-beta.5`。

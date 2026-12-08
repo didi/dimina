@@ -28,6 +28,7 @@ afterEach(() => {
 	delete globalThis.__wxmlEventLog
 	delete globalThis.__wxmlOnLoadSelection
 	vi.restoreAllMocks()
+	vi.unstubAllGlobals()
 })
 
 function write(name, content) {
@@ -140,6 +141,37 @@ it('uses the committed WXML tree across rendering, sync Service queries and layo
 	expect(page.selectAllComponents('.card').map(node => node.id)).toEqual(['a'])
 	const visible = await new Promise(resolve => page.createSelectorQuery().select('.outer >>> .leaf-root').fields({ dataset: true }).exec(resolve))
 	expect(visible[0].dataset).toEqual({})
+})
+
+it('dispatches movable-view scale with the owner and its WXML ancestor marks', async () => {
+	globalThis.__wxmlEventLog = []
+	vi.stubGlobal('ResizeObserver', class {
+		observe() {}
+		disconnect() {}
+	})
+	const pagePath = 'pages/movable-scale/index'
+	write(pagePath + '.json', '{}')
+	write(pagePath + '.wxml', `
+		<movable-area id="area" mark:source="area" mark:outer="outer" scale-area>
+			<movable-view id="view" mark:source="view" scale bindscale="onScale" />
+		</movable-area>
+	`)
+	write(pagePath + '.js', `Page({ onScale(event) {
+		globalThis.__wxmlEventLog.push([event.target.id, event.currentTarget.id, event.mark])
+	} })`)
+	await openPage(pagePath, 'movable-scale-integration', [])
+
+	const area = document.getElementById('area')
+	const dispatchPinch = (type, distance) => area.dispatchEvent(Object.assign(
+		new Event(type, { bubbles: true, cancelable: true }),
+		{ touches: [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }] },
+	))
+	dispatchPinch('touchstart', 5)
+	dispatchPinch('touchmove', 10)
+
+	await vi.waitFor(() => expect(globalThis.__wxmlEventLog).toEqual([
+		['view', 'view', { source: 'view', outer: 'outer' }],
+	]))
 })
 
 it('renders uni-app Vue 2 $root data in pages, components and named templates', async () => {

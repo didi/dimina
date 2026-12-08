@@ -4,7 +4,7 @@
 // https://github.com/Tencent/weui/blob/master/src/example/input/input.html
 
 import { isDesktop, transformRpx } from '@dimina/common'
-import { getEventTarget, invokeAPI, triggerEvent, useInfo } from '@/common/events'
+import { invokeAPI, triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { useLabelActivation } from '@/common/labelActivation'
 import { useKeyboardHeight } from '@/common/useKeyboardHeight'
 import { getActualBottom } from '@/common/utils'
@@ -351,7 +351,7 @@ useLabelActivation(wrapperRef, () => {
 const info = useInfo()
 const keyboardAccessoryVisible = ref(false)
 provide('keyboardAccessoryVisible', keyboardAccessoryVisible)
-useKeyboardHeight(info, keyboardAccessoryVisible, wrapperRef, () => props.id)
+const getKeyboardHeight = useKeyboardHeight(info, keyboardAccessoryVisible, wrapperRef, () => props.id)
 
 function handleKeydown(event) {
 	keyCode.value = event.keyCode
@@ -413,15 +413,11 @@ function handleWrapperEvent(event) {
 		case 'focusin':
 			keyboardAccessoryVisible.value = true
 			applySelection(event.target)
-			triggerEvent('focus', {
-				event,
+			triggerComponentEvent('focus', {
 				info,
-				// focus 的监听器可能在本轮属性更新到 DOM 之前触发。
-				currentTarget: getEventTarget(info, wrapperRef.value),
-				currentTargetId: String(props.id ?? ''),
-				detail: {
-					value,
-				},
+				element: wrapperRef.value,
+				id: props.id,
+				detail: { value, height: getKeyboardHeight() },
 			})
 			if (!isDesktop && props.adjustPosition) {
 				const element = wrapperRef.value

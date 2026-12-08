@@ -2,7 +2,7 @@
 // 可移动的视图容器，在页面中可以拖拽滑动。movable-view 必须在 movable-area 组件中，并且必须是直接子节点，否则不能移动。
 // https://developers.weixin.qq.com/miniprogram/dev/component/movable-view.html
 
-import { triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 
 const props = defineProps({
 	/**
@@ -227,19 +227,18 @@ function constrainPosition(x, y) {
 	return { x: constrainedX, y: constrainedY }
 }
 
-function triggerMovableEvent(type, event, detail) {
+function triggerMovableTouchEvent(type, event) {
 	triggerEvent(type, {
 		event,
 		info,
 		currentTarget: movableView.value,
 		eventPathCurrentTarget: event.currentTarget,
-		detail,
 	})
 }
 
 function startDrag(event) {
 	if (props.disabled) {
-		triggerMovableEvent('touchstart', event)
+		triggerMovableTouchEvent('touchstart', event)
 		return
 	}
 	duration.value = '0s'
@@ -249,7 +248,7 @@ function startDrag(event) {
 		startScale = currentScale.value
 		isScaling = true
 		isDragging = false
-		triggerMovableEvent('touchstart', event)
+		triggerMovableTouchEvent('touchstart', event)
 		return
 	}
 
@@ -262,7 +261,7 @@ function startDrag(event) {
 	lastPointerTime = event.timeStamp || performance.now()
 	velocityX = 0
 	velocityY = 0
-	triggerMovableEvent('touchstart', event)
+	triggerMovableTouchEvent('touchstart', event)
 }
 
 function drag(event) {
@@ -273,13 +272,17 @@ function drag(event) {
 		const scale = Math.min(Math.max(startScale * distance / Math.max(startDistance, 1), props.scaleMin, 0.5), props.scaleMax, 10)
 		if (scale !== currentScale.value) {
 			currentScale.value = Number(scale.toFixed(3))
-			triggerMovableEvent('scale', event, { scale: currentScale.value, x: currentX.value, y: currentY.value })
+			triggerComponentEvent('scale', {
+				info,
+				element: movableView.value,
+				detail: { scale: currentScale.value, x: currentX.value, y: currentY.value },
+			})
 		}
 		return
 	}
 	if (props.disabled || !isDragging) {
 		if (props.disabled) {
-			triggerMovableEvent('touchmove', event)
+			triggerMovableTouchEvent('touchmove', event)
 		}
 		return
 	}
@@ -326,10 +329,14 @@ function drag(event) {
 		}
 
 		if (props.direction !== 'none') {
-			triggerMovableEvent('change', event, {
-				x: currentX.value,
-				y: currentY.value,
-				source: constrained.x === dx && constrained.y === dy ? 'touch' : 'touch-out-of-bounds',
+			triggerComponentEvent('change', {
+				info,
+				element: movableView.value,
+				detail: {
+					x: currentX.value,
+					y: currentY.value,
+					source: constrained.x === dx && constrained.y === dy ? 'touch' : 'touch-out-of-bounds',
+				},
 			})
 		}
 	})
@@ -337,13 +344,13 @@ function drag(event) {
 
 function endDrag(event) {
 	if (props.disabled) {
-		triggerMovableEvent('touchend', event)
+		triggerMovableTouchEvent('touchend', event)
 		return
 	}
 
 	if (isScaling) {
 		isScaling = false
-		triggerMovableEvent('touchend', event)
+		triggerMovableTouchEvent('touchend', event)
 		return
 	}
 
@@ -373,7 +380,7 @@ function endDrag(event) {
 		currentY.value = nextY
 		emit('update:x', nextX)
 		emit('update:y', nextY)
-		triggerMovableEvent('change', event, { x: nextX, y: nextY, source })
+		triggerComponentEvent('change', { info, element: movableView.value, detail: { x: nextX, y: nextY, source } })
 	}
 
 	if (rafId) {
@@ -381,7 +388,7 @@ function endDrag(event) {
 		rafId = null
 	}
 
-	triggerMovableEvent('touchend', event)
+	triggerMovableTouchEvent('touchend', event)
 }
 
 watch([() => props.x, () => props.y], ([nX, nY], [pX, pY]) => {

@@ -73,6 +73,7 @@ describe('camera', () => {
 			methodName: 'failed',
 			event: {
 				currentTarget: { id: 'camera', dataset: { role: 'desktop' } },
+				target: { id: 'camera', dataset: { role: 'desktop' } },
 				detail: { errMsg: 'Permission denied' },
 			},
 		}])
@@ -90,6 +91,7 @@ describe('camera', () => {
 			methodName: 'initialized',
 			event: {
 				currentTarget: { id: 'camera', dataset: { role: 'native' } },
+				target: { id: 'camera', dataset: { role: 'native' } },
 				detail: { id: 'camera', maxZoom: 3 },
 			},
 		}])
@@ -104,6 +106,7 @@ describe('open-data', () => {
 			methodName: 'failed',
 			event: {
 				currentTarget: { id: 'open', dataset: { testId: 7 } },
+				target: { id: 'open', dataset: { testId: 7 } },
 				detail: { errMsg: 'unknown is not supported.' },
 			},
 		}])
@@ -119,20 +122,31 @@ describe('open-data', () => {
 			methodName: 'failed',
 			event: {
 				currentTarget: { id: 'invalid', dataset: { testId: 8 } },
+				target: { id: 'invalid', dataset: { testId: 8 } },
 				detail: { errMsg: 'unknown is not supported.' },
 			},
 		}])
 	})
 
-	it('uses the open-data element for API results and errors', () => {
+	it.each(['', 'Group title'])('reports group name lookup results for topic %j', (roomTopic) => {
 		mount(OpenData, { 'id': 'group', 'data-role': 'group', 'type': 'groupName', 'bindgetgroupname': 'found', 'binderror': 'failed' })
 		const invocation = window.__message.send.mock.calls.find(([message]) => message.type === 'componentInvokeAPI')[0]
-		callbacks.get(invocation.body.callbacks.success)({ roomTopic: '' })
+		const response = Object.freeze({ roomTopic, errMsg: 'getGroupInfoByGId:ok' })
+		callbacks.get(invocation.body.callbacks.success)(response)
 
-		const currentTarget = { id: 'group', dataset: { role: 'group' } }
-		expect(events()).toMatchObject([
-			{ methodName: 'failed', event: { currentTarget, detail: { errMsg: 'groupName is empty.' } } },
-			{ methodName: 'found', event: { currentTarget, detail: { roomTopic: '' } } },
-		])
+		const target = { id: 'group', dataset: { role: 'group' } }
+		const dispatched = events()
+		if (roomTopic) {
+			expect(dispatched).toHaveLength(1)
+		}
+		else {
+			expect(dispatched).toHaveLength(2)
+			expect(dispatched[0]).toMatchObject({
+				methodName: 'failed',
+				event: { currentTarget: target, target, detail: { errMsg: 'groupName is empty.' } },
+			})
+		}
+		expect(dispatched.at(-1)).toMatchObject({ methodName: 'found', event: { currentTarget: target, target } })
+		expect(dispatched.at(-1).event.detail).toEqual({ errMsg: 'getGroupInfoByGId:ok' })
 	})
 })

@@ -70,7 +70,7 @@ beforeEach(() => {
 
 describe('image load and error', () => {
 	const src = '/image.png'
-	const imageAttrs = { id: 'pic', 'data-foo': 'bar', bindload: 'onImageLoad', binderror: 'onImageError' }
+	const imageAttrs = { id: 'pic', 'data-foo': 'bar', 'mark:media': 'photo', bindload: 'onImageLoad', binderror: 'onImageError' }
 	const currentTarget = { id: 'pic', dataset: { foo: 'bar' } }
 
 	function setNaturalSize(image) {
@@ -80,7 +80,7 @@ describe('image load and error', () => {
 		})
 	}
 
-	it('reports the image as currentTarget on a native load event', () => {
+	it('reports the image as both targets on a native load event', () => {
 		const container = mount(() => h(Image, { ...imageAttrs, src }))
 		const image = container.querySelector('img')
 		setNaturalSize(image)
@@ -89,22 +89,26 @@ describe('image load and error', () => {
 		expect(sentEvent('onImageLoad')).toMatchObject({
 			type: 'load',
 			currentTarget,
-			detail: { width: 20, height: 30 },
+			target: currentTarget,
+			mark: { media: 'photo' },
+			detail: { width: 20, height: 30, timeStamp: expect.any(Number) },
 		})
 	})
 
-	it('reports the image as currentTarget on a native error event', () => {
-		const container = mount(() => h(Image, { ...imageAttrs, src }))
+	it.each([src, 'data:image/png;base64,invalid'])('reports both targets on failure for %s', (source) => {
+		const container = mount(() => h(Image, { ...imageAttrs, src: source }))
 		container.querySelector('img').dispatchEvent(new Event('error'))
 
 		expect(sentEvent('onImageError')).toMatchObject({
 			type: 'error',
 			currentTarget,
-			detail: { errMsg: src },
+			target: currentTarget,
+			mark: { media: 'photo' },
+			detail: { errMsg: `GET ${source} 404 (Not Found)` },
 		})
 	})
 
-	it('reports the image as currentTarget when the new source is already complete', async () => {
+	it('reports both targets and just one completion for an already loaded source', async () => {
 		const source = ref('')
 		const container = mount(() => h(Image, { ...imageAttrs, src: source.value }))
 		const image = container.querySelector('img')
@@ -117,8 +121,56 @@ describe('image load and error', () => {
 		expect(sentEvent('onImageLoad')).toMatchObject({
 			type: 'load',
 			currentTarget,
-			detail: { width: 20, height: 30 },
+			target: currentTarget,
+			mark: { media: 'photo' },
+			detail: { width: 20, height: 30, timeStamp: expect.any(Number) },
 		})
+
+		image.dispatchEvent(new Event('load'))
+		sentEvent('onImageLoad')
+	})
+
+	it('does not emit an error for an empty source', () => {
+		const container = mount(() => h(Image, imageAttrs))
+		container.querySelector('img').dispatchEvent(new Event('error'))
+
+		expect(window.__message.send).not.toHaveBeenCalled()
+	})
+
+	it('defers reactive lazy sources until visible and completes each request once', async () => {
+		let intersect
+		vi.stubGlobal('IntersectionObserver', class {
+			constructor(callback) { intersect = callback }
+			observe() {}
+			disconnect() {}
+		})
+		try {
+			const source = ref(src)
+			const container = mount(() => h(Image, { ...imageAttrs, lazyLoad: true, src: source.value }))
+			const image = container.querySelector('img')
+			setNaturalSize(image)
+
+			intersect([{ isIntersecting: true }])
+			await nextTick()
+			image.dispatchEvent(new Event('load'))
+			expect(sentEvent('onImageLoad').target).toMatchObject(currentTarget)
+
+			source.value = '/next.png'
+			await nextTick()
+			await nextTick()
+			expect(image.getAttribute('src')).toBe('')
+			image.dispatchEvent(new Event('load'))
+			expect(window.__message.send).toHaveBeenCalledTimes(1)
+
+			intersect([{ isIntersecting: true }])
+			await nextTick()
+			expect(image.getAttribute('src')).toBe(source.value)
+			image.dispatchEvent(new Event('load'))
+			image.dispatchEvent(new Event('load'))
+			expect(window.__message.send).toHaveBeenCalledTimes(2)
+			expect(window.__message.send.mock.lastCall[0].body.event.target).toMatchObject(currentTarget)
+		}
+		finally { vi.unstubAllGlobals() }
 	})
 })
 

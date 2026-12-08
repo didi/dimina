@@ -42,13 +42,20 @@ afterEach(() => {
 it('resolves the WebView id and typed dataset when two WebViews share a message handler', async () => {
 	const { onMessage } = bindWebViews([
 		{ nodeId: 'v:1', id: 'first', nativeId: 'first', nativeMountToken: 'mount-1', dataset: { slot: 1 } },
-		{ nodeId: 'v:2', id: 'second', nativeId: 'second', nativeMountToken: 'mount-2', dataset: { slot: 2 } },
+		{
+			nodeId: 'v:2', id: 'second', nativeId: 'second', nativeMountToken: 'mount-2',
+			nativeMountStartedAt: Date.now() - 50, dataset: { slot: 2 },
+		},
 	])
 	postMessage('second', 'mount-2')
 	await vi.waitFor(() => expect(onMessage).toHaveBeenCalledWith({
+		type: 'message',
+		target: { id: 'second', dataset: { slot: 2 } },
 		currentTarget: { id: 'second', dataset: { slot: 2 } },
+		timeStamp: expect.any(Number),
 		detail: { data: [{ hello: true }] },
 	}))
+	expect(onMessage.mock.calls[0][0].timeStamp).toBeGreaterThanOrEqual(50)
 })
 
 it('uses the handler and dataset from the latest committed WXML tree', async () => {
@@ -60,7 +67,10 @@ it('uses the handler and dataset from the latest committed WXML tree', async () 
 	])
 	postMessage('first', 'mount-1')
 	await vi.waitFor(() => expect(onUpdatedMessage).toHaveBeenCalledWith({
+		type: 'message',
+		target: { id: 'first', dataset: { slot: 'updated' } },
 		currentTarget: { id: 'first', dataset: { slot: 'updated' } },
+		timeStamp: expect.any(Number),
 		detail: { data: [{ hello: true }] },
 	}))
 	expect(onMessage).not.toHaveBeenCalled()

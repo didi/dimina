@@ -1,4 +1,4 @@
-import { getDataAttributes, uuid, WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP, WxmlTree } from '@dimina/common'
+import { getDataAttributes, uuid, WEB_VIEW_NATIVE_MOUNT_PROP, WxmlTree } from '@dimina/common'
 import { normalizeClass } from 'vue'
 
 function eventBindings(props = {}) {
@@ -38,7 +38,9 @@ export function collectRenderedWxmlTree(page, pageId, moduleIds, nativeIds, coll
 		record.offsetTop = firstRoot?.offsetTop || 0
 		if (record.tag === 'web-view' && firstRoot?.hasAttribute('data-dimina-native-id')) {
 			record.nativeId = firstRoot.getAttribute('data-dimina-native-id')
-			record.nativeMountToken = firstRoot[WEB_VIEW_NATIVE_MOUNT_TOKEN_PROP]
+			const mount = firstRoot[WEB_VIEW_NATIVE_MOUNT_PROP]
+			record.nativeMountToken = mount?.token
+			record.nativeMountStartedAt = mount?.startedAt
 		}
 		for (const element of record.roots) {
 			if (element.nodeType !== 1) continue

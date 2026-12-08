@@ -1,5 +1,17 @@
 # Changelog
 
+## [v1.9.3-beta.6] 2026-12-08
+
+### 修复
+
+- 修复 `<image>` 加载成功、失败和缓存命中时的事件归属，`target` 与 `currentTarget` 均携带图片的 `id` 和 `dataset`（#418）。
+- 对齐表单、轮播、下拉刷新、画布等组件的事件数据，补齐输入框聚焦时的键盘高度，修复原生 WebView 消息的实例归属和 `dataset` 隔离。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.3-beta.6`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 编译器为 `1.4.1`，内置 JSSDK 为 `1.0.96`（`versionCode 97`）。
+
 ## [v1.9.3-beta.5] 2026-12-07
 
 ### 修复

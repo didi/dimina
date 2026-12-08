@@ -1,6 +1,6 @@
 <script setup>
 // https://developers.weixin.qq.com/miniprogram/dev/component/image.html
-import { triggerEvent, useInfo } from '@/common/events'
+import { triggerComponentEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 import { resolveImageSource } from '@/common/hostImages'
 
@@ -181,16 +181,28 @@ watch(
 	},
 )
 
+function finishImageRequest(event) {
+	event?.stopPropagation()
+	const source = renderedSrc.value
+	const image = imgRef.value
+	// 缓存检查和浏览器事件可能先后完成同一次加载，只派发一次。
+	if (typeof source !== 'string' || !source.trim() || lastCompletedSrc === source || image?.getAttribute('src') !== source) return
+	lastCompletedSrc = source
+	return image
+}
+
 function handleLoaded(event) {
-	lastCompletedSrc = props.src
+	const image = finishImageRequest(event)
+	if (!image) return
 	updateFixedSize()
-	triggerEvent('load', {
+	triggerComponentEvent('load', {
 		event,
 		info,
-		currentTarget: conRef.value,
+		element: conRef.value,
 		detail: {
-			width: imgRef.value?.naturalWidth || imgRef.value?.width,
-			height: imgRef.value?.naturalHeight || imgRef.value?.height,
+			width: image.naturalWidth || image.width,
+			height: image.naturalHeight || image.height,
+			timeStamp: Date.now(),
 		},
 	})
 }
@@ -215,20 +227,17 @@ watch(() => props.mode, applyModeSize)
 
 function checkCompletedImage() {
 	const img = imgRef.value
-	if (!img || !props.src || !img.complete || img.naturalWidth <= 0 || lastCompletedSrc === props.src) {
-		return
-	}
-
-	handleLoaded(new Event('load'))
+	if (img?.complete && img.naturalWidth > 0) handleLoaded()
 }
 
 function handleError(event) {
-	triggerEvent('error', {
+	if (!finishImageRequest(event)) return
+	triggerComponentEvent('error', {
 		event,
 		info,
-		currentTarget: conRef.value,
+		element: conRef.value,
 		detail: {
-			errMsg: props.src,
+			errMsg: `GET ${renderedSrc.value.trim()} 404 (Not Found)`,
 		},
 	})
 }
