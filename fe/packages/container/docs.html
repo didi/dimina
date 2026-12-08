@@ -1,16 +1,18 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" class="theme-light">
 
 <head>
 	<meta charset="UTF-8">
 	<link rel="icon" href="/favicon.ico" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+	<meta name="color-scheme" content="light only">
+	<meta name="darkreader-lock">
 	<meta name="theme-color" content="#f7f9fc">
 	<title>文档中心 · 星河小程序 Dimina</title>
-	<script>try{if(localStorage.getItem('dimina-demo-theme')==='dark'){document.documentElement.dataset.theme='dark';document.querySelector('meta[name="theme-color"]')?.setAttribute('content','#0b0d14')}}catch{}</script>
+	<script>(function(){try{var d=localStorage.getItem('dimina-demo-theme')==='dark';var r=document.documentElement;r.dataset.theme=d?'dark':'light';r.classList.toggle('theme-dark',d);r.classList.toggle('theme-light',!d);r.style.colorScheme=d?'dark':'light';r.style.colorScheme=d?'only dark':'only light';var cs=document.querySelector('meta[name="color-scheme"]');if(cs)cs.setAttribute('content',d?'dark only':'light only');var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.setAttribute('content',d?'#0b0d14':'#f7f9fc');}catch(e){}})();</script>
 	<link rel="preconnect" href="https://fonts.googleapis.com">
 	<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap">
+	<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" media="print" onload="this.media='all'">
 </head>
 
 <body>

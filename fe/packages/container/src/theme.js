@@ -19,11 +19,31 @@ export function getCurrentTheme() {
 	return normalizeTheme(document.documentElement.dataset.theme || getStoredTheme())
 }
 
+function setDocumentColorScheme(theme) {
+	const isDark = theme === 'dark'
+	const rootStyle = document.documentElement.style
+	// Set fallback first, then upgrade to `only light` / `only dark` to opt out of
+	// mobile browser auto-darkening (Chrome Android, Safari, MIUI, Huawei, WeChat).
+	rootStyle.colorScheme = isDark ? 'dark' : 'light'
+	rootStyle.colorScheme = isDark ? 'only dark' : 'only light'
+
+	const schemeMeta = document.querySelector('meta[name="color-scheme"]')
+	if (schemeMeta) {
+		schemeMeta.setAttribute('content', isDark ? 'dark only' : 'light only')
+	}
+}
+
 export function applyTheme(theme, { persist = false } = {}) {
 	const next = normalizeTheme(theme)
-	document.documentElement.dataset.theme = next
+	const isDark = next === 'dark'
+	const root = document.documentElement
+	root.dataset.theme = next
+	root.classList.toggle('theme-dark', isDark)
+	root.classList.toggle('theme-light', !isDark)
+	setDocumentColorScheme(next)
+
 	const meta = document.querySelector('meta[name="theme-color"]')
-	if (meta) meta.setAttribute('content', next === 'dark' ? DARK_META_COLOR : LIGHT_META_COLOR)
+	if (meta) meta.setAttribute('content', isDark ? DARK_META_COLOR : LIGHT_META_COLOR)
 	if (persist) {
 		try {
 			window.localStorage.setItem(THEME_STORAGE_KEY, next)
@@ -45,6 +65,8 @@ export function syncThemeButtons(root = document, theme = getCurrentTheme()) {
 	}
 }
 
+let storageSyncBound = false
+
 export function bindThemeToggle(root = document) {
 	const initial = applyTheme(getStoredTheme(), { persist: false })
 	syncThemeButtons(root, initial)
@@ -56,12 +78,17 @@ export function bindThemeToggle(root = document) {
 	}
 
 	for (const button of root.querySelectorAll('[data-theme-toggle]')) {
+		if (button.dataset.themeBound === 'true') continue
+		button.dataset.themeBound = 'true'
 		button.addEventListener('click', onToggle)
 	}
 
-	window.addEventListener('storage', (event) => {
-		if (event.key !== THEME_STORAGE_KEY) return
-		const synced = applyTheme(event.newValue, { persist: false })
-		syncThemeButtons(document, synced)
-	})
+	if (!storageSyncBound) {
+		storageSyncBound = true
+		window.addEventListener('storage', (event) => {
+			if (event.key !== THEME_STORAGE_KEY) return
+			const synced = applyTheme(event.newValue, { persist: false })
+			syncThemeButtons(document, synced)
+		})
+	}
 }

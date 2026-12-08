@@ -1,8 +1,10 @@
 /* Clean solid-surface design tokens: default light + dark toggle.
  * No decorative gradients, no ambient glow, no frosted glassmorphism.
  */
-:root {
+:root,
+:root[data-theme="light"] {
 	color-scheme: light;
+	color-scheme: only light;
 
 	/* Surfaces — crisp solid hierarchy */
 	--color-paper: oklch(99.8% 0.001 250);
@@ -90,8 +92,10 @@
 	--z-sticky: 200;
 }
 
-:root[data-theme="dark"] {
+:root[data-theme="dark"],
+:root.theme-dark {
 	color-scheme: dark;
+	color-scheme: only dark;
 
 	/* Surfaces — clean solid charcoal */
 	--color-paper: oklch(14% 0.008 255);

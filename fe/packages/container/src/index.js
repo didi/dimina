@@ -8,7 +8,7 @@ import { createGeneratorNavigation } from './generatorNavigation.js'
 import { getMiniAppInfo, manifestInfoCache, resolveManifestResourceBaseUrl } from '@/services'
 import '@/styles/app.scss'
 
-window.onload = function () {
+function bootstrap() {
 	const device = new Device()
 	const container = createContainer({
 		mount: device.appContainer,
@@ -103,4 +103,11 @@ window.onload = function () {
 				console.error('[container] restore openApp failed:', error)
 			})
 	}
+}
+
+if (document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', bootstrap, { once: true })
+}
+else {
+	bootstrap()
 }
