@@ -120,10 +120,13 @@ function highlightCode(code, rawLang = '') {
 	return escapeHtml(code)
 }
 
+let inlineTokenSeq = 0
+
 function renderInline(text, { currentRepoPath, resolveHref, resolveImage }) {
+	const prefix = `@@DIMINA_MD_${++inlineTokenSeq}_`
 	const placeholders = []
 	const hold = html => {
-		const token = `@@DIMINA_MD_${placeholders.length}@@`
+		const token = `${prefix}${placeholders.length}@@`
 		placeholders.push(html)
 		return token
 	}
@@ -159,11 +162,12 @@ function renderInline(text, { currentRepoPath, resolveHref, resolveImage }) {
 	out = out.replace(/~~([^~]+)~~/g, '<del>$1</del>')
 	out = out.replace(/(^|[\s(（])\*([^*\n]+)\*(?=[\s).,，。；：！？]|$)/g, '$1<em>$2</em>')
 
-	// Restore placeholders (supports nested inline code inside links).
+	// Restore placeholders scoped to this renderInline invocation (supports nested images/code inside links).
+	const restoreRe = new RegExp(`${prefix}(\\d+)@@`, 'g')
 	let previous
 	do {
 		previous = out
-		out = out.replace(/@@DIMINA_MD_(\d+)@@/g, (_, idx) => placeholders[Number(idx)])
+		out = out.replace(restoreRe, (_, idx) => placeholders[Number(idx)])
 	} while (out !== previous)
 
 	return out

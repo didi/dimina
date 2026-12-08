@@ -100,7 +100,7 @@ dmcc build -c ./miniapp -s ./dist --sourcemap
 ```
 
 Harmony 端的虚拟脚本路径、VS Code attach 与 HDC 端口转发配置见
-[JavaScript 断点调试](../../../docs/JavaScript-Debugging.md)。
+[JavaScript 断点调试](https://didi.github.io/dimina/docs.html?doc=js-debugging)。
 
 ### 兼容报告
 
@@ -110,7 +110,7 @@ dmcc build -c ./miniapp -s ./dist --compatibility-report
 
 构建成功后，在产物根目录（默认 `./dist/<appId>/`）生成 `dimina-compatibility-report.json`。
 报告列出直接引用的 `wx` API、模板中识别到的基础组件、源码位置和本次构建的 `[compat]` 告警。
-`apis[].platforms` 对应[能力参考](../../../docs/API-Reference.md)的 Android、iOS、Harmony 和 Web 列，取值为 `supported`（有实现）、`unavailable`（未提供）或 `unverified`（未确认）。
+`apis[].platforms` 对应[能力参考](https://didi.github.io/dimina/docs.html?doc=api-reference)的 Android、iOS、Harmony 和 Web 列，取值为 `supported`（有实现）、`unavailable`（未提供）或 `unverified`（未确认）。
 `platforms: null` 表示清单中没有该 API，应核对宿主是否有注册。
 `components[].listed` 表示组件是否列入支持清单，每个仍需在目标平台验证。
 
@@ -155,7 +155,7 @@ DIMINA_COMPILER_WORKER_MEMORY_MB=1024 dmcc build
 
 ### 微信小游戏入口
 
-当 `project.config.json` 的 `compileType` 为 `game`，或工程只有 `game.json` + `game.js`/`game.ts` 而没有 `app.json` 时，DMCC 会按小游戏编译。产物的 `main/app-config.json` 包含 `app.runtimeType: "game"`、`app.entryPagePath: "game"`，`main/logic.js` 包含 `game.js` 及其本地依赖；不会生成 WXML 页面和页面 CSS。运行能力与边界见[微信小游戏运行文档](../../../docs/Mini-Game.md)。
+当 `project.config.json` 的 `compileType` 为 `game`，或工程只有 `game.json` + `game.js`/`game.ts` 而没有 `app.json` 时，DMCC 会按小游戏编译。产物的 `main/app-config.json` 包含 `app.runtimeType: "game"`、`app.entryPagePath: "game"`，`main/logic.js` 包含 `game.js` 及其本地依赖；不会生成 WXML 页面和页面 CSS。运行能力与边界见[微信小游戏运行文档](https://didi.github.io/dimina/docs.html?doc=mini-game)。
 
 ### TypeScript、Less 和 Sass 支持
 
@@ -170,7 +170,7 @@ DIMINA_COMPILER_WORKER_MEMORY_MB=1024 dmcc build
 
 样式文件查找顺序：`.wxss` → `.ddss` → `.less` → `.scss` → `.sass`
 
-详细使用说明请参考：[TypeScript、Less 和 SCSS 支持文档](./docs/typescript-less-scss-support.md)
+详细使用说明请参考：[TypeScript、Less 和 SCSS 支持文档](https://didi.github.io/dimina/docs.html?doc=compiler-ts-styles)
 
 ### 动态导入
 
@@ -227,7 +227,7 @@ await build(targetPath, workPath, true, {
 }
 ```
 
-详细使用说明请参考：[npm 支持文档](./docs/npm-support.md)
+详细使用说明请参考：[npm 支持文档](https://didi.github.io/dimina/docs.html?doc=compiler-npm)
 
 ### 编译产物目录结构
 
@@ -258,7 +258,7 @@ dist/
 
 ### 生成移动端宿主内置包
 
-`dmcc build` 的产物是运行时目录。接入 Android、iOS 或 HarmonyOS 时，将产物根目录中的 `main/` 和其他文件完整压入 ZIP，并在 ZIP 旁准备包含 `appId`、入口和版本的 `config.json`。完整命令及各平台放置路径见[小程序接入指南](https://github.com/didi/dimina/blob/main/docs/MiniProgram-Integration.md)。
+`dmcc build` 的产物是运行时目录。接入 Android、iOS 或 HarmonyOS 时，将产物根目录中的 `main/` 和其他文件完整压入 ZIP，并在 ZIP 旁准备包含 `appId`、入口和版本的 `config.json`。完整命令及各平台放置路径见[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)。
 
 ### 常见问题
 

@@ -55,7 +55,7 @@ DMPApp.init(dmpConfig, { virtualFilePrefix: 'host-file://' });
 
 ### 步骤 4：引入小程序业务代码
 
-先按[小程序接入指南](../../docs/MiniProgram-Integration.md)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `entry/src/main/resources/rawfile/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。
+先按[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `entry/src/main/resources/rawfile/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。
 
 每个小程序文件夹需包含以下内容：
 
@@ -86,7 +86,7 @@ rawfile/
           └── wxbaf4b47de04f1d8a.zip
 ```
 
-内置包会在启动时按 `versionCode` 解压到应用沙盒版本目录后运行。动态下发、远程下载和 `wx.getUpdateManager` 的职责边界请参考[小程序包更新说明](../../docs/MiniProgram-Update.md)。
+内置包会在启动时按 `versionCode` 解压到应用沙盒版本目录后运行。动态下发、远程下载和 `wx.getUpdateManager` 的职责边界请参考[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
 ### 步骤 5：创建小程序并启动
 
@@ -133,7 +133,7 @@ await DMPAppManager.sharedInstance().uninstallMiniProgram('appId')
 await DMPAppManager.sharedInstance().uninstallMiniProgram('appId', true)
 ```
 
-并发更新、待更新包清理和各端完整行为见[小程序包更新说明](../../docs/MiniProgram-Update.md)。
+并发更新、待更新包清理和各端完整行为见[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
 ### 调试模式与 vConsole
 
@@ -145,4 +145,4 @@ JSSDK 直接依赖 vConsole，并随 pageFrame 静态同步打包；只有检测
 
 逻辑层 QuickJS 的断点、单步、变量查看和表达式求值需要 Debug HAP、DMCC `--sourcemap`
 产物及显式调试端口。完整配置与 HDC 端口转发步骤见
-[Harmony 逻辑层 JavaScript 断点调试](../../docs/JavaScript-Debugging.md)。
+[Harmony 逻辑层 JavaScript 断点调试](https://didi.github.io/dimina/docs.html?doc=js-debugging)。

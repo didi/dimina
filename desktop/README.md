@@ -2,7 +2,7 @@
 
 基于 MyGo 的桌面小程序宿主。复用 DMCC、Service、Render 和 Web 容器，通过系统 WebView 运行小程序，提供独立窗口和本地系统能力。
 
-在现有 Electron、Tauri、Qt、.NET 客户端中调用独立小程序窗口，使用 [桌面窗口 SDK](./sdk/README.md)，无需自行实现资源服务或小程序桥接。
+在现有 Electron、Tauri、Qt、.NET 客户端中调用独立小程序窗口，使用 [桌面窗口 SDK](https://didi.github.io/dimina/docs.html?doc=desktop)，无需自行实现资源服务或小程序桥接。
 
 ## 构建与运行
 
@@ -71,7 +71,7 @@ Go 通过实际调用窗口确定 appId，业务不能通过传入另一个 appI
 
 ## 验证
 
-桌面前端构建从 [API 参考](../docs/API-Reference.md#api-列表) 自动生成 Go 嵌入的移动端 API 清单。更新 API 支持范围后，重新构建即可。
+桌面前端构建从 [API 参考](https://didi.github.io/dimina/docs.html?doc=api-reference#api-列表) 自动生成 Go 嵌入的移动端 API 清单。更新 API 支持范围后，重新构建即可。
 
 先构建前端，再执行后端测试：
 

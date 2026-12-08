@@ -184,7 +184,14 @@ function initDocsPage() {
 			pagerSlot.innerHTML = renderPager(doc.slug)
 
 			if (hash) {
-				const target = document.getElementById(decodeURIComponent(hash.slice(1)))
+				let targetId = hash.slice(1)
+				try {
+					targetId = decodeURIComponent(targetId)
+				}
+				catch {
+					// Keep raw fragment id when percent-decoding fails.
+				}
+				const target = document.getElementById(targetId)
 				if (target) {
 					target.scrollIntoView({ block: 'start' })
 					return

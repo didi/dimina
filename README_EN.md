@@ -9,15 +9,15 @@
 <p align="center">
   <a href="https://github.com/didi/dimina/blob/HEAD/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-6E56CF" alt="Apache 2.0 License"></a>
   <a href="#platform-runtimes"><img src="https://img.shields.io/badge/Platforms-Android%20%7C%20iOS%20%7C%20Harmony%20%7C%20Web%20%7C%20Desktop-0070F3" alt="Android, iOS, Harmony, Web and Desktop"></a>
-  <a href="https://github.com/didi/dimina/blob/HEAD/CONTRIBUTING_EN.md"><img src="https://img.shields.io/badge/PRs-Welcome-0D9488" alt="Pull requests welcome"></a>
+  <a href="https://didi.github.io/dimina/docs.html?doc=contributing-en"><img src="https://img.shields.io/badge/PRs-Welcome-0D9488" alt="Pull requests welcome"></a>
 </p>
 
 <p align="center">
   <a href="https://didi.github.io/dimina/"><strong>Live Demo</strong></a> ·
   <a href="#quick-start">Quick Start</a> ·
-  <a href="./docs/API-Reference.md">Capability Reference</a> ·
-  <a href="./CHANGELOG.md">Changelog</a> ·
-  <a href="./docs/README.md">Architecture</a> ·
+  <a href="https://didi.github.io/dimina/docs.html?doc=api-reference">Capability Reference</a> ·
+  <a href="https://didi.github.io/dimina/docs.html?doc=changelog">Changelog</a> ·
+  <a href="https://didi.github.io/dimina/docs.html?doc=overview">Architecture</a> ·
   <a href="#contributing">Contribute</a>
 </p>
 
@@ -27,7 +27,7 @@ Dimina is Didi's open-source framework for running mini programs across platform
 
 The same mini program source can run inside Android, iOS, and Harmony apps, in a browser, or in standalone windows opened by macOS, Windows, and Linux desktop clients. A shared API entry point connects mini programs to storage, networking, files, and devices according to host and platform capabilities.
 
-The screenshots below show the repository's “Official Components Showcase” example on the three mobile platforms. For Web, open the [live demo](https://didi.github.io/dimina/). For desktop, run the [desktop example](./desktop/README.md) or integrate the [desktop SDK](./desktop/sdk/README.md) into an existing client.
+The screenshots below show the repository's “Official Components Showcase” example on the three mobile platforms. For Web, open the [live demo](https://didi.github.io/dimina/). For desktop, run the [desktop example](https://didi.github.io/dimina/docs.html?doc=desktop-host) or integrate the [desktop SDK](https://didi.github.io/dimina/docs.html?doc=desktop) into an existing client.
 
 <table width="100%">
   <thead>
@@ -85,16 +85,16 @@ pnpm compile
 pnpm dev
 ```
 
-Here, `pnpm compile` builds the mini programs in `examples/miniprogram/`, and `pnpm dev` starts the Web container and proxy service. See the [frontend workspace guide](./fe/README.md) for more build, packaging, and debugging commands.
+Here, `pnpm compile` builds the mini programs in `examples/miniprogram/`, and `pnpm dev` starts the Web container and proxy service. See the [frontend workspace guide](https://didi.github.io/dimina/docs.html?doc=fe-workspace) for more build, packaging, and debugging commands.
 
-To run an existing mini program in your own host app, follow the [mini program integration guide](./docs/MiniProgram-Integration.md) for compilation, packaging, and first launch. The platform guides below cover SDK setup and launch code.
+To run an existing mini program in your own host app, follow the [mini program integration guide](https://didi.github.io/dimina/docs.html?doc=integration) for compilation, packaging, and first launch. The platform guides below cover SDK setup and launch code.
 
-- [Android integration guide](./android/README.md)
-- [iOS integration guide](./iOS/README.md)
-- [Harmony integration guide](./harmony/dimina/README.md)
-- [Web container SDK](./fe/packages/container-sdk/README.md)
-- [Desktop client integration guide](./docs/Desktop-Integration.md)
-- [Flutter host integration guide](./docs/Flutter-Integration.md)
+- [Android integration guide](https://didi.github.io/dimina/docs.html?doc=android)
+- [iOS integration guide](https://didi.github.io/dimina/docs.html?doc=ios)
+- [Harmony integration guide](https://didi.github.io/dimina/docs.html?doc=harmony)
+- [Web container SDK](https://didi.github.io/dimina/docs.html?doc=web-sdk)
+- [Desktop client integration guide](https://didi.github.io/dimina/docs.html?doc=desktop-integration)
+- [Flutter host integration guide](https://didi.github.io/dimina/docs.html?doc=flutter)
 
 ## Capability boundaries and further reading
 
@@ -102,19 +102,19 @@ Dimina continues to align with mini app standards and major WeChat Mini Program 
 
 | What you need | Documentation |
 | --- | --- |
-| Supported components, APIs, and platform differences | [Capability reference](./docs/API-Reference.md) |
-| Compiler flow, multi-thread model, and architecture | [Technical documentation](./docs/README.md) |
-| DMCC installation, commands, and output | [Compiler guide](./fe/packages/compiler/README.md) |
-| Standalone mini program windows in Electron / Tauri / Qt / .NET | [Desktop SDK integration](./desktop/sdk/README.md) |
-| Package updates and dynamic delivery responsibilities | [Update mechanism](./docs/MiniProgram-Update.md) |
-| How shared resources flow into platform examples | [Shared resources](./shared/README.md) |
+| Supported components, APIs, and platform differences | [Capability reference](https://didi.github.io/dimina/docs.html?doc=api-reference) |
+| Compiler flow, multi-thread model, and architecture | [Technical documentation](https://didi.github.io/dimina/docs.html?doc=overview) |
+| DMCC installation, commands, and output | [Compiler guide](https://didi.github.io/dimina/docs.html?doc=compiler) |
+| Standalone mini program windows in Electron / Tauri / Qt / .NET | [Desktop SDK integration](https://didi.github.io/dimina/docs.html?doc=desktop) |
+| Package updates and dynamic delivery responsibilities | [Update mechanism](https://didi.github.io/dimina/docs.html?doc=update) |
+| How shared resources flow into platform examples | [Shared resources](https://didi.github.io/dimina/docs.html?doc=shared-assets) |
 
 ## Contributing
 
 Dimina's architecture is informed by the [Mini App Standard White Paper](https://www.w3.org/TR/mini-app-white-paper/) and grows by working through real cross-platform differences one by one. Moonlight scatters across a river of stars, and the road ahead stretches on, one patient step at a time. If you care about compatibility semantics, cross-platform runtimes, component behavior, or native capabilities, open an issue or add a line of code. We would be glad to walk that road with you.
 
 - Have a problem or an idea? [Open an issue](https://github.com/didi/dimina/issues)
-- Ready to contribute code? [Read the contribution guidelines](./CONTRIBUTING_EN.md)
+- Ready to contribute code? [Read the contribution guidelines](https://didi.github.io/dimina/docs.html?doc=contributing-en)
 
 <details open>
   <summary>Come say hello in our WeChat group</summary>

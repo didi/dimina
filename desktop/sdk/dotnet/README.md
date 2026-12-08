@@ -16,4 +16,4 @@ var window = await dimina.OpenAppAsync(new OpenAppOptions { AppId = "your-app-id
 
 调用库不包含原生运行时。请从同版本 GitHub Release 下载目标平台的完整 SDK 包，将运行时和小程序编译产物随客户端分发。
 
-完整配置、原生能力、平台依赖和生命周期说明见 [SDK 接入文档](https://github.com/didi/dimina/blob/main/desktop/sdk/README.md)。
+完整配置、原生能力、平台依赖和生命周期说明见 [SDK 接入文档](https://didi.github.io/dimina/docs.html?doc=desktop)。

@@ -13,4 +13,4 @@ import { DMPAMapProvider } from '@didi-dimina/map-amap';
 DMPMapProviders.register('amap', new DMPAMapProvider(context, apiKey, () => privacyConsentGranted));
 ```
 
-宿主需提供高德平台 Key、实际的隐私授权状态和定位权限。完整配置见[地图接入文档](https://github.com/didi/dimina/blob/main/docs/Map-Integration.md)。核心 SDK 不依赖此可选适配器。
+宿主需提供高德平台 Key、实际的隐私授权状态和定位权限。完整配置见[地图接入文档](https://didi.github.io/dimina/docs.html?doc=map)。核心 SDK 不依赖此可选适配器。

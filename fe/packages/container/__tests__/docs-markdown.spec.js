@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { ALL_DOCS, getDocBySlug, resolveDocHref, resolveDocImage } from '../src/docsRegistry.js'
 import { renderMarkdown } from '../src/markdownRenderer.js'
@@ -26,8 +28,29 @@ describe('docs registry and markdown renderer', () => {
 		})
 
 		expect(resolveDocHref('../CONTRIBUTING.md', 'docs/README.md')).toEqual({
+			type: 'doc',
+			slug: 'contributing',
+			hash: '',
+			url: './docs.html?doc=contributing',
+		})
+
+		expect(resolveDocHref('https://didi.github.io/dimina/docs.html?doc=api-reference#wxrequest', 'docs/README.md')).toEqual({
+			type: 'doc',
+			slug: 'api-reference',
+			hash: '#wxrequest',
+			url: './docs.html?doc=api-reference#wxrequest',
+		})
+
+		expect(resolveDocHref('https://github.com/didi/dimina/blob/main/docs/Map-Integration.md', 'harmony/map_amap/README.md')).toEqual({
+			type: 'doc',
+			slug: 'map',
+			hash: '',
+			url: './docs.html?doc=map',
+		})
+
+		expect(resolveDocHref('../LICENSE', 'docs/README.md')).toEqual({
 			type: 'external',
-			url: 'https://github.com/didi/dimina/blob/HEAD/CONTRIBUTING.md',
+			url: 'https://github.com/didi/dimina/blob/HEAD/LICENSE',
 		})
 
 		expect(resolveDocHref('https://example.com', 'docs/README.md')).toEqual({
@@ -50,6 +73,8 @@ describe('docs registry and markdown renderer', () => {
 		const md = [
 			'# 标题 <script>alert(1)</script>',
 			'',
+			'[![npm](https://img.shields.io/npm/v/@dimina/compiler)](https://www.npmjs.com/package/@dimina/compiler)',
+			'',
 			'## 快速开始',
 			'',
 			'查看 [能力参考](./API-Reference.md) 与 `wx.request`。',
@@ -70,6 +95,8 @@ describe('docs registry and markdown renderer', () => {
 		})
 
 		expect(html).not.toContain('<script>')
+		expect(html).not.toContain('>undefined<')
+		expect(html).toContain('<img src="https://img.shields.io/npm/v/@dimina/compiler" alt="npm"')
 		expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
 		expect(html).toContain('data-doc-slug="api-reference"')
 		expect(html).toContain('<div class="docs-table-wrap"><table>')
@@ -81,8 +108,42 @@ describe('docs registry and markdown renderer', () => {
 	it('falls back to overview for unknown doc slugs and registers every core platform doc', () => {
 		expect(getDocBySlug('non-existent').slug).toBe('overview')
 		const slugs = new Set(ALL_DOCS.map(doc => doc.slug))
-		for (const required of ['overview', 'integration', 'api-reference', 'architecture', 'web-sdk', 'android', 'ios', 'harmony', 'desktop', 'changelog']) {
+		for (const required of ['overview', 'integration', 'api-reference', 'architecture', 'web-sdk', 'android', 'ios', 'harmony', 'desktop', 'changelog', 'contributing', 'fe-workspace', 'compiler']) {
 			expect(slugs.has(required)).toBe(true)
 		}
+	})
+
+	it('resolves every docs page link used across repository READMEs to a registered doc slug', () => {
+		const repoRoot = resolve(process.cwd(), '../../..')
+		const readmes = [
+			'README.md',
+			'README_EN.md',
+			'docs/README.md',
+			'android/README.md',
+			'iOS/README.md',
+			'harmony/dimina/README.md',
+			'harmony/map_amap/README.md',
+			'desktop/README.md',
+			'desktop/sdk/README.md',
+			'desktop/sdk/dotnet/README.md',
+			'desktop/sdk/tauri/README.md',
+			'fe/README.md',
+			'fe/packages/compiler/README.md',
+			'fe/packages/container-sdk/README.md',
+			'examples/flutter/README.md',
+			'native/wasm/README.md',
+		]
+		const docsUrlRe = /https:\/\/didi\.github\.io\/dimina\/docs\.html\?doc=([a-z0-9-]+)(?:#[^\s)"'>]*)?/gi
+		let totalChecked = 0
+		for (const relPath of readmes) {
+			const content = fs.readFileSync(resolve(repoRoot, relPath), 'utf8')
+			for (const match of content.matchAll(docsUrlRe)) {
+				totalChecked++
+				const resolved = resolveDocHref(match[0], relPath)
+				expect(resolved.type, `${relPath} -> ${match[0]}`).toBe('doc')
+				expect(resolved.slug, `${relPath} -> ${match[0]}`).toBe(match[1])
+			}
+		}
+		expect(totalChecked).toBeGreaterThanOrEqual(100)
 	})
 })

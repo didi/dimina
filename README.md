@@ -9,15 +9,15 @@
 <p align="center">
   <a href="https://github.com/didi/dimina/blob/HEAD/LICENSE"><img src="https://img.shields.io/badge/License-Apache%202.0-6E56CF" alt="Apache 2.0 License"></a>
   <a href="#平台运行时"><img src="https://img.shields.io/badge/Platforms-Android%20%7C%20iOS%20%7C%20Harmony%20%7C%20Web%20%7C%20Desktop-0070F3" alt="Android, iOS, Harmony, Web and Desktop"></a>
-  <a href="https://github.com/didi/dimina/blob/HEAD/CONTRIBUTING.md"><img src="https://img.shields.io/badge/PRs-Welcome-0D9488" alt="Pull requests welcome"></a>
+  <a href="https://didi.github.io/dimina/docs.html?doc=contributing"><img src="https://img.shields.io/badge/PRs-Welcome-0D9488" alt="Pull requests welcome"></a>
 </p>
 
 <p align="center">
   <a href="https://didi.github.io/dimina/"><strong>在线体验</strong></a> ·
   <a href="#最快上手">最快上手</a> ·
-  <a href="./docs/API-Reference.md">能力参考</a> ·
-  <a href="./CHANGELOG.md">更新日志</a> ·
-  <a href="./docs/README.md">架构文档</a> ·
+  <a href="https://didi.github.io/dimina/docs.html?doc=api-reference">能力参考</a> ·
+  <a href="https://didi.github.io/dimina/docs.html?doc=changelog">更新日志</a> ·
+  <a href="https://didi.github.io/dimina/docs.html?doc=overview">架构文档</a> ·
   <a href="#参与共建">参与共建</a>
 </p>
 
@@ -27,7 +27,7 @@ Dimina（星河小程序）是滴滴开源的跨端小程序框架。它将 WXML
 
 同一套小程序源码，可以接入 Android、iOS 和 Harmony 应用，在浏览器中运行，也可以由 macOS、Windows 和 Linux 桌面客户端打开独立窗口。根据宿主与平台能力，小程序通过统一的 API 入口调用存储、网络、文件和设备等功能。
 
-下图展示仓库内“官方组件展示”示例在三个移动平台上的运行效果。Web 端可直接打开[在线演示](https://didi.github.io/dimina/)，桌面端可运行[桌面示例](./desktop/README.md)，或通过[桌面 SDK](./desktop/sdk/README.md)接入已有客户端。
+下图展示仓库内“官方组件展示”示例在三个移动平台上的运行效果。Web 端可直接打开[在线演示](https://didi.github.io/dimina/)，桌面端可运行[桌面示例](https://didi.github.io/dimina/docs.html?doc=desktop-host)，或通过[桌面 SDK](https://didi.github.io/dimina/docs.html?doc=desktop)接入已有客户端。
 
 <table width="100%">
   <thead>
@@ -85,16 +85,16 @@ pnpm compile
 pnpm dev
 ```
 
-其中，`pnpm compile` 负责构建 `examples/miniprogram/` 下的小程序，`pnpm dev` 会启动 Web 容器与代理服务。更多构建、打包和调试命令见[前端工作区说明](./fe/README.md)。
+其中，`pnpm compile` 负责构建 `examples/miniprogram/` 下的小程序，`pnpm dev` 会启动 Web 容器与代理服务。更多构建、打包和调试命令见[前端工作区说明](https://didi.github.io/dimina/docs.html?doc=fe-workspace)。
 
-要把已有小程序接入自己的宿主，请先看[小程序接入指南](./docs/MiniProgram-Integration.md)，从源码编译、制作资源包走到首次启动。各平台的 SDK 配置和启动代码见下方。
+要把已有小程序接入自己的宿主，请先看[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)，从源码编译、制作资源包走到首次启动。各平台的 SDK 配置和启动代码见下方。
 
-- [Android 接入说明](./android/README.md)
-- [iOS 接入说明](./iOS/README.md)
-- [Harmony 接入说明](./harmony/dimina/README.md)
-- [Web 容器 SDK](./fe/packages/container-sdk/README.md)
-- [桌面客户端接入说明](./docs/Desktop-Integration.md)
-- [Flutter 宿主接入说明](./docs/Flutter-Integration.md)
+- [Android 接入说明](https://didi.github.io/dimina/docs.html?doc=android)
+- [iOS 接入说明](https://didi.github.io/dimina/docs.html?doc=ios)
+- [Harmony 接入说明](https://didi.github.io/dimina/docs.html?doc=harmony)
+- [Web 容器 SDK](https://didi.github.io/dimina/docs.html?doc=web-sdk)
+- [桌面客户端接入说明](https://didi.github.io/dimina/docs.html?doc=desktop-integration)
+- [Flutter 宿主接入说明](https://didi.github.io/dimina/docs.html?doc=flutter)
 
 ## 能力边界与延伸阅读
 
@@ -102,19 +102,19 @@ Dimina 正在持续对齐小程序标准与微信小程序的主要能力，目�
 
 | 想了解什么 | 文档入口 |
 | --- | --- |
-| 已支持的组件、API 与平台差异 | [能力参考指南](./docs/API-Reference.md) |
-| 编译流程、双线程模型与整体架构 | [技术文档](./docs/README.md) |
-| DMCC 安装、命令与编译产物 | [编译器使用说明](./fe/packages/compiler/README.md) |
-| Electron / Tauri / Qt / .NET 的独立小程序窗口 | [桌面 SDK 接入](./desktop/sdk/README.md) |
-| 小程序包更新与动态下发职责 | [更新机制说明](./docs/MiniProgram-Update.md) |
-| 共享资源如何流向各端示例工程 | [共享资源说明](./shared/README.md) |
+| 已支持的组件、API 与平台差异 | [能力参考指南](https://didi.github.io/dimina/docs.html?doc=api-reference) |
+| 编译流程、双线程模型与整体架构 | [技术文档](https://didi.github.io/dimina/docs.html?doc=overview) |
+| DMCC 安装、命令与编译产物 | [编译器使用说明](https://didi.github.io/dimina/docs.html?doc=compiler) |
+| Electron / Tauri / Qt / .NET 的独立小程序窗口 | [桌面 SDK 接入](https://didi.github.io/dimina/docs.html?doc=desktop) |
+| 小程序包更新与动态下发职责 | [更新机制说明](https://didi.github.io/dimina/docs.html?doc=update) |
+| 共享资源如何流向各端示例工程 | [共享资源说明](https://didi.github.io/dimina/docs.html?doc=shared-assets) |
 
 ## 参与共建
 
 Dimina 的架构参考了[小程序标准化白皮书](https://www.w3.org/TR/mini-app-white-paper/)设计，也在真实的跨端差异里一点点补齐能力。月溅星河，长路慢慢。若你也在意兼容语义、跨端运行时、组件体验与原生能力，欢迎留下一个问题，或补上一行代码，和我们一起把这条路走稳、走远。
 
 - 遇到问题或有新想法： [提交 Issue](https://github.com/didi/dimina/issues)
-- 准备提交代码： [阅读贡献指南](./CONTRIBUTING.md)
+- 准备提交代码： [阅读贡献指南](https://didi.github.io/dimina/docs.html?doc=contributing)
 
 <details open>
   <summary>来微信交流群聊聊</summary>

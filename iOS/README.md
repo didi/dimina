@@ -53,7 +53,7 @@ xcodebuild -resolvePackageDependencies -project Host.xcodeproj -scheme Host
 
 ### 步骤 2: 准备小程序资源
 
-先按[小程序接入指南](../docs/MiniProgram-Integration.md)生成小程序 ZIP 和宿主 `config.json`。在作为本地 Swift Package 的 Dimina 仓库根目录执行下列命令，业务包路径和 appId 请换成自己的值。
+先按[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)生成小程序 ZIP 和宿主 `config.json`。在作为本地 Swift Package 的 Dimina 仓库根目录执行下列命令，业务包路径和 appId 请换成自己的值。
 
 ```sh
 cp -R /path/to/native-package/wx0123456789abcdef iOS/dimina/Resources/JsApp.bundle/
@@ -90,7 +90,7 @@ JsApp.bundle/
       └── wxbaf4b47de04f1d8a.zip
 ```
 
-内置包会在启动时按 `versionCode` 复制或解压到应用沙盒目录后运行。动态下发、远程下载和 `wx.getUpdateManager` 的职责边界请参考[小程序包更新说明](../docs/MiniProgram-Update.md)。
+内置包会在启动时按 `versionCode` 复制或解压到应用沙盒目录后运行。动态下发、远程下载和 `wx.getUpdateManager` 的职责边界请参考[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
 ### 步骤 3: 启动小程序
 
@@ -149,7 +149,7 @@ try await DMPAppManager.sharedInstance().uninstallMiniProgram(
 )
 ```
 
-并发更新、待更新包清理和各端完整行为见[小程序包更新说明](../docs/MiniProgram-Update.md)。
+并发更新、待更新包清理和各端完整行为见[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
 #### 调试模式与 vConsole
 

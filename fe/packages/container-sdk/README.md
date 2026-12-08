@@ -2,7 +2,7 @@
 
 Web 端小程序容器运行时 SDK：管理小程序的启动、导航栈与生命周期。
 
-已有 Electron、Tauri、Qt、.NET 客户端需要直接调用独立小程序窗口时，优先使用封装好的 [桌面窗口 SDK](../../../desktop/sdk/README.md)。本包用于自行承载 Web 容器的场景。
+已有 Electron、Tauri、Qt、.NET 客户端需要直接调用独立小程序窗口时，优先使用封装好的 [桌面窗口 SDK](https://didi.github.io/dimina/docs.html?doc=desktop)。本包用于自行承载 Web 容器的场景。
 
 - 核心不包含应用列表、手机壳等展示 UI，这些内容由宿主提供。SDK 另带可选的基础状态栏 `createDefaultShell()`。
 - 分层对齐 Android / iOS / Harmony 三端的「管理器 + App 实例」模型。
@@ -64,7 +64,7 @@ resourceBaseUrl/
 
 `const miniApp = await container.openApp(options)` 只等待呈现流程。需要确认资源与首屏 DOM 都已就绪时，继续 `await miniApp.whenReady()`，启动失败会 reject。
 
-可信宿主可配置 `runtimeAssets: { serviceWorkerUrl, pageFrameHtml }`，用于离线或隔离容器；`pageFrameHtml` 的渲染运行时须通过 `dimina:connect` 消息接收 MessagePort，并转发 invoke/publish 消息。这些字段属于运行时引导代码，不应接收模型输出。AI 生成源码应通过 [Web 生成器](../../../docs/AI-MiniProgram-Web.md) 的 sandbox 预览运行。
+可信宿主可配置 `runtimeAssets: { serviceWorkerUrl, pageFrameHtml }`，用于离线或隔离容器；`pageFrameHtml` 的渲染运行时须通过 `dimina:connect` 消息接收 MessagePort，并转发 invoke/publish 消息。这些字段属于运行时引导代码，不应接收模型输出。AI 生成源码应通过 [Web 生成器](https://didi.github.io/dimina/docs.html?doc=ai-web) 的 sandbox 预览运行。
 
 ## 页面渲染帧宿主页面
 

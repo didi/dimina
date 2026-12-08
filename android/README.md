@@ -80,7 +80,7 @@ class MyApplication : Application() {
 
 ### 步骤 4: 启动小程序
 
-先按[小程序接入指南](../docs/MiniProgram-Integration.md)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `app/src/main/assets/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。
+先按[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `app/src/main/assets/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。
 
 每个小程序文件夹需包含以下内容：
 
@@ -111,7 +111,7 @@ assets/
           └── wxbaf4b47de04f1d8a.zip
 ```
 
-内置包会在启动时按 `versionCode` 解压到应用沙盒目录后运行。动态下发、远程下载和 `wx.getUpdateManager` 的职责边界请参考[小程序包更新说明](../docs/MiniProgram-Update.md)。
+内置包会在启动时按 `versionCode` 解压到应用沙盒目录后运行。动态下发、远程下载和 `wx.getUpdateManager` 的职责边界请参考[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
 启动小程序：
 
@@ -148,7 +148,7 @@ Dimina.getInstance().uninstallMiniProgram("wx92269e3b2f304afc")
 Dimina.getInstance().uninstallMiniProgram("wx92269e3b2f304afc", clearUserData = true)
 ```
 
-并发更新、待更新包清理和各端完整行为见[小程序包更新说明](../docs/MiniProgram-Update.md)。
+并发更新、待更新包清理和各端完整行为见[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
 ## 模块说明
 

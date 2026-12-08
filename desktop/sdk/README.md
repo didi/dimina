@@ -4,7 +4,7 @@
 
 业务侧不需要编写 HTML、资源服务器或 WebView 桥接，也不需要安装 Go。嵌入现有窗口、Widget 或 Control 的模式尚未提供。
 
-需要让小程序调用现有客户端的原生能力时，使用 [原生 API 接入](./Native-APIs.md)：宿主为移动 SDK 已有 API 注册处理器，小程序保持原有 `wx` 调用方式，无需自行实现跨进程协议。
+需要让小程序调用现有客户端的原生能力时，使用 [原生 API 接入](https://didi.github.io/dimina/docs.html?doc=desktop-native-apis)：宿主为移动 SDK 已有 API 注册处理器，小程序保持原有 `wx` 调用方式，无需自行实现跨进程协议。
 
 ## 获取运行时与调用库
 
@@ -12,7 +12,7 @@
 
 从源码构建：
 
-准备 [桌面构建环境](../README.md#构建与运行)，从仓库的 `fe/` 目录构建 SDK：
+准备 [桌面构建环境](https://didi.github.io/dimina/docs.html?doc=desktop-host#构建与运行)，从仓库的 `fe/` 目录构建 SDK：
 
 ```sh
 cd fe
@@ -60,7 +60,7 @@ your-product/
 
 `runtimePath`、`packagesDir`、`dataDir` 都使用绝对路径。`packagesDir` 是包含多个 appId 子目录的只读资源根目录；`dataDir` 是当前产品独占的可写数据目录。每个客户端维护一个 SDK 实例；不同产品或账号使用不同的数据目录，不要让多个运行时同时写同一目录。
 
-源码调用库可直接从 `node/`、`qt/`、`dotnet/`、`tauri/` 引用，也可打包成内部制品。维护者的标签、凭据、CI 验证与自动发布配置见 [桌面 SDK 发布](../../docs/Desktop-Releasing.md)。
+源码调用库可直接从 `node/`、`qt/`、`dotnet/`、`tauri/` 引用，也可打包成内部制品。维护者的标签、凭据、CI 验证与自动发布配置见 [桌面 SDK 发布](https://didi.github.io/dimina/docs.html?doc=desktop-releasing)。
 
 ## Node.js / Electron
 
@@ -109,7 +109,7 @@ await app.close()
 await dimina.dispose()
 ```
 
-运行时和数据路径由 Rust 宿主配置；插件在应用退出时回收进程。完整 Cargo 引用、资源打包、插件注册和权限配置见 [Tauri 接入指南](./tauri/README.md)。
+运行时和数据路径由 Rust 宿主配置；插件在应用退出时回收进程。完整 Cargo 引用、资源打包、插件注册和权限配置见 [Tauri 接入指南](https://didi.github.io/dimina/docs.html?doc=desktop-tauri)。
 
 ## Qt
 
@@ -191,7 +191,7 @@ WPF / WinForms 的按钮事件可直接 `await OpenAppAsync()`，不需要手动
 - 各窗口的资源授权随关闭撤销；存储按 appId 持久化在 `dataDir`，同步和异步存储共用数据源。窗口隐藏/恢复、尺寸变化和胶囊关闭由运行时处理。
 - SDK 与运行时需配套发布；SDK 会检查启动协议。不要以系统 `open`、shell 字符串拼接或另起普通桌面应用进程代替 SDK 初始化。
 
-更多功能范围见 [桌面宿主说明](../README.md)。运行时用于宿主认可的小程序；同源 iframe + Worker 不构成恶意第三方代码的完整沙箱。
+更多功能范围见 [桌面宿主说明](https://didi.github.io/dimina/docs.html?doc=desktop-host)。运行时用于宿主认可的小程序；同源 iframe + Worker 不构成恶意第三方代码的完整沙箱。
 
 ## 发布到已有产品
 
