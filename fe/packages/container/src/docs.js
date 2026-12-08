@@ -1,6 +1,7 @@
 import '../tokens.css'
 import './styles/docs.scss'
 import diminaLogo from '@/assets/dimina-logo.png'
+import { bindThemeToggle } from './theme.js'
 import {
 	DOC_GROUPS,
 	getDocBySlug,
@@ -82,6 +83,15 @@ function initDocsPage() {
 				</nav>
 
 				<div class="docs-header__end">
+					<button type="button" class="docs-theme" data-theme-toggle aria-label="切换为深色模式" aria-pressed="false" title="切换为深色模式">
+						<svg class="docs-theme__icon docs-theme__icon--moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3Z" />
+						</svg>
+						<svg class="docs-theme__icon docs-theme__icon--sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<circle cx="10" cy="10" r="3.4" />
+							<path d="M10 2.5v1.6M10 15.9v1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M2.5 10h1.6M15.9 10h1.6M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" />
+						</svg>
+					</button>
 					<a class="docs-ext" href="https://github.com/didi/dimina" target="_blank" rel="noreferrer">GitHub ↗</a>
 				</div>
 			</header>
@@ -215,6 +225,7 @@ function initDocsPage() {
 		void openDoc(readCurrentSlug(), { pushState: false, hash: window.location.hash })
 	})
 
+	bindThemeToggle(root)
 	void openDoc(activeSlug, { pushState: false, hash: window.location.hash })
 }
 

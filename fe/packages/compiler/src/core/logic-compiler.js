@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { relative, resolve, sep } from 'node:path'
+import { extname, relative, resolve, sep } from 'node:path'
 import { isMainThread, parentPort } from 'node:worker_threads'
 import { parseSync } from 'oxc-parser'
 import { walk } from 'oxc-walker'
@@ -205,10 +205,12 @@ async function compileJS(pages, root, mainCompileRes, progress, options = {}) {
 		}
 		const state = {
 			compiledPaths,
+			entryPaths: new Map(pages.filter(page => page.path).map(({ path }) => [normalizeModuleId(path), path])),
 			pendingTransforms: [],
 			skipPlainCjsTransform: !!options.skipPlainCjsTransform,
 		}
 		if (!root && !isMiniGame()) {
+			state.entryPaths.set('/app', 'app')
 			await buildJSByPath(root, { path: 'app' }, compileRes, mainCompileRes, false, new Set(), false, state)
 		}
 
@@ -267,10 +269,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 		: src
 	
 	const sourceCode = state ? readLogicContent(modulePath) : getContentByPath(modulePath)
-	if (!sourceCode) {
-		console.warn('[logic]', `无法读取模块文件: ${modulePath}`)
-		return
-	}
 	const isTypeScript = modulePath.endsWith('.ts')
 
 	// 记录源文件路径，用于 sourcemap
@@ -381,6 +379,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 
 	// 收集需要修改的路径信息和依赖模块
 	const pathReplacements = []
+	const dynamicImports = []
 	const dependenciesToProcess = []
 	let hasEsmSyntax = false
 
@@ -399,6 +398,19 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 				)
 			) {
 				hasEsmSyntax = true
+			}
+
+			if (node.type === 'ImportExpression') {
+				const target = resolveDynamicImport(node, modulePath, currentPath, state?.entryPaths)
+				if (target) {
+					dynamicImports.push({ node, id: target.id })
+					getDependencyGraph().addDependency(currentPath, target.id, 'logic')
+					if (target.shouldProcess && !processedModules.has(packageName + target.id)) {
+						dependenciesToProcess.push(target.id)
+					}
+					this.skip()
+					return
+				}
 			}
 
 			const wxMemberName = getWxMemberName(node)
@@ -541,6 +553,11 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 		s.overwrite(replacement.start, replacement.end, JSON.stringify(replacement.newValue))
 	}
 
+	const importLoader = dynamicImports.length > 0 ? getImportLoaderName(ast) : null
+	for (const { node, id } of dynamicImports) {
+		s.overwrite(node.start, node.end, `${importLoader}(${JSON.stringify(id)})`)
+	}
+
 	const modifiedCode = s.toString()
 	const canSkipEsbuildTransform = Boolean(
 		state?.skipPlainCjsTransform
@@ -575,6 +592,22 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 			platform: 'neutral',
 			loader: isTypeScript ? 'ts' : 'js',
 		}
+		if (importLoader) {
+			// The banner binds the factory's loader before any business code runs.
+			// Preserve the directive prologue before adding the generated declaration.
+			const directives = []
+			for (const statement of ast.body) {
+				if (statement.directive === undefined) break
+				directives.push(`${statement.expression.raw};`)
+			}
+			if (compileInfo.extraInfoCode) {
+				// In mapped bundles this line normally lives before module.code. Move
+				// it behind the directives so it does not disable strict mode.
+				directives.push(compileInfo.extraInfoCode.trimEnd())
+				delete compileInfo.extraInfoCode
+			}
+			esbuildOpts.banner = [...directives, `const ${importLoader} = require.import;`].join('\n')
+		}
 		/*
 		 * 当前 sourcemap 会串联 MagicString 和 esbuild 两步 map：
 		 * - JS / TS 都先经过 MagicString 路径重写，再交给 esbuild 生成 map
@@ -598,6 +631,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 				compileInfo.code = esbuildResult.code
 			}
 			catch (error) {
+				if (importLoader) throw error
 				console.error(`[logic] esbuild 转换失败 ${modulePath}:`, error.message)
 				// 如果 esbuild 转换失败，使用路径改写后的源码
 				compileInfo.code = modifiedCode
@@ -623,6 +657,59 @@ function isLocalAssetString(value) {
 		&& !value.startsWith('//')
 		&& (value.startsWith('/') || value.startsWith('./') || value.startsWith('../'))
 		&& isCollectableImageAsset(value)
+}
+
+function getImportLoaderName(ast) {
+	const identifiers = new Set()
+	walk(ast, {
+		enter(node) {
+			if (node.type === 'Identifier') identifiers.add(node.name)
+		},
+	})
+	let name = '__diminaImport'
+	while (identifiers.has(name)) name += '_'
+	return name
+}
+
+function getSubpackageRoot(id) {
+	const path = id.replace(/^\/+/, '')
+	let matched = ''
+	for (const { root } of getAppConfigInfo().subPackages || []) {
+		const prefix = `${root.replace(/^\/+|\/+$/g, '')}/`
+		if (prefix.length > matched.length && path.startsWith(prefix)) matched = prefix
+	}
+	return matched
+}
+
+function resolveDynamicImport(node, modulePath, importer, entryPaths) {
+	if (node.phase || node.options) return null
+	const { source } = node
+	const specifier = source.type === 'TemplateLiteral' && source.expressions.length === 0
+		? source.quasis[0].value.cooked
+		: source.value
+	if (typeof specifier !== 'string' || /[?#]/.test(specifier)) return null
+	const isRelative = specifier.startsWith('./') || specifier.startsWith('../')
+	const isProjectAbsolute = specifier.startsWith('/') && !specifier.startsWith('//')
+	if (!isRelative && !isProjectAbsolute) return null
+
+	const workPath = getWorkPath()
+	const absolutePath = isRelative ? resolve(modulePath, '..', specifier) : resolve(workPath, `.${specifier}`)
+	const relativePath = relative(workPath, absolutePath)
+	if (relativePath === '..' || relativePath.startsWith(`..${sep}`)) return null
+	const candidate = normalizeModuleId(relativePath)
+	const existing = resolveModuleIdToExistingPath(candidate)
+	const extension = extname(specifier)
+	// Leave host URLs and other asset types to the platform. A missing relative
+	// JS/TS module still follows the Dimina loader's asynchronous rejection path.
+	if (!existing && (!isRelative || (extension && extension !== '.js' && extension !== '.ts'))) return null
+	const entry = existing && (entryPaths?.get(candidate) || entryPaths?.get(existing))
+	const id = entry || existing || candidate
+	if (getSubpackageRoot(id) !== getSubpackageRoot(importer)) {
+		throw new Error(`[logic] ${importer}: import(${JSON.stringify(specifier)}) 跨分包动态导入暂不支持`)
+	}
+	// Entry factories are compiled with their Page/App metadata by their
+	// own build path. Do not register a second factory under a utility ID.
+	return { id, shouldProcess: Boolean(existing && !entry) }
 }
 
 function getLineByIndex(content, index) {
@@ -675,33 +762,21 @@ function resolveDependencyId(specifier, modulePath, allowAbsolute) {
 	}
 
 	if (specifier.startsWith('miniprogram_npm/')) {
-		const npmModuleId = normalizeModuleId(`/${specifier}`)
-		return {
-			id: resolveModuleIdToExistingPath(npmModuleId) || npmModuleId,
-			shouldProcess: true,
-		}
+		return resolveLocalDependency(normalizeModuleId(`/${specifier}`))
 	}
 
 	if (specifier.startsWith('./') || specifier.startsWith('../')) {
-		return {
-			id: resolveRelativeModuleId(specifier, modulePath),
-			shouldProcess: true,
-		}
+		return resolveLocalDependency(resolveRelativeModuleId(specifier, modulePath))
 	}
 
 	if (specifier.startsWith('/')) {
-		return {
-			id: allowAbsolute ? normalizeModuleId(specifier) : resolveRelativeModuleId(specifier, modulePath),
-			shouldProcess: true,
-		}
+		const id = allowAbsolute ? normalizeModuleId(specifier) : resolveRelativeModuleId(specifier, modulePath)
+		return resolveLocalDependency(id)
 	}
 
 	const aliasResolved = resolveAppAlias(specifier)
 	if (aliasResolved) {
-		return {
-			id: normalizeModuleId(aliasResolved),
-			shouldProcess: true,
-		}
+		return resolveLocalDependency(normalizeModuleId(aliasResolved))
 	}
 
 	if (specifier.startsWith('@') || isBareModuleSpecifier(specifier)) {
@@ -721,6 +796,10 @@ function resolveDependencyId(specifier, modulePath, allowAbsolute) {
 	}
 
 	return { id: specifier, shouldProcess: false }
+}
+
+function resolveLocalDependency(id) {
+	return { id: resolveModuleIdToExistingPath(id) || id, shouldProcess: true }
 }
 
 function isBareModuleSpecifier(specifier) {

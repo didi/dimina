@@ -30,9 +30,7 @@ body {
 .docs-shell {
 	box-sizing: border-box;
 	min-block-size: 100dvh;
-	background:
-		radial-gradient(ellipse 68% 30% at 50% 0%, var(--color-bloom-zenith), transparent 62%),
-		var(--color-paper);
+	background: var(--color-paper);
 
 	*,
 	*::before,
@@ -45,7 +43,7 @@ body {
 	}
 }
 
-/* Shared N5 floating pill header */
+/* Flat solid header matching showcase page — no blur, no nested pills */
 .docs-header {
 	position: sticky;
 	inset-block-start: 0;
@@ -56,10 +54,9 @@ body {
 	gap: var(--space-md);
 	max-inline-size: 88rem;
 	margin-inline: auto;
-	padding: var(--space-md) clamp(var(--space-lg), 4vi, var(--space-3xl));
-	background: color-mix(in oklch, var(--color-paper) 84%, transparent);
-	backdrop-filter: blur(14px);
-	border-block-end: 1px solid var(--color-rule-muted);
+	padding: var(--space-md) clamp(var(--space-lg), 4vi, var(--space-3xl)) var(--space-sm);
+	background: var(--color-paper);
+	border-block-end: 1px solid var(--color-rule);
 }
 
 .docs-brand {
@@ -118,20 +115,15 @@ body {
 .docs-pill {
 	display: inline-flex;
 	align-items: center;
-	gap: var(--space-2xs);
-	padding: var(--space-2xs);
-	border: 1px solid var(--color-rule-strong);
-	border-radius: var(--radius-pill);
-	background: var(--color-pill-surface);
-	box-shadow: var(--shadow-pill);
+	gap: var(--space-xl);
 
 	&__item {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-block-size: 2.25rem;
-		padding-inline: var(--space-lg);
-		border-radius: var(--radius-pill);
+		min-block-size: var(--size-hit);
+		padding: 0 var(--space-2xs);
+		border-block-end: 2px solid transparent;
 		color: var(--color-ink-muted);
 		font-size: var(--text-sm);
 		font-weight: 500;
@@ -139,13 +131,12 @@ body {
 		text-decoration: none;
 		white-space: nowrap;
 		transition:
-			background-color var(--dur-short) var(--ease-out),
-			color var(--dur-short) var(--ease-out);
+			color var(--dur-short) var(--ease-out),
+			border-color var(--dur-short) var(--ease-out);
 
 		&[aria-current="page"] {
-			background: var(--color-paper-hover);
 			color: var(--color-ink);
-			box-shadow: inset 0 1px 0 var(--color-rule-muted);
+			border-block-end-color: var(--color-ink);
 		}
 
 		&:focus-visible {
@@ -157,6 +148,59 @@ body {
 
 .docs-header__end {
 	justify-self: end;
+	display: flex;
+	align-items: center;
+	gap: var(--space-sm);
+}
+
+.docs-theme {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	inline-size: var(--size-hit);
+	block-size: var(--size-hit);
+	padding: 0;
+	border: 1px solid var(--color-rule);
+	border-radius: var(--radius-control);
+	background: transparent;
+	color: var(--color-ink-secondary);
+	cursor: pointer;
+	flex: 0 0 auto;
+	transition:
+		color var(--dur-short) var(--ease-out),
+		border-color var(--dur-short) var(--ease-out),
+		background-color var(--dur-short) var(--ease-out);
+
+	&:active {
+		background: var(--color-paper-hover);
+		color: var(--color-ink);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--color-focus);
+		outline-offset: 2px;
+	}
+
+	&__icon {
+		inline-size: 1.125rem;
+		block-size: 1.125rem;
+		display: block;
+
+		&--sun {
+			display: none;
+		}
+	}
+
+	&[aria-pressed="true"] {
+		.docs-theme__icon--moon {
+			display: none;
+		}
+
+		.docs-theme__icon--sun {
+			display: block;
+		}
+	}
 }
 
 .docs-ext {
@@ -165,8 +209,8 @@ body {
 	min-block-size: var(--size-hit);
 	padding-inline: var(--space-md);
 	border: 1px solid var(--color-rule);
-	border-radius: var(--radius-pill);
-	background: var(--color-paper-sunken);
+	border-radius: var(--radius-control);
+	background: transparent;
 	color: var(--color-ink-secondary);
 	font-size: var(--text-sm);
 	font-weight: 500;
@@ -742,6 +786,7 @@ body {
 
 @media (hover: hover) and (pointer: fine) {
 	.docs-pill__item:hover,
+	.docs-theme:hover,
 	.docs-ext:hover,
 	.docs-meta__source:hover,
 	.docs-toc a:hover,
@@ -749,6 +794,7 @@ body {
 		color: var(--color-ink);
 	}
 
+	.docs-theme:hover,
 	.docs-ext:hover,
 	.docs-code__copy:hover,
 	.docs-pager__card:hover {
@@ -796,12 +842,16 @@ body {
 	.docs-header {
 		grid-template-columns: auto 1fr auto;
 		gap: var(--space-xs);
-		padding-inline: var(--space-md);
+		padding-inline: var(--space-sm);
+	}
+
+	.docs-header__end {
+		gap: var(--space-xs);
 	}
 
 	.docs-brand__mark {
-		inline-size: 1.375rem;
-		block-size: 1.375rem;
+		inline-size: 1.25rem;
+		block-size: 1.25rem;
 	}
 
 	.docs-brand__wordmark {
@@ -810,17 +860,28 @@ body {
 
 	.docs-pill {
 		justify-self: center;
-		gap: var(--space-3xs);
+		gap: var(--space-md);
 
 		&__item {
 			min-block-size: var(--size-hit);
-			padding-inline: 0.45rem;
+			padding: 0 var(--space-2xs);
 			font-size: var(--text-xs);
 		}
 	}
 
+	.docs-theme {
+		inline-size: 2.125rem;
+		block-size: 2.125rem;
+
+		&::before {
+			content: '';
+			position: absolute;
+			inset: -0.3125rem;
+		}
+	}
+
 	.docs-ext {
-		padding-inline: 0.45rem;
+		padding-inline: 0.375rem;
 		font-size: var(--text-xs);
 	}
 
@@ -829,8 +890,15 @@ body {
 	}
 }
 
+@media (max-width: 23rem) {
+	.docs-ext {
+		display: none;
+	}
+}
+
 @media (prefers-reduced-motion: reduce) {
 	.docs-pill__item,
+	.docs-theme,
 	.docs-ext,
 	.docs-nav__link,
 	.docs-meta__source,

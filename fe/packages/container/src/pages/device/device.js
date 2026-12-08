@@ -3,6 +3,7 @@ import '../../../tokens.css'
 import './device-stage.scss'
 import './device.scss'
 import diminaLogo from '@/assets/dimina-logo.png'
+import { bindThemeToggle } from '@/theme.js'
 
 export class Device {
 	constructor() {
@@ -22,6 +23,8 @@ export class Device {
 		this.updateStatusBarTime()
 		this.bindDynamicIsland()
 		this.bindPowerButton()
+		this.bindScrollbars()
+		bindThemeToggle(this.root)
 	}
 
 	updateStatusBarTime() {
@@ -58,6 +61,25 @@ export class Device {
 			// 移除CSS类来恢复大小
 			island.classList.remove('island-hover')
 		})
+	}
+
+	bindScrollbars() {
+		const timers = new WeakMap()
+		this.appContainer?.addEventListener('scroll', (event) => {
+			const target = event.target
+			if (!(target instanceof HTMLElement)) {
+				return
+			}
+			target.classList.add('is-scrolling')
+			const previous = timers.get(target)
+			if (previous) {
+				window.clearTimeout(previous)
+			}
+			timers.set(target, window.setTimeout(() => {
+				target.classList.remove('is-scrolling')
+				timers.delete(target)
+			}, 750))
+		}, { capture: true, passive: true })
 	}
 
 	bindPowerButton() {

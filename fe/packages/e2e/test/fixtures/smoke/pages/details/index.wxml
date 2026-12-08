@@ -1,0 +1,4 @@
+<view>
+	<text>Details for count {{count}}</text>
+	<button bindtap="goBack">Go back</button>
+</view>

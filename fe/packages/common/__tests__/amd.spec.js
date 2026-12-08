@@ -66,6 +66,39 @@ describe('mini-program module loading', () => {
 		})
 	})
 
+	it('caches import namespaces until their factories change', async () => {
+		const id = prefix + 'dynamic'
+		const original = (require, module) => { module.exports = 1 }
+		modDefine(id, original)
+		const first = await modRequire.import(id)
+		modDefine(id, original)
+		expect(await modRequire.import(id)).toBe(first)
+		expect(first.default).toBe(1)
+		expect(Object.isFrozen(first)).toBe(true)
+		modDefine(id, (require, module) => { module.exports = 2 })
+		const updated = await modRequire.import(id)
+		expect(updated).not.toBe(first)
+		expect(updated.default).toBe(2)
+	})
+
+	it('caches dynamic evaluation rejection without changing synchronous require retries', async () => {
+		const id = prefix + 'failed-import'
+		const failure = new Error('dynamic evaluation failed')
+		let attempts = 0
+		modDefine(id, (require, module) => {
+			if (++attempts === 1) throw failure
+			module.exports = 'recovered'
+		})
+		const imports = await Promise.allSettled([modRequire.import(id), modRequire.import(id)])
+		expect(imports).toEqual([
+			{ status: 'rejected', reason: failure },
+			{ status: 'rejected', reason: failure },
+		])
+		expect(attempts).toBe(1)
+		expect(modRequire(id)).toBe('recovered')
+		await expect(modRequire.import(id)).rejects.toBe(failure)
+	})
+
 	it('calls strict module factories without exposing the internal module record', () => {
 		modDefine(prefix + 'strict', function (require, module) {
 			'use strict'

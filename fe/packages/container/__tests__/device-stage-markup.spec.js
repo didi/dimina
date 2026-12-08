@@ -18,13 +18,13 @@ describe('device stage markup', () => {
 		expect(deviceStyles).not.toMatch(/\.status-bar__wifi\s*{\s*fill:\s*#(?:fff|000);\s*stroke:\s*#(?:fff|000);/s)
 	})
 
-	it('keeps the obsidian single-viewport flagship layout, simulator shell, and five platforms', () => {
+	it('keeps the solid hairline showcase layout, simulator shell, docs links, and theme tokens', () => {
 		const markup = fs.readFileSync(resolve(process.cwd(), 'src/pages/device/device.html'), 'utf8')
 		const stageStyles = fs.readFileSync(resolve(process.cwd(), 'src/pages/device/device-stage.scss'), 'utf8')
 		const deviceStyles = fs.readFileSync(resolve(process.cwd(), 'src/pages/device/device.scss'), 'utf8')
 		const tokens = fs.readFileSync(resolve(process.cwd(), 'tokens.css'), 'utf8')
 
-		expect(markup).toContain('device-stage__pill')
+		expect(markup).toContain('device-stage__nav')
 		expect(markup).toContain('device-stage__statement')
 		expect(markup).toContain('<h1 id="stage-headline">一份小程序，<br>运行于<span>五个平台</span></h1>')
 		expect(markup).toContain('aria-label="小程序实时预览"')
@@ -35,10 +35,16 @@ describe('device stage markup', () => {
 		expect(markup).toContain('href="./docs.html?doc=api-reference"')
 		expect(markup).toContain('href="./docs.html?doc=changelog"')
 		expect(markup).toMatch(/doc=web-sdk[\s\S]*doc=android[\s\S]*doc=ios[\s\S]*doc=harmony[\s\S]*doc=desktop/)
+		expect(markup).toContain('data-theme-toggle')
 		expect(markup).not.toContain('device-stage__orbit')
-		expect(stageStyles).toContain('Hallmark · genre: atmospheric · macrostructure: Workbench · theme: Midnight')
+		expect(markup).not.toContain('device-stage__preview-status')
+		expect(stageStyles).not.toContain('radial-gradient')
+		expect(stageStyles).not.toContain('backdrop-filter')
 		expect(stageStyles).toMatch(/html,\s*body\s*{\s*overflow-x:\s*clip;/)
 		expect(stageStyles).toMatch(/\.device-stage\s*{[^}]*font-family:\s*var\(--font-body\);/s)
+		expect(tokens).toContain('color-scheme: light;')
+		expect(tokens).toContain(':root[data-theme="dark"]')
+		expect(tokens).toContain('--color-accent: oklch(52% 0.185 252);')
 		expect(tokens).toContain('--color-accent: oklch(70% 0.155 248);')
 		expect(deviceStyles).not.toContain('device-stage__statement')
 		expect(deviceStyles).toContain('font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", system-ui, sans-serif;')

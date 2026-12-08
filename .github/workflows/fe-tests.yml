@@ -57,8 +57,16 @@ jobs:
         
       - name: Build packages
         working-directory: ./fe
-        run: pnpm --filter "@dimina/common" --filter "@dimina/compiler" build
+        run: pnpm --filter "@dimina/compiler" --filter "@dimina/fe-container-sdk..." build
         
       - name: Run tests
         working-directory: ./fe
         run: pnpm test
+
+      - name: Install Chromium for Web E2E
+        working-directory: ./fe
+        run: pnpm --filter @dimina/e2e exec playwright install --with-deps --only-shell chromium
+
+      - name: Run Web E2E
+        working-directory: ./fe
+        run: pnpm --filter @dimina/e2e test

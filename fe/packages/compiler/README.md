@@ -172,6 +172,19 @@ DIMINA_COMPILER_WORKER_MEMORY_MB=1024 dmcc build
 
 详细使用说明请参考：[TypeScript、Less 和 SCSS 支持文档](./docs/typescript-less-scss-support.md)
 
+### 动态导入
+
+小程序逻辑代码可以用 `import()` 导入同一个主包或分包内的 JS / TS 模块。路径可写为字符串字面量或无插值的模板字符串，支持相对路径和以 `/` 开头的小程序路径。
+
+```js
+async function formatPrice(value) {
+  const { default: format, precision } = await import('./utils/format')
+  return format(value, precision)
+}
+```
+
+目标模块会随所属包编译，在首次用到时求值。重复导入共享同一个模块实例。使用该语法的产物需要配套更新后的 Dimina 运行时。跨分包的现有写法继续用 `require.async`。
+
 ### 自定义文件类型（custom file types）
 
 编译器内置识别 `wx*`（`.wxml/.wxss/.wxs`）与 `dd*`（`.ddml/.ddss`）系扩展名。通过编程入口 `build()` 的 `options.fileTypes`，可在内置之上**追加**自定义品牌扩展名（如 `.qdml/.qdss/.qds`），使其与对应内置类型等价编译：

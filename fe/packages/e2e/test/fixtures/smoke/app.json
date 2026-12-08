@@ -1,0 +1,6 @@
+{
+  "pages": ["pages/home/index", "pages/details/index"],
+  "window": {
+    "navigationStyle": "custom"
+  }
+}

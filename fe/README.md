@@ -11,6 +11,7 @@
 - **container-ui**：Web 与桌面宿主共用的应用列表、搜索、状态提示和 Logo 处理，通过宿主回调加载、打开及导入应用。
 - **generator**：开发者自有模型接入、浏览器本地编译和隔离运行，入口集成在 Web 演示的「AI 创建」工作区，见 [Web AI 小程序生成](../docs/AI-MiniProgram-Web.md)。
 - **container**：容器 demo，消费 container-sdk，`index.html` 为演示入口（应用列表 + 手机壳）。
+- **e2e**：编译小程序并在无头 Chromium 中启动 Web 容器，供业务项目编写端到端测试。
 - **jdimina**：webview sdk，为 webview 组件提供调用协议。
 - **render**：渲染层，负责 UI 展示与消息处理。
 - **server**：Web 端网络请求代理服务器，用于处理跨域请求。
@@ -73,6 +74,33 @@ pnpm generate:sdk
 `pnpm dev` 先构建依赖，再统一启动代理和 Vite；按 Ctrl+C 会同时停止两个服务。
 开发端口 5173 被占用时会直接报错并停止本次启动的代理，不会自动切换端口。
 `pnpm test:scripts` 包含真实开发进程的退出、重启和端口冲突回归；Windows 或本机开发端口正在使用时跳过这组进程测试。
+
+### Web 端到端测试
+
+在 `fe/` 中运行以下命令。测试用 DMCC 编译小程序源码，并在无头 Chromium 中通过 Web SDK 启动小程序。仓库的前端 CI 也运行这组测试。
+
+```sh
+pnpm --filter '@dimina/compiler' --filter '@dimina/fe-container-sdk...' build
+pnpm --filter @dimina/e2e exec playwright install --only-shell chromium
+pnpm --filter @dimina/e2e test
+```
+
+Linux CI 若还需要浏览器的系统依赖，在 `playwright install` 命令中加 `--with-deps`。这套测试覆盖 Web Worker、页面 iframe、渲染和路由。原生权限、系统面板和各端 WebView 行为仍需在目标平台验证。
+
+同一 pnpm 工作区内的业务测试可将 `@dimina/e2e` 作为 `workspace:^` 开发依赖。`projectRoot` 指向含 `app.json` 和 `project.config.json` 的源码目录，后者需声明 `appid`。`currentPage()` 返回当前小程序页面的 Playwright 帧定位器。需要模拟浏览器请求时，可通过 `preparePage(page)` 在启动前注册 Playwright 路由。测试结束后，工具会释放浏览器、静态资源服务和临时目录。
+
+```js
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { withMiniProgram } from '@dimina/e2e'
+
+test('点击按钮更新首页计数', async () => {
+  await withMiniProgram({ projectRoot: fileURLToPath(new URL('./miniapp/', import.meta.url)) }, async ({ currentPage }) => {
+    await currentPage().getByText('加一', { exact: true }).click()
+    await currentPage().getByText('计数 1', { exact: true }).waitFor()
+  })
+})
+```
 
 ### 资源生成工具
 

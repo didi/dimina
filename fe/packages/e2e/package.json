@@ -1,0 +1,24 @@
+{
+  "name": "@dimina/e2e",
+  "private": true,
+  "type": "module",
+  "description": "Headless Chromium tests for Dimina mini programs",
+  "volta": {
+    "extends": "../../package.json"
+  },
+  "engines": {
+    "node": ">=22.22.3"
+  },
+  "exports": {
+    ".": "./src/index.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@dimina/compiler": "workspace:^",
+    "@dimina/fe-container-sdk": "workspace:^",
+    "playwright": "1.65.2",
+    "vite": "^8.4.1"
+  }
+}

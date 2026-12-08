@@ -79,12 +79,12 @@
 	[hidden] { display: none !important; }
 
 	.studio-heading { margin-block-end: var(--space-xl); }
-	.studio-eyebrow { font: 500 0.75rem var(--font-mono); letter-spacing: 0.1em; color: var(--color-accent); }
-	.studio-heading h1 { font: 600 clamp(1.85rem, 2.8vi, 2.55rem)/1.18 var(--font-display); font-style: normal; letter-spacing: -0.03em; margin-block: 0.6rem 0.75rem; }
+	.studio-eyebrow { display: none; }
+	.studio-heading h1 { font: 600 clamp(1.75rem, 2.6vi, 2.35rem)/1.2 var(--font-display); font-style: normal; letter-spacing: -0.03em; margin-block: 0 0.6rem; }
 	.studio-heading p { color: var(--color-ink-secondary); line-height: 1.7; }
 	.studio-preview-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-block-end: var(--space-lg); }
 	#app-name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-	#version { flex: 0 0 auto; padding: 0.25rem 0.75rem; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-pill); background: var(--color-paper-raised); color: var(--color-accent); font-family: var(--font-mono); font-size: 0.75rem; }
+	#version { flex: 0 0 auto; padding: 0.25rem 0.65rem; border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-sunken); color: var(--color-ink-muted); font-family: var(--font-mono); font-size: 0.75rem; }
 
 	details { border: 1px solid var(--color-rule); border-radius: var(--radius-panel); background: var(--color-paper-sunken); }
 	summary { cursor: pointer; padding: 0.8rem 1rem; min-block-size: 3rem; font-weight: 600; line-height: 1.5; border-radius: inherit; }
@@ -101,8 +101,8 @@
 	.studio-label { display: block; margin-block-end: 0.65rem; font-weight: 600; }
 	#prompt { min-block-size: 8rem; max-block-size: 20rem; }
 	.studio-suggestions, .studio-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); margin-block-start: var(--space-md); align-items: stretch; }
-	.studio-suggestions button { min-block-size: 2.25rem; padding: 0.4rem 0.85rem; border-radius: var(--radius-pill); font-size: 0.8125rem; color: var(--color-ink-secondary); background: var(--color-paper-sunken); white-space: nowrap; }
-	.studio-actions .studio-primary { background: var(--color-ink); color: var(--color-accent-ink); border-color: var(--color-ink); border-radius: var(--radius-pill); padding-inline: 1.35rem; justify-content: space-between; gap: var(--space-xl); font-weight: 600; }
+	.studio-suggestions button { min-block-size: 2.25rem; padding: 0.4rem 0.8rem; border-radius: var(--radius-control); font-size: 0.8125rem; color: var(--color-ink-secondary); background: transparent; white-space: nowrap; }
+	.studio-actions .studio-primary { background: var(--color-ink); color: var(--color-accent-ink); border-color: var(--color-ink); border-radius: var(--radius-control); padding-inline: 1.25rem; justify-content: space-between; gap: var(--space-xl); font-weight: 600; }
 	.studio-actions .studio-primary:active:not(:disabled) { background: var(--color-accent); border-color: var(--color-accent); }
 	.studio-actions .studio-primary:disabled { background: var(--color-stage-glow); border-color: var(--color-rule); color: var(--color-ink-muted); }
 	#status { min-block-size: 1.7em; font-size: 0.8125rem; color: var(--color-ink-muted); line-height: 1.7; margin-block: var(--space-md) 0; overflow-wrap: anywhere; }

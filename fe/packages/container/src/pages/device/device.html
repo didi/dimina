@@ -9,57 +9,41 @@
 			</span>
 		</div>
 
-		<nav class="device-stage__pill" aria-label="站点导航">
+		<nav class="device-stage__nav" aria-label="站点导航">
 			<button type="button" class="device-stage__mode" data-demo-mode="examples" aria-pressed="true">组件演示</button>
 			<button type="button" class="device-stage__mode" data-demo-mode="generator" aria-pressed="false">AI 创建</button>
 			<a class="device-stage__mode" href="./docs.html">文档</a>
 		</nav>
 
 		<div class="device-stage__header-end">
+			<button type="button" class="device-stage__theme" data-theme-toggle aria-label="切换为深色模式" aria-pressed="false" title="切换为深色模式">
+				<svg class="device-stage__theme-icon device-stage__theme-icon--moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					<path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3Z" />
+				</svg>
+				<svg class="device-stage__theme-icon device-stage__theme-icon--sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					<circle cx="10" cy="10" r="3.4" />
+					<path d="M10 2.5v1.6M10 15.9v1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M2.5 10h1.6M15.9 10h1.6M4.7 15.3l1.1-1.1M14.2 5.8l1.1-1.1" />
+				</svg>
+			</button>
 			<a class="device-stage__ext" href="https://github.com/didi/dimina" target="_blank" rel="noreferrer">GitHub ↗</a>
 		</div>
 	</header>
 
 	<section class="device-stage__statement" aria-labelledby="stage-headline">
 		<h1 id="stage-headline">一份小程序，<br>运行于<span>五个平台</span></h1>
-		<p class="device-stage__desc">用熟悉的小程序语法开发，经由 DMCC 编译为统一资源包，原生运行在 Android、iOS、Harmony、Web 与桌面端。</p>
+		<p class="device-stage__desc">用熟悉的小程序语法开发，同一套代码接入 Android、iOS、Harmony、Web 与桌面端。右侧模拟器已就绪，点开示例即可直接交互。</p>
 
 		<div class="device-stage__actions">
-			<button type="button" class="device-stage__cta-primary" data-demo-mode="generator">体验 AI 创建 →</button>
-			<a class="device-stage__cta-secondary" href="./docs.html?doc=architecture">架构文档</a>
+			<button type="button" class="device-stage__cta-primary" data-demo-mode="generator">AI 创建小程序</button>
+			<a class="device-stage__cta-secondary" href="./docs.html?doc=integration">接入指南</a>
 		</div>
 
-		<ul class="device-stage__platforms" aria-label="支持平台与运行时">
-			<li class="is-current">
-				<a href="./docs.html?doc=web-sdk">
-					<span class="device-stage__platform-name">Web</span>
-					<span class="device-stage__platform-engine">Web Worker</span>
-				</a>
-			</li>
-			<li>
-				<a href="./docs.html?doc=android">
-					<span class="device-stage__platform-name">Android</span>
-					<span class="device-stage__platform-engine">QuickJS</span>
-				</a>
-			</li>
-			<li>
-				<a href="./docs.html?doc=ios">
-					<span class="device-stage__platform-name">iOS</span>
-					<span class="device-stage__platform-engine">JavaScriptCore</span>
-				</a>
-			</li>
-			<li>
-				<a href="./docs.html?doc=harmony">
-					<span class="device-stage__platform-name">Harmony</span>
-					<span class="device-stage__platform-engine">QuickJS</span>
-				</a>
-			</li>
-			<li>
-				<a href="./docs.html?doc=desktop">
-					<span class="device-stage__platform-name">Desktop</span>
-					<span class="device-stage__platform-engine">Standalone</span>
-				</a>
-			</li>
+		<ul class="device-stage__platforms" aria-label="各平台接入文档">
+			<li class="is-current"><a href="./docs.html?doc=web-sdk">Web</a></li>
+			<li><a href="./docs.html?doc=android">Android</a></li>
+			<li><a href="./docs.html?doc=ios">iOS</a></li>
+			<li><a href="./docs.html?doc=harmony">Harmony</a></li>
+			<li><a href="./docs.html?doc=desktop">Desktop</a></li>
 		</ul>
 	</section>
 
@@ -67,7 +51,6 @@
 
 	<section class="device-stage__preview" aria-label="小程序实时预览">
 		<div class="device-stage__preview-bar">
-			<span class="device-stage__preview-status">实时预览 · Web Runtime</span>
 			<button type="button" class="device-stage__jump" data-generator-jump="editor">返回编辑 ↑</button>
 		</div>
 
@@ -120,7 +103,7 @@
 	<footer class="device-stage__footer">
 		<p>滴滴开源跨端小程序框架 · Apache License 2.0</p>
 		<ul aria-label="延伸阅读">
-			<li><a href="./docs.html?doc=integration">接入指南</a></li>
+			<li><a href="./docs.html?doc=architecture">架构总览</a></li>
 			<li><a href="./docs.html?doc=api-reference">能力参考</a></li>
 			<li><a href="./docs.html?doc=changelog">更新日志</a></li>
 		</ul>

@@ -66,4 +66,45 @@ modRequire.async = id => new Promise((resolve, reject) => {
 	modRequire(id, resolve, reject)
 })
 
+function createModuleNamespace(exports) {
+	const namespace = Object.create(null)
+	const isEsm = exports?.__esModule === true
+	const names = exports !== null && (typeof exports === 'object' || typeof exports === 'function')
+		? new Set(Object.keys(exports))
+		: new Set()
+	names.delete('__esModule')
+	if (!isEsm) names.add('default')
+	for (const name of [...names].sort()) {
+		if (!isEsm && name === 'default') {
+			Object.defineProperty(namespace, name, { enumerable: true, value: exports })
+		}
+		else {
+			Object.defineProperty(namespace, name, { enumerable: true, get: () => exports[name] })
+		}
+	}
+	Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' })
+	return Object.freeze(namespace)
+}
+
+function importModule(id) {
+	return Promise.resolve().then(() => {
+		const mod = JSModules[id]
+		if (!mod) throw new Error(`module ${id} not found`)
+		// Cache import results with the factory. A new definition starts a new import,
+		// while a failed import leaves the retry behavior of existing require calls intact.
+		if (!mod.importResult) {
+			try {
+				mod.importResult = { namespace: createModuleNamespace(evaluateModule(id)) }
+			}
+			catch (error) {
+				mod.importResult = { error }
+			}
+		}
+		if ('error' in mod.importResult) throw mod.importResult.error
+		return mod.importResult.namespace
+	})
+}
+
+modRequire.import = importModule
+
 export { hasModule, modDefine, modRequire }
