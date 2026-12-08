@@ -6,6 +6,9 @@ import Testing
 @Suite("HTTP request binary bridge")
 @MainActor
 struct DMPNetworkBinaryTests {
+    // The server holds the body until the main-queue callback runs. Leave room
+    // for concurrent WebKit tests to start without turning that wait into a network failure.
+    private static let heldResponseTimeout: TimeInterval = 30
     private let bytes = Data([0, 255, 128, 195, 40, 13, 10])
 
     @Test
@@ -81,7 +84,7 @@ struct DMPNetworkBinaryTests {
 
         let body: Data? = await withCheckedContinuation { continuation in
             DMPNetwork.shared.request(url: url.absoluteString, method: .get, data: nil, header: nil,
-                                      timeout: 5, dataType: "text", headersReceived: { response in
+                                      timeout: Self.heldResponseTimeout, dataType: "text", headersReceived: { response in
                 observed.events.append("headers")
                 #expect(response.statusCode == 200)
                 server.releaseBody()
@@ -146,8 +149,9 @@ struct DMPNetworkBinaryTests {
         let ticket = try #require(tasks.begin("download"))
         let observed = TransferObservations()
         let outcome: String = await withCheckedContinuation { continuation in
-            let transfer = DMPNetwork.shared.downloadFile(url: url.absoluteString, header: nil, timeout: 5,
-                                                          filePath: target.path, headersReceived: { _ in
+            let transfer = DMPNetwork.shared.downloadFile(url: url.absoluteString, header: nil,
+                                                          timeout: Self.heldResponseTimeout, filePath: target.path,
+                                                          headersReceived: { _ in
                 observed.events.append("headers")
                 #expect((try? Data(contentsOf: target)) == previous)
                 if shouldAbort { tasks.abort("download") }

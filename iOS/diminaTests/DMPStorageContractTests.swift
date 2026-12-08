@@ -3,8 +3,13 @@ import Testing
 @testable import dimina
 
 @Suite(.serialized)
-@MainActor
 struct DMPStorageContractTests {
+    private func quotaPayload(mebibytes: Int) -> String {
+        // JSON represents U+001F as six UTF-16 code units (\u001f).
+        let logicalSize = mebibytes * 1024 * 1024
+        return String(repeating: "\u{001F}", count: (logicalSize + 5) / 6)
+    }
+
     private func withStorage(_ body: (DMPStorage) throws -> Void) rethrows {
         let appId = "storage-contract-\(UUID().uuidString)"
         let storage = DMPStorage.storage(for: appId)
@@ -32,7 +37,7 @@ struct DMPStorageContractTests {
     @Test func failedReplacementIsAtomicAndCannotForgeItsEntrySize() throws {
         try withStorage { storage in
             #expect(storage.set(key: "saved", value: "original"))
-            let data = String(repeating: "x", count: 10 * 1024 * 1024)
+            let data = quotaPayload(mebibytes: 10)
             let wire: [String: Any] = ["data": data, "dataType": "String", "entrySize": 0]
             #expect(storage.write(key: "saved", value: data, wire: wire) == "exceed storage max size 10Mb")
             #expect(storage.get(key: "saved") as? String == "original")
@@ -41,7 +46,7 @@ struct DMPStorageContractTests {
 
     @Test func replacementAndDeletionReleaseLogicalQuota() throws {
         try withStorage { storage in
-            let value = String(repeating: "x", count: 6 * 1024 * 1024)
+            let value = quotaPayload(mebibytes: 6)
             #expect(storage.set(key: "large", value: value))
             #expect(storage.set(key: "large", value: value))
             #expect(!storage.set(key: "another", value: value))
@@ -65,7 +70,8 @@ struct DMPStorageContractTests {
         }
     }
 
-    @Test func syncMutationsAreVoidAndQuotaFailureThrowsThroughTheBridge() throws {
+    @Test @MainActor
+    func syncMutationsAreVoidAndQuotaFailureThrowsThroughTheBridge() throws {
         _ = StorageAPI()
         let appId = "storage-sync-api-\(UUID().uuidString)"
         defer { DMPStorage.storage(for: appId).clearAllStorage(); DMPStorage.teardownModule(appId: appId) }
@@ -76,7 +82,7 @@ struct DMPStorageContractTests {
         #expect(set(DMPBridgeParam(value: ["key", "value"]), env, nil) is DMPNoneResult)
         #expect(remove(DMPBridgeParam(value: "key"), env, nil) is DMPNoneResult)
         #expect(clear(DMPBridgeParam(value: [:]), env, nil) is DMPNoneResult)
-        let failure = try #require(set(DMPBridgeParam(value: ["key", String(repeating: "x", count: 10 * 1024 * 1024)]), env, nil) as? DMPErrorResult)
+        let failure = try #require(set(DMPBridgeParam(value: ["key", quotaPayload(mebibytes: 10)]), env, nil) as? DMPErrorResult)
         #expect(failure.message == "setStorageSync:fail exceed storage max size 10Mb")
     }
 }

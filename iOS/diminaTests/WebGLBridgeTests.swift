@@ -374,6 +374,8 @@ extension DMPUIIntegrationTests {
             return try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         }
 
+        private static let pagPlaybackFrameCount = 4
+
         @Test func bundledVideoPAGCanvasTransportComparison() async throws {
             let owner = "pag-canvas-\(UUID().uuidString)"
             DMPResourceManager.prepareSdk()
@@ -445,6 +447,32 @@ extension DMPUIIntegrationTests {
             service.getEngine().enqueueScript("""
                 (async()=>{
                     const report={samples:[],pixels:[]}, encode=DiminaServiceBridge.encodeCanvasArrayBuffer;
+                    const requiredFrames = \(Self.pagPlaybackFrameCount);
+                    async function playFrames(player, mode) {
+                        const frames = new Set();
+                        const start = Date.now();
+                        let timeout, onFrame;
+                        const rendered = new Promise((resolve, reject) => {
+                            onFrame = () => {
+                                frames.add(player.currentFrame());
+                                if (frames.size === requiredFrames) {
+                                    // Prevent a queued playback tick from starting another flush.
+                                    player.pause();
+                                    resolve();
+                                }
+                            };
+                            player.addListener('onAnimationFlushed', onFrame);
+                            timeout = setTimeout(() => reject(Error(mode + ' playback only flushed ' + frames.size + ' distinct frames')), 20000);
+                        });
+                        try {
+                            await Promise.all([player.play(), rendered]);
+                            return {mode, frames: frames.size, elapsedMs: Date.now() - start, debug: player.getDebugData()};
+                        } finally {
+                            clearTimeout(timeout);
+                            player.removeListener('onAnimationFlushed', onFrame);
+                            player.pause();
+                        }
+                    }
                     let file, view;
                     try {
                         const PAG=await modRequire('pag-benchmark').PAGInit({locateFile:name=>'/pages/libpag/assets/'+name});
@@ -467,13 +495,7 @@ extension DMPUIIntegrationTests {
                             report.pixels.push(hashes);
                             if(!hashes.some(value=>value.alpha>0))throw Error('PAG checkpoints are all transparent');
                             view.setProgress(0);
-                            let frames=0,measuring=false,maxFlush=0;
-                            const flush=view.flush.bind(view);
-                            view.flush=async function(){const start=Date.now(),result=await flush();if(measuring&&result){frames++;maxFlush=Math.max(maxFlush,Date.now()-start)}return result};
-                            await view.play();await new Promise(resolve=>setTimeout(resolve,2000));
-                            measuring=true;const start=Date.now();await new Promise(resolve=>setTimeout(resolve,10000));
-                            const elapsedMs=Date.now()-start;measuring=false;await view.pause();
-                            report.samples.push({mode,frames,elapsedMs,fps:frames*1000/elapsedMs,maxFlush,debug:view.getDebugData()});
+                            report.samples.push(await playFrames(view, mode));
                             await view.destroy();view=null;
                         }
                     }catch(error){report.error=String(error)+'\\n'+String(error?.stack||'')}
@@ -484,7 +506,10 @@ extension DMPUIIntegrationTests {
             try #require(status == .completed)
             print("PAG_CANVAS_REPORT=\(report)")
             let result = try #require(JSONSerialization.jsonObject(with: Data(report.utf8)) as? [String: Any])
-            #expect(result["error"] == nil, "\(report)")
+            try #require(result["error"] == nil, "\(report)")
+            let samples = try #require(result["samples"] as? [[String: Any]])
+            #expect(samples.compactMap { $0["mode"] as? String } == ["base64", "native"], "\(report)")
+            #expect(samples.allSatisfy { ($0["frames"] as? Int ?? 0) >= Self.pagPlaybackFrameCount }, "\(report)")
             let pixels = try #require(result["pixels"] as? NSArray)
             #expect(pixels.count == 2)
             if pixels.count == 2 { #expect(pixels[0] as? NSArray == pixels[1] as? NSArray, "\(report)") }
