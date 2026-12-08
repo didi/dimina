@@ -1,0 +1,45 @@
+fe/packages/common/src/core/dom-contract.js
+  bfae356345a4d5dd 21-23
+fe/packages/service/__tests__/native-web-view-event.spec.js
+  bfae356345a4d5dd 1-104
+fe/packages/components/__tests__/media-event-current-target.spec.js
+  bfae356345a4d5dd 1-138
+fe/packages/service/src/core/runtime.js
+  bfae356345a4d5dd 1,292-307
+fe/packages/components/src/common/events.js
+  bfae356345a4d5dd 1-2,6,42-50,72,88-89,103-104,116-117,140-141,155-156,169-170,202-204,206,211-213,220,222-225,247,257,397
+fe/packages/components/__tests__/web-view-embedded.spec.js
+  bfae356345a4d5dd 6-11,144-165,167,171-194
+fe/packages/components/__tests__/canvas-id-scope.spec.js
+  bfae356345a4d5dd 7,13,23,47,51-55,84,90-122
+fe/packages/components/__tests__/motion-event-current-target.spec.js
+  bfae356345a4d5dd 1-176
+shared/jssdk/config.json
+  bfae356345a4d5dd 2-3
+fe/packages/render/src/core/rendered-wxml-tree.js
+  bfae356345a4d5dd 1,39-42
+fe/packages/service/src/index.js
+  bfae356345a4d5dd 356-358,362
+fe/packages/common/src/index.js
+  bfae356345a4d5dd 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "71895f479e34a94ea3ce694ba231097de83f3ca2",
+  "prompts": {
+    "bfae356345a4d5dd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253a1-b2ff-7831-a45b-d7b1880a0d1b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 11139,
+      "total_deletions": 62,
+      "accepted_lines": 2745,
+      "overriden_lines": 26
+    }
+  }
+}
