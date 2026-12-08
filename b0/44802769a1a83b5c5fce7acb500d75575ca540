@@ -1,0 +1,40 @@
+iOS/diminaTests/DMPStorageContractTests.swift
+  a38101d616e7dfa0 7-12,40,49,73-74,85
+iOS/diminaTests/WebGLBridgeTests.swift
+  a38101d616e7dfa0 377-378,450-475,498,509-512
+iOS/diminaTests/DMPNetworkBinaryTests.swift
+  a38101d616e7dfa0 9-11,87,152-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b044802769a1a83b5c5fce7acb500d75575ca540",
+  "prompts": {
+    "a38101d616e7dfa0": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a254b6-8ed7-76f0-8b36-7bc166e8c7cd",
+        "model": "unknown"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 51,
+      "total_deletions": 16,
+      "accepted_lines": 51,
+      "overriden_lines": 0
+    },
+    "bfae356345a4d5dd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a253a1-b2ff-7831-a45b-d7b1880a0d1b",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 743,
+      "total_deletions": 5,
+      "accepted_lines": 3624,
+      "overriden_lines": 0
+    }
+  }
+}
