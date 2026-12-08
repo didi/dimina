@@ -16,6 +16,9 @@ export default defineConfig(({ command, mode }) => {
 		server: {
 			strictPort: true,
 			open: true, // 启动后是否自动打开浏览器
+			fs: {
+				allow: [resolve(import.meta.dirname, '../../..')],
+			},
 		},
 		define: {
 			__DEV__: mode !== 'production',
@@ -67,6 +70,7 @@ export default defineConfig(({ command, mode }) => {
 			rollupOptions: {
 				input: {
 					index: resolve(import.meta.dirname, 'index.html'),
+					docs: resolve(import.meta.dirname, 'docs.html'),
 					generator: resolve(import.meta.dirname, 'generator.html'),
 					pageFrame: resolve(import.meta.dirname, 'pageFrame.html'),
 				},

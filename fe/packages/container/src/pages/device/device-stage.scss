@@ -150,6 +150,7 @@ body {
 		font-size: var(--text-sm);
 		font-weight: 500;
 		line-height: 1;
+		text-decoration: none;
 		white-space: nowrap;
 		cursor: pointer;
 		transition:
@@ -460,6 +461,7 @@ body {
 		font-size: var(--text-sm);
 		font-weight: 500;
 		line-height: 1;
+		text-decoration: none;
 		white-space: nowrap;
 		cursor: pointer;
 
@@ -667,12 +669,12 @@ body {
 
 		&__mode {
 			min-block-size: var(--size-hit);
-			padding-inline: var(--space-md);
+			padding-inline: var(--space-sm);
 			font-size: var(--text-xs);
 		}
 
 		&__ext {
-			padding-inline: var(--space-md);
+			padding-inline: var(--space-sm);
 			font-size: var(--text-xs);
 		}
 	}
@@ -691,8 +693,8 @@ body {
 			calc(var(--space-md) + env(safe-area-inset-top, 0px))
 			calc(var(--space-xl) + env(safe-area-inset-bottom, 0px));
 		padding-inline:
-			calc(var(--space-lg) + env(safe-area-inset-left, 0px))
-			calc(var(--space-lg) + env(safe-area-inset-right, 0px));
+			calc(var(--space-md) + env(safe-area-inset-left, 0px))
+			calc(var(--space-md) + env(safe-area-inset-right, 0px));
 		gap: var(--space-xl);
 
 		&__statement,
@@ -705,14 +707,14 @@ body {
 			inset-block-start: env(safe-area-inset-top, 0px);
 			z-index: var(--z-sticky);
 			grid-template-columns: auto 1fr auto;
-			gap: var(--space-sm);
+			gap: var(--space-xs);
 			padding-block: var(--space-2xs);
 			background: var(--color-paper);
 		}
 
 		.device-stage__mark {
-			inline-size: 1.5rem;
-			block-size: 1.5rem;
+			inline-size: 1.375rem;
+			block-size: 1.375rem;
 		}
 
 		.device-stage__wordmark {
@@ -721,16 +723,17 @@ body {
 
 		.device-stage__pill {
 			justify-self: center;
+			gap: var(--space-3xs);
 		}
 
 		.device-stage__mode {
 			min-block-size: var(--size-hit);
-			padding-inline: var(--space-md);
+			padding-inline: 0.45rem;
 			font-size: var(--text-xs);
 		}
 
 		.device-stage__ext {
-			padding-inline: var(--space-sm);
+			padding-inline: 0.45rem;
 			font-size: var(--text-xs);
 		}
 
