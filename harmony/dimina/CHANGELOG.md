@@ -1,5 +1,11 @@
 # Changelog
 
+## [v1.9.3-beta.8] 2026-12-09
+
+- 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3-beta.8`。
+- QuickJS 更新至上游提交 `1febd3c`，同步更新 HarmonyOS 补丁。
+- 内置 JSSDK 更新到 `1.0.97`（`versionCode 98`）。
+
 ## [v1.9.3-beta.7] 2026-12-09
 
 - 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3-beta.7`。
