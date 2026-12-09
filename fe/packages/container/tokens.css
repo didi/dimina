@@ -15,6 +15,7 @@
 
 	/* Ink — high-contrast neutral hierarchy */
 	--color-ink: oklch(16% 0.01 255);
+	--color-prose: oklch(25% 0.01 255);
 	--color-ink-secondary: oklch(40% 0.01 255);
 	--color-ink-muted: oklch(50% 0.01 255);
 
@@ -106,6 +107,7 @@
 
 	/* Ink */
 	--color-ink: oklch(95% 0.005 250);
+	--color-prose: oklch(84% 0.006 250);
 	--color-ink-secondary: oklch(76% 0.008 252);
 	--color-ink-muted: oklch(62% 0.009 252);
 

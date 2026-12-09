@@ -144,6 +144,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(html).toContain('<div class="docs-table-wrap"><table>')
 		expect(html).toContain('class="docs-code__copy"')
 		expect(html).toContain('class="token keyword"')
+		expect(html).toContain('class="docs-heading-anchor" href="#快速开始"')
 		expect(toc).toEqual([{ level: 2, text: '快速开始', id: '快速开始' }])
 	})
 

@@ -202,15 +202,18 @@ function initDocsPage() {
 				<aside class="docs-sidebar" aria-label="文档目录">
 					<label class="docs-search">
 						<span class="sr-only">搜索文档</span>
-						<input id="docs-filter" type="search" placeholder="筛选文档…" autocomplete="off" spellcheck="false">
+						<input id="docs-filter" type="search" placeholder="筛选文档… (/)" autocomplete="off" spellcheck="false">
 					</label>
 					<nav id="docs-sidebar-nav" class="docs-nav"></nav>
 				</aside>
 
 				<details id="docs-mobile-drawer" class="docs-mobile-nav">
 					<summary>
-						<span>文档目录</span>
-						<span id="docs-mobile-current" class="docs-mobile-nav__current"></span>
+						<span class="docs-mobile-nav__label">文档目录</span>
+						<span class="docs-mobile-nav__meta">
+							<span id="docs-mobile-current" class="docs-mobile-nav__current"></span>
+							<span class="docs-mobile-nav__caret" aria-hidden="true">▾</span>
+						</span>
 					</summary>
 					<div class="docs-mobile-nav__body">
 						<nav id="docs-mobile-nav-list" class="docs-nav"></nav>
@@ -244,11 +247,49 @@ function initDocsPage() {
 
 	let activeSlug = readCurrentSlug()
 	let loadRevision = 0
+	let tocHeadings = []
+	let tocLinks = []
+	let tocRaf = 0
 
-	const updateNavs = () => {
+	const setActiveTocId = (id) => {
+		for (const link of tocLinks) {
+			if (link.getAttribute('href') === `#${id}`) {
+				link.setAttribute('aria-current', 'location')
+			}
+			else {
+				link.removeAttribute('aria-current')
+			}
+		}
+	}
+
+	const syncActiveToc = () => {
+		tocRaf = 0
+		if (!tocHeadings.length || !tocLinks.length) return
+		const threshold = 136
+		let current = tocHeadings[0]
+		for (const heading of tocHeadings) {
+			if (heading.getBoundingClientRect().top <= threshold) {
+				current = heading
+			}
+			else {
+				break
+			}
+		}
+		if (current?.id) setActiveTocId(current.id)
+	}
+
+	const scheduleTocSync = () => {
+		if (tocRaf) return
+		tocRaf = window.requestAnimationFrame(syncActiveToc)
+	}
+
+	const updateNavs = ({ scrollActive = false } = {}) => {
 		const query = filterInput.value
 		sidebarNav.innerHTML = renderSidebarNav(DOC_GROUPS, activeSlug, query)
 		mobileNav.innerHTML = renderSidebarNav(DOC_GROUPS, activeSlug, '')
+		if (scrollActive) {
+			sidebarNav.querySelector('.docs-nav__link[aria-current="page"]')?.scrollIntoView({ block: 'nearest' })
+		}
 	}
 
 	async function openDoc(slug, { pushState = false, hash = '' } = {}) {
@@ -261,7 +302,7 @@ function initDocsPage() {
 			window.history.pushState({ doc: doc.slug }, '', nextUrl)
 		}
 
-		updateNavs()
+		updateNavs({ scrollActive: true })
 		mobileDrawer.open = false
 		mobileCurrent.textContent = doc.title
 		breadcrumb.textContent = `${doc.groupLabel} · ${doc.title}`
@@ -269,6 +310,8 @@ function initDocsPage() {
 		document.title = `${doc.title} · 星河小程序 Dimina`
 		article.innerHTML = '<p class="docs-loading">正在加载文档…</p>'
 		tocEl.innerHTML = ''
+		tocHeadings = []
+		tocLinks = []
 		pagerSlot.innerHTML = ''
 
 		try {
@@ -283,6 +326,8 @@ function initDocsPage() {
 			article.innerHTML = html
 			tocEl.innerHTML = renderToc(toc)
 			tocEl.hidden = toc.length === 0
+			tocHeadings = [...article.querySelectorAll('h2[id], h3[id]')]
+			tocLinks = [...tocEl.querySelectorAll('a[href^="#"]')]
 			pagerSlot.innerHTML = renderPager(doc.slug)
 
 			void renderMermaidDiagrams(article, () => rev !== loadRevision)
@@ -298,10 +343,12 @@ function initDocsPage() {
 				const target = document.getElementById(targetId)
 				if (target) {
 					target.scrollIntoView({ block: 'start' })
+					syncActiveToc()
 					return
 				}
 			}
 			window.scrollTo({ top: 0 })
+			syncActiveToc()
 		}
 		catch (error) {
 			if (rev !== loadRevision) return
@@ -309,7 +356,30 @@ function initDocsPage() {
 		}
 	}
 
-	filterInput.addEventListener('input', updateNavs)
+	filterInput.addEventListener('input', () => updateNavs())
+
+	window.addEventListener('keydown', (event) => {
+		if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) {
+			const active = document.activeElement
+			const isEditable = active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)
+			if (!isEditable && filterInput.offsetParent !== null) {
+				event.preventDefault()
+				window.requestAnimationFrame(() => {
+					filterInput.focus()
+					filterInput.select()
+				})
+			}
+		}
+		else if (event.key === 'Escape' && document.activeElement === filterInput) {
+			if (filterInput.value) {
+				filterInput.value = ''
+				updateNavs()
+			}
+			filterInput.blur()
+		}
+	})
+
+	window.addEventListener('scroll', scheduleTocSync, { passive: true })
 
 	root.addEventListener('click', event => {
 		const copyBtn = event.target.closest('.docs-code__copy')

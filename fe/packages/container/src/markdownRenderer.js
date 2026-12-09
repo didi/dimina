@@ -380,7 +380,10 @@ export function renderMarkdown(markdown = '', options = {}) {
 			if (level === 2 || level === 3) {
 				toc.push({ level, text: plainText, id })
 			}
-			blocks.push(`<h${level} id="${escapeHtml(id)}">${inline(rawText)}</h${level}>`)
+			const anchor = (level === 2 || level === 3)
+				? `<a class="docs-heading-anchor" href="#${escapeHtml(id)}" aria-label="${escapeHtml(plainText)} 章节链接">#</a>`
+				: ''
+			blocks.push(`<h${level} id="${escapeHtml(id)}">${inline(rawText)}${anchor}</h${level}>`)
 			i++
 			continue
 		}

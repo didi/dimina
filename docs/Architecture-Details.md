@@ -2,7 +2,7 @@
 
 [文档中心](./README.md) · [架构图](./Architecture-Diagram.md) · [生命周期](./Architecture-Lifecycle.md) · [能力参考](./API-Reference.md)
 
-本文从实现角度说明 Dimina 如何把小程序源码转换为可在 Android、iOS、Harmony 和 Web 容器中加载的资源包。阅读前建议先浏览[架构总览](./Architecture-Diagram.md)。
+本文从实现角度说明 Dimina 如何把小程序源码转换为可在 Android、iOS、Harmony、Web 和 Desktop 五端容器中加载的资源包。阅读前建议先浏览[架构总览](./Architecture-Diagram.md)。
 
 ## 运行模型
 
@@ -168,9 +168,11 @@ wx.xxx()
 | Service 逻辑层 | [`fe/packages/service`](../fe/packages/service) |
 | Render 渲染层 | [`fe/packages/render`](../fe/packages/render) |
 | 内置组件 | [`fe/packages/components`](../fe/packages/components) |
-| Web 容器 | [`fe/packages/container`](../fe/packages/container) |
+| Web 容器 SDK | [`fe/packages/container-sdk`](../fe/packages/container-sdk) |
+| Web 演示容器 | [`fe/packages/container`](../fe/packages/container) |
 | Android SDK | [`android/dimina`](../android/dimina) |
 | iOS SDK | [`iOS/dimina`](../iOS/dimina) |
 | Harmony SDK | [`harmony/dimina`](../harmony/dimina) |
+| 桌面容器与 SDK | [`desktop`](../desktop) |
 
 相关内容见[生命周期](./Architecture-Lifecycle.md)和[能力参考](./API-Reference.md)。
