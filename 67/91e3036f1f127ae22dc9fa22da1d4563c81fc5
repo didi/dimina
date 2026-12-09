@@ -1,0 +1,25 @@
+fe/packages/container/src/styles/docs.scss
+  74f69858b27de55e 249-277,886-914
+fe/packages/container/src/docs.js
+  74f69858b27de55e 341-352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6791e3036f1f127ae22dc9fa22da1d4563c81fc5",
+  "prompts": {
+    "74f69858b27de55e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25959-9a77-76c1-9808-884c5af0d4d2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 759,
+      "total_deletions": 344,
+      "accepted_lines": 743,
+      "overriden_lines": 0
+    }
+  }
+}
