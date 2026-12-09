@@ -5,7 +5,7 @@ developed in [`koush/quickjs`](https://github.com/koush/quickjs). The port is
 compiled only when `DIMINA_ENABLE_QUICKJS_DEBUGGER` is enabled.
 
 `patches/quickjs.patch` targets upstream QuickJS commit
-`25197744030a9659b5a6e6f861ae78981b5fce07`. It adds the
+`1febd3c32a91a246a452428b33020a4a5ebc2c21`. It adds the
 small set of interpreter hooks and internal adapters required by the debugger.
 The remaining source files implement the DAP-compatible wire protocol and the
 POSIX TCP transport used by Harmony and prepared for future Android/iOS
