@@ -70,6 +70,30 @@ var visibility = mygo.NewEvent[bool]("desktop:visible")
 var nativeRuntimeEvent = mygo.NewEvent[runtimeEvent]("desktop:event")
 var closeRequested = mygo.NewEvent[bool]("desktop:close")
 
+const (
+	fixedViewportWidth  = 414
+	fixedViewportHeight = 736
+)
+
+type appWindowSize struct {
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+func (size appWindowSize) withDefaults(fixedViewport bool) appWindowSize {
+	width, height := 460, 780
+	if fixedViewport {
+		width, height = fixedViewportWidth, fixedViewportHeight
+	}
+	if size.Width == 0 {
+		size.Width = width
+	}
+	if size.Height == 0 {
+		size.Height = height
+	}
+	return size
+}
+
 func main() {
 	var sdkMode bool
 	for _, arg := range os.Args[1:] {
@@ -277,14 +301,14 @@ func (d *Desktop) OpenApp(ctx context.Context, appID string) error {
 		record("launch-failed", "app-package")
 		return errors.New("小程序不存在")
 	}
-	_, err = d.openProgram(ctx, *target)
+	_, err = d.openProgram(ctx, *target, appWindowSize{})
 	if err != nil {
 		record("launch-failed", "window-create")
 	}
 	return err
 }
 
-func (d *Desktop) openProgram(ctx context.Context, target miniProgram) (*appWindow, error) {
+func (d *Desktop) openProgram(ctx context.Context, target miniProgram, size appWindowSize) (*appWindow, error) {
 	openedAt := time.Now()
 	for {
 		if err := ctx.Err(); err != nil {
@@ -320,23 +344,25 @@ func (d *Desktop) openProgram(ctx context.Context, target miniProgram) (*appWind
 				return nil, ctx.Err()
 			}
 		}
-		state, err := d.createProgramWindow(target, openedAt)
+		state, err := d.createProgramWindow(target, openedAt, size)
 		d.openMu.Unlock()
 		return state, err
 	}
 }
 
 // The caller holds openMu until the new window has been published in both maps.
-func (d *Desktop) createProgramWindow(target miniProgram, openedAt time.Time) (*appWindow, error) {
+func (d *Desktop) createProgramWindow(target miniProgram, openedAt time.Time, size appWindowSize) (*appWindow, error) {
 	appID := target.AppID
 	capture := d.diagnostics.generation.Load()
 	key, storage, err := d.resources.addStorage(appID)
 	if err != nil {
 		return nil, err
 	}
+	size = size.withDefaults(target.fixedViewport)
 	win := mygo.NewWindow(mygo.WindowOptions{
 		Title: target.Name, URL: d.resources.base,
-		Width: 460, Height: 780, MinWidth: 340, MinHeight: 400, UseContentSize: true,
+		Width: size.Width, Height: size.Height,
+		MinWidth: min(size.Width, 340), MinHeight: min(size.Height, 400), UseContentSize: true,
 		TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true,
 		Hidden: true, BackgroundColor: "#fff",
 		Page: d.pageOptions(mygo.NewSession("miniapp-" + d.sessionNamespace + appID)),
@@ -396,6 +422,9 @@ func (d *Desktop) Bootstrap(ctx context.Context) (map[string]any, error) {
 		result["diagnosticsGeneration"] = state.launchCapture
 		result["runtimeApis"] = runtimeAPIs
 		result["app"] = state.app
+		if state.app.fixedViewport {
+			result["fixedViewport"] = appWindowSize{Width: fixedViewportWidth, Height: fixedViewportHeight}
+		}
 		result["resourceBaseUrl"] = d.resources.base + "packages/"
 		result["synchronousApiUrl"] = d.resources.base + "sync/" + state.storageKey
 		if d.resources.sdk != nil {

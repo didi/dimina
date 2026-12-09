@@ -27,6 +27,10 @@ namespace Dimina.Desktop
         [DataMember(Name = "appId")] public string AppId { get; set; } = "";
         [DataMember(Name = "path", EmitDefaultValue = false)] public string? Path { get; set; }
         [DataMember(Name = "name", EmitDefaultValue = false)] public string? Name { get; set; }
+        /// <summary>Initial content width in device-independent pixels (1 to 32767).</summary>
+        [DataMember(Name = "width", EmitDefaultValue = false)] public int? Width { get; set; }
+        /// <summary>Initial content height in device-independent pixels (1 to 32767).</summary>
+        [DataMember(Name = "height", EmitDefaultValue = false)] public int? Height { get; set; }
     }
     [DataContract]
     public sealed class DiagnosticsVersions

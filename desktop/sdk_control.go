@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -21,10 +22,16 @@ type sdkWindow struct {
 	Name  string `json:"name"`
 	Ready bool   `json:"ready"`
 }
+
+// Keep dimensions within the range of native coordinates after DPI scaling.
+const maxSDKWindowDimension = 32767
+
 type sdkOpenOptions struct {
-	AppID string `json:"appId"`
-	Path  string `json:"path"`
-	Name  string `json:"name"`
+	AppID  string `json:"appId"`
+	Path   string `json:"path"`
+	Name   string `json:"name"`
+	Width  *int32 `json:"width"`
+	Height *int32 `json:"height"`
 }
 type sdkWindowHost interface {
 	sdkOpen(context.Context, sdkOpenOptions) (sdkWindow, error)
@@ -98,9 +105,14 @@ func (s *sdkControl) serve(w http.ResponseWriter, r *http.Request, method string
 	case "open":
 		var options sdkOpenOptions
 		if err = decode(&options); err == nil {
-			if !appIDPattern.MatchString(options.AppID) {
+			switch {
+			case !appIDPattern.MatchString(options.AppID):
 				err = errors.New("invalid appId")
-			} else {
+			case options.Width != nil && (*options.Width < 1 || *options.Width > maxSDKWindowDimension):
+				err = fmt.Errorf("width must be an integer from 1 to %d", maxSDKWindowDimension)
+			case options.Height != nil && (*options.Height < 1 || *options.Height > maxSDKWindowDimension):
+				err = fmt.Errorf("height must be an integer from 1 to %d", maxSDKWindowDimension)
+			default:
 				ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 				defer cancel()
 				value, err = s.host.sdkOpen(ctx, options)
@@ -292,18 +304,27 @@ func (d *Desktop) sdkOpen(ctx context.Context, options sdkOpenOptions) (sdkWindo
 			return empty, err
 		}
 	}
-	entry, err := validatePackage(source)
+	pkg, err := readPackage(source)
 	if err != nil {
 		fail("app-package")
 		return empty, err
 	}
 	if options.Path == "" {
-		options.Path = entry
+		options.Path = pkg.entry
 	}
 	if strings.TrimSpace(options.Name) == "" {
 		options.Name = options.AppID
 	}
-	state, err := d.openProgram(ctx, miniProgram{AppID: options.AppID, Path: options.Path, Name: options.Name})
+	size := appWindowSize{}
+	if options.Width != nil {
+		size.Width = int(*options.Width)
+	}
+	if options.Height != nil {
+		size.Height = int(*options.Height)
+	}
+	state, err := d.openProgram(ctx, miniProgram{
+		AppID: options.AppID, Path: options.Path, Name: options.Name, fixedViewport: pkg.fixedViewport,
+	}, size)
 	if err != nil {
 		fail("window-create")
 		return empty, err

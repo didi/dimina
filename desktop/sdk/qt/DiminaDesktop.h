@@ -10,6 +10,7 @@
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <optional>
 
 namespace Dimina {
 struct Options {
@@ -32,6 +33,9 @@ public:
   void start(const Options &options);
   void openApp(const QString &appId, const QString &path = {},
                const QString &name = {});
+  // Initial content dimensions are 1 to 32767 device-independent pixels.
+  void openApp(const QString &appId, const QString &path, const QString &name,
+               std::optional<int> width, std::optional<int> height = {});
   void focus(const QString &windowId);
   void closeApp(const QString &windowId);
   void closeAll();

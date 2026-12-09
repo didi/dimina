@@ -1,0 +1,7 @@
+<view id="box" style="height:{{gridHeight}}px">
+  <view id="grid">
+    <view>One</view><view>Two</view><view>Three</view><view>Four</view>
+  </view>
+</view>
+<button wx:if="{{gridHeight}}" bindtap="inspect">Inspect grid</button>
+<view id="grid-report">{{report}}</view>

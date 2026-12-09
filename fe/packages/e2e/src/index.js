@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rename, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -84,7 +84,11 @@ export async function withMiniProgram({
 		const page = await context.newPage()
 		page.setDefaultTimeout(timeout)
 		page.on('pageerror', error => errors.push(error))
-		if (desktop) await page.addInitScript(stubDesktopHost)
+		if (desktop) {
+			const { app } = JSON.parse(await readFile(join(publicDir, appId, 'main/app-config.json'), 'utf8'))
+			const fixedViewport = app.runtimeType !== 'game' && app.resizable !== true ? { width: 414, height: 736 } : null
+			await page.addInitScript(stubDesktopHost, fixedViewport)
+		}
 		await preparePage?.(page)
 
 		const url = new URL(server.resolvedUrls.local[0])
@@ -114,7 +118,7 @@ export async function withMiniProgram({
 
 // Keep the actual desktop frontend, container and worker running in Chromium.
 // This shim replaces the native MyGo transport at the window boundary.
-function stubDesktopHost() {
+function stubDesktopHost(fixedViewport) {
 	if (window !== window.top) return
 	const url = new URL(location.href)
 	window.mygo = {
@@ -127,6 +131,7 @@ function stubDesktopHost() {
 					platform: 'windows',
 					system: 'windows',
 					arch: 'amd64',
+					...(fixedViewport && { fixedViewport }),
 					app: { appId: url.searchParams.get('appId'), name: 'Desktop test', path: url.searchParams.get('path') },
 				}
 			}

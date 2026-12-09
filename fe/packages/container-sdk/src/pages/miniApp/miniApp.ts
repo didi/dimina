@@ -2100,19 +2100,22 @@ export class MiniApp {
 	_getTabBarHeight(): number {
 		if (this.customTabBar || !this.tabBarApiVisible)
 			return 0
-		if (!this.tabBarEl)
+		const tabBar = this.tabBarEl
+		if (!tabBar)
 			return this.tabBarHeight
 
-		let height = this.tabBarEl.getBoundingClientRect().height
-		if (!height && this.tabBarEl.style.display === 'none') {
-			const oldDisplay = this.tabBarEl.style.display
-			const oldVisibility = this.tabBarEl.style.visibility
+		const measureHeight = this.parent?.shell?.fixedViewport
+			? () => tabBar.offsetHeight
+			: () => tabBar.getBoundingClientRect().height
+		let height = measureHeight()
+		if (!height && tabBar.style.display === 'none') {
+			const oldVisibility = tabBar.style.visibility
 
-			this.tabBarEl.style.visibility = 'hidden'
-			this.tabBarEl.style.display = 'block'
-			height = this.tabBarEl.getBoundingClientRect().height
-			this.tabBarEl.style.display = oldDisplay
-			this.tabBarEl.style.visibility = oldVisibility
+			tabBar.style.visibility = 'hidden'
+			tabBar.style.display = 'block'
+			height = measureHeight()
+			tabBar.style.display = 'none'
+			tabBar.style.visibility = oldVisibility
 		}
 
 		if (height > 0) {
@@ -2867,6 +2870,8 @@ export class MiniApp {
 	}
 
 	onWindowResize(opts: { success?: CallbackId } = {}): void {
+		if (this.parent?.shell?.fixedViewport) return
+
 		const onResize = this.createCallbackFunction(opts.success)
 		if (!onResize || !globalThis.addEventListener) {
 			return
@@ -2888,7 +2893,12 @@ export class MiniApp {
 	}
 
 	getMenuButtonBoundingClientRect() {
-		const rect = this.el.querySelector<HTMLElement>('.dimina-mini-app-navigation__actions')!.getBoundingClientRect()
+		const actions = this.el.querySelector<HTMLElement>('.dimina-mini-app-navigation__actions')!
+		if (this.parent?.shell?.fixedViewport) {
+			const { offsetTop: top, offsetLeft: left, offsetWidth: width, offsetHeight: height } = actions
+			return { top, left, width, height, right: left + width, bottom: top + height, x: left, y: top }
+		}
+		const rect = actions.getBoundingClientRect()
 		const appRect = this.el.getBoundingClientRect()
 		const statusBarHeight = this._getStatusBarRect().height || 0
 		const normalizedTop = this.parent?.shell?.useLayoutGeometry ? rect.top - appRect.top : statusBarHeight + 4
@@ -2921,7 +2931,7 @@ export class MiniApp {
 
 	/** Hosts call this after their viewport changes; update sync snapshots before page callbacks. */
 	notifyViewportChange(): void {
-		if (this._destroyed) return
+		if (this._destroyed || this.parent?.shell?.fixedViewport) return
 		const useLayoutGeometry = this.parent?.shell?.useLayoutGeometry
 		const activeBridge = this.navigator.top
 		const activeHostEnv = this.getHostEnvSnapshot()

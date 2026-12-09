@@ -7,7 +7,7 @@ async function consume() {
   const tauri = await TauriDimina.start()
   await node.registerApi('getNetworkType', async () => ({ networkType: 'wifi' }), { appIds: ['demo'] })
   for (const sdk of [node, tauri]) {
-    const app: DiminaWindow = await sdk.openApp({ appId: 'demo' })
+    const app: DiminaWindow = await sdk.openApp({ appId: 'demo', width: 640, height: 900 })
     await app.focus()
     await app.close()
     await sdk.dispose()

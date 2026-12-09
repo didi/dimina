@@ -67,8 +67,23 @@ async function launcher() {
 async function openMiniProgram(bootstrap) {
 	const appInfo = getAppInfo(bootstrap.app)
 	const dragRegion = document.querySelector('.desktop-window-drag-region')
-	root.replaceChildren()
+	root.replaceChildren(dragRegion)
 	root.classList.add('runtime')
+	const fixedViewport = bootstrap.fixedViewport
+	if (fixedViewport) {
+		const { width, height } = fixedViewport
+		root.style.setProperty('--desktop-viewport-width', `${width}px`)
+		root.style.setProperty('--desktop-viewport-height', `${height}px`)
+		root.classList.add('runtime--fixed')
+		document.body.classList.add('desktop-fixed-viewport')
+		const fitViewport = () => {
+			const scale = Math.min(window.innerWidth / width, window.innerHeight / height)
+			root.style.setProperty('--desktop-viewport-scale', scale)
+		}
+		fitViewport()
+		window.addEventListener('resize', fitViewport)
+		window.addEventListener('pagehide', () => window.removeEventListener('resize', fitViewport), { once: true })
+	}
 	document.title = bootstrap.app.name
 	const generation = bootstrap.diagnosticsGeneration
 	const pendingReports = new Set()
@@ -82,8 +97,13 @@ async function openMiniProgram(bootstrap) {
 	const container = createContainer({
 		mount: root,
 		shell: {
-			getStatusBarRect: () => dragRegion.getBoundingClientRect(),
+			getStatusBarRect: () => {
+				if (!fixedViewport) return dragRegion.getBoundingClientRect()
+				const { clientWidth: width, clientHeight: height } = dragRegion
+				return { top: 0, left: 0, width, height, right: width, bottom: height }
+			},
 			useLayoutGeometry: true,
+			fixedViewport: Boolean(fixedViewport),
 		},
 		launchDiagnostics: bootstrap.launchDiagnostics ? { versions: { host: desktopConfig.version }, onEvent: reportEvent } : undefined,
 		appTransitions: false,
@@ -147,9 +167,11 @@ async function openMiniProgram(bootstrap) {
 	finally {
 		if (pendingReports.size) await Promise.all(pendingReports)
 	}
-	const observer = new ResizeObserver(() => app.notifyViewportChange())
-	observer.observe(root)
-	window.addEventListener('pagehide', () => observer.disconnect(), { once: true })
+	if (!fixedViewport) {
+		const observer = new ResizeObserver(() => app.notifyViewportChange())
+		observer.observe(root)
+		window.addEventListener('pagehide', () => observer.disconnect(), { once: true })
+	}
 	await desktop.runtimeReady()
 }
 

@@ -30,7 +30,7 @@ button:focus-visible,input:focus-visible {
 button {
 	touch-action:manipulation;
 }
-#root {
+#root:not(.runtime) {
 	min-height:100vh;
 }
 .boot-message {
@@ -57,18 +57,28 @@ button {
 	--desktop-capsule-width:80px;
 	--desktop-capsule-height:28px;
 }
+.desktop-fixed-viewport {
+	overflow:hidden;
+}
+.runtime--fixed {
+	inset:50% auto auto 50%;
+	width:var(--desktop-viewport-width);
+	height:var(--desktop-viewport-height);
+	transform:translate(-50%,-50%) scale(var(--desktop-viewport-scale,1));
+	clip-path:inset(0);
+}
 .desktop-window-drag-region {
 	display:none;
 }
-.runtime + .desktop-window-drag-region {
+.runtime > .desktop-window-drag-region {
 	display:block;
-	position:fixed;
+	position:absolute;
 	inset:0 0 auto;
 	height:var(--dimina-desktop-status-bar-height);
-	z-index:1;
+	z-index:2;
 	--app-region:drag;
 }
-.runtime--game + .desktop-window-drag-region {
+.runtime--game > .desktop-window-drag-region {
 	/* Preserve the shell measurement for a mini program returning to the foreground. */
 	visibility:hidden;
 }

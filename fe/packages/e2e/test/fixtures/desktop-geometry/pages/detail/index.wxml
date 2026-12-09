@@ -1,1 +1,2 @@
 <include src="../../geometry.wxml" />
+<view id="window-resize-geometry">{{windowResizeGeometry}}</view>

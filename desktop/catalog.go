@@ -19,38 +19,47 @@ type miniProgram struct {
 	Name     string `json:"name"`
 	Path     string `json:"path,omitempty"`
 	Imported bool   `json:"imported"`
+
+	fixedViewport bool
 }
 
 var appIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,96}$`)
 
-func validatePackage(fsys fs.FS) (string, error) {
+type packageConfig struct {
+	entry         string
+	fixedViewport bool
+}
+
+func readPackage(fsys fs.FS) (packageConfig, error) {
 	b, err := fs.ReadFile(fsys, "main/app-config.json")
 	if err != nil {
-		return "", errors.New("请选择包含 main/app-config.json 的小程序编译产物目录")
+		return packageConfig{}, errors.New("请选择包含 main/app-config.json 的小程序编译产物目录")
 	}
 	var cfg struct {
 		App struct {
-			Pages   []string `json:"pages"`
-			Entry   string   `json:"entryPagePath"`
-			Runtime string   `json:"runtimeType"`
+			Pages     []string        `json:"pages"`
+			Entry     string          `json:"entryPagePath"`
+			Runtime   string          `json:"runtimeType"`
+			Resizable json.RawMessage `json:"resizable"`
 		} `json:"app"`
 	}
 	if err = json.Unmarshal(b, &cfg); err != nil {
-		return "", fmt.Errorf("invalid app-config.json: %w", err)
+		return packageConfig{}, fmt.Errorf("invalid app-config.json: %w", err)
 	}
 	if _, err = fs.Stat(fsys, "main/logic.js"); err != nil {
-		return "", errors.New("package has no main/logic.js")
+		return packageConfig{}, errors.New("package has no main/logic.js")
 	}
 	if cfg.App.Runtime == "game" {
-		return "game", nil
+		return packageConfig{entry: "game"}, nil
 	}
-	if cfg.App.Entry != "" {
-		return cfg.App.Entry, nil
+	entry := cfg.App.Entry
+	if entry == "" {
+		if len(cfg.App.Pages) == 0 {
+			return packageConfig{}, errors.New("package has no pages")
+		}
+		entry = cfg.App.Pages[0]
 	}
-	if len(cfg.App.Pages) == 0 {
-		return "", errors.New("package has no pages")
-	}
-	return cfg.App.Pages[0], nil
+	return packageConfig{entry: entry, fixedViewport: string(cfg.App.Resizable) != "true"}, nil
 }
 
 func loadCatalog(assets fs.FS, dataDir string) ([]miniProgram, error) {
@@ -71,7 +80,8 @@ func loadCatalog(assets fs.FS, dataDir string) ([]miniProgram, error) {
 		if err != nil {
 			continue
 		}
-		if _, err = validatePackage(sub); err == nil {
+		if pkg, err := readPackage(sub); err == nil {
+			app.fixedViewport = pkg.fixedViewport
 			valid = append(valid, app)
 		}
 	}
@@ -89,10 +99,12 @@ func loadCatalog(assets fs.FS, dataDir string) ([]miniProgram, error) {
 		if err != nil || json.Unmarshal(b, &app) != nil || app.AppID != dir.Name() {
 			continue
 		}
-		if _, err = validatePackage(os.DirFS(base)); err != nil {
+		pkg, err := readPackage(os.DirFS(base))
+		if err != nil {
 			continue
 		}
 		app.Imported = true
+		app.fixedViewport = pkg.fixedViewport
 		// Imported versions override a built-in with the same ID.
 		for i := len(valid) - 1; i >= 0; i-- {
 			if valid[i].AppID == app.AppID {
@@ -106,7 +118,7 @@ func loadCatalog(assets fs.FS, dataDir string) ([]miniProgram, error) {
 }
 
 func importPackage(source, dataDir string) (miniProgram, error) {
-	entry, err := validatePackage(os.DirFS(source))
+	pkg, err := readPackage(os.DirFS(source))
 	if err != nil {
 		return miniProgram{}, err
 	}
@@ -115,7 +127,7 @@ func importPackage(source, dataDir string) (miniProgram, error) {
 		sum := sha256.Sum256([]byte(source))
 		id = "local_" + hex.EncodeToString(sum[:8])
 	}
-	app := miniProgram{AppID: id, Name: filepath.Base(source), Path: entry, Imported: true}
+	app := miniProgram{AppID: id, Name: filepath.Base(source), Path: pkg.entry, Imported: true, fixedViewport: pkg.fixedViewport}
 	if b, e := os.ReadFile(filepath.Join(source, "config.json")); e == nil {
 		var meta struct {
 			AppID string `json:"appId"`
@@ -194,7 +206,7 @@ func importPackage(source, dataDir string) (miniProgram, error) {
 	if err != nil {
 		return app, err
 	}
-	if _, err = validatePackage(os.DirFS(tmp)); err != nil {
+	if _, err = readPackage(os.DirFS(tmp)); err != nil {
 		return app, err
 	}
 	if err = atomicJSON(filepath.Join(tmp, "desktop.json"), app); err != nil {

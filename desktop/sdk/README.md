@@ -86,6 +86,8 @@ const window = await dimina.openApp({
   appId: 'your-app-id',
   path: 'pages/index/index', // 可省略，使用编译配置中的入口页
   name: '我的小程序',
+  width: 640,
+  height: 900,
 })
 await window.focus()
 await window.close()
@@ -110,6 +112,8 @@ await dimina.dispose()
 ```
 
 运行时和数据路径由 Rust 宿主配置；插件在应用退出时回收进程。完整 Cargo 引用、资源打包、插件注册和权限配置见 [Tauri 接入指南](https://didi.github.io/dimina/docs.html?doc=desktop-tauri)。
+
+直接调用 Rust 客户端时，可用 `open_app_with_size(options, Some(640), Some(900))` 指定初始内容区尺寸。
 
 ## Qt
 
@@ -175,7 +179,7 @@ WPF / WinForms 的按钮事件可直接 `await OpenAppAsync()`，不需要手动
 | --- | --- | --- | --- | --- |
 | 启动容器运行时 | `Dimina.start(options)` | `Dimina.start()` | `start(options)` → `started` | `StartAsync(options)` |
 | 注册原生能力 | `registerApi(name, handler, options)` | Rust `PluginOptions.api(...)` | `registerApi(...)` → `nativeApiRegistered` | `RegisterApiAsync<TParams,TResult>(...)` |
-| 打开并等待首屏 DOM | `openApp(options)` | `openApp(options)` | `openApp(appId, path, name)` → `appOpened` | `OpenAppAsync(options)` |
+| 打开并等待首屏 DOM | `openApp(options)` | `openApp(options)` | `openApp(appId, path, name, width, height)` → `appOpened` | `OpenAppAsync(options)` |
 | 聚焦已有窗口 | `window.focus()` / `focus(id)` | 同左 | `focus(id)` | `FocusAsync(id)` |
 | 关闭指定窗口 | `window.close()` / `closeApp(id)` | 同左 | `closeApp(id)` | `CloseAppAsync(id)` |
 | 获取当前窗口列表 | `windows()` | `windows()` | `windows()` → `windowsReceived` | `WindowsAsync()` |
@@ -183,7 +187,8 @@ WPF / WinForms 的按钮事件可直接 `await OpenAppAsync()`，不需要手动
 | 关闭全部小程序窗口 | `closeAll()` | `closeAll()` | `closeAll()` | `CloseAllAsync()` |
 | 退出并回收运行时 | `dispose()` | `dispose()` / 宿主退出 | `stop()` / 析构 | `DisposeAsync()` / `Dispose()` |
 
-- 同一 SDK 实例中，同 appId 重复打开会聚焦并复用已有窗口；已进入关闭状态时，等待旧窗口关闭后创建新窗口。`path` 在新建窗口时生效；需要以不同入口重新启动时，先关闭已有窗口。
+- 同一 SDK 实例中，同 appId 重复打开会聚焦并复用已有窗口；已进入关闭状态时，等待旧窗口关闭后创建新窗口。`path`、`width` 和 `height` 在新建窗口时生效。
+- 初始窗口内容区以设备无关像素计。`width`、`height`（.NET 中为 `Width`、`Height`）分别接受 1 到 32767 的整数。省略的维度使用对应默认值，固定模式为 414×736，`resizable: true` 的小程序和小游戏为 460×780。固定模式下自定义窗口尺寸仍按 414×736 的逻辑画面等比缩放。
 - 释放 SDK 时先请求关闭窗口，再回收运行时；控制通道或页面无响应时，在有限宽限期后强制回收。宿主应等待异步释放完成；Qt 宿主可通过 `stopped` 信号确认退出。
 - 窗口标识 `id` 由运行时生成，与 appId 不同。用户点击胶囊关闭后，该 id 失效；关闭已退出的窗口是幂等操作，可通过窗口列表获取实际状态。
 - `openApp` 等待资源与首屏 DOM 就绪，失败会 reject / 发出失败信号。错误窗口可能仍用于展示原因，可通过窗口列表关闭；请求取消不等于关闭窗口。

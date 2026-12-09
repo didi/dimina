@@ -62,7 +62,16 @@ func TestSDKControlAuthenticationAndTypedOperations(t *testing.T) {
 	if res := request("GET", "diagnostics", "", auth); res.Code != 200 || !strings.Contains(res.Body.String(), "probe") {
 		t.Fatalf("cannot export diagnostics: %s", res.Body.String())
 	}
-	for _, body := range []string{`{"appId":"../other"}`, `{"appId":"demo","unknown":true}`} {
+	for _, body := range []string{
+		`{"appId":"../other"}`,
+		`{"appId":"demo","unknown":true}`,
+		`{"appId":"demo","width":0}`,
+		`{"appId":"demo","height":-1}`,
+		`{"appId":"demo","width":414.5}`,
+		`{"appId":"demo","width":32768}`,
+		`{"appId":"demo","height":32768}`,
+		`{"appId":"demo","height":2147483648}`,
+	} {
 		if res := request("POST", "open", body, auth); res.Code != 400 {
 			t.Fatalf("invalid request accepted: %s", body)
 		}
@@ -70,12 +79,18 @@ func TestSDKControlAuthenticationAndTypedOperations(t *testing.T) {
 	if len(host.calls) != 0 {
 		t.Fatal("invalid request reached host")
 	}
-	res := request("POST", "open", `{"appId":"demo","path":"pages/index","name":"Demo"}`, auth)
+	res := request("POST", "open", `{"appId":"demo","path":"pages/index","name":"Demo","width":640,"height":900}`, auth)
 	if res.Code != 200 || !strings.Contains(res.Body.String(), `"ready":true`) {
 		t.Fatalf("open failed: %s", res.Body.String())
 	}
 	if host.opened.Path != "pages/index" {
 		t.Fatal("entry path was not forwarded")
+	}
+	if host.opened.Width == nil || *host.opened.Width != 640 || host.opened.Height == nil || *host.opened.Height != 900 {
+		t.Fatal("initial window size was not forwarded")
+	}
+	if res := request("POST", "open", `{"appId":"demo","height":32767}`, auth); res.Code != 200 || host.opened.Width != nil || host.opened.Height == nil || *host.opened.Height != 32767 {
+		t.Fatalf("one dimension did not remain optional: %s", res.Body.String())
 	}
 	if res.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("control response was cacheable")

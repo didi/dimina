@@ -167,8 +167,18 @@ void Desktop::call(const QString &method, const QJsonObject &body,
 }
 void Desktop::openApp(const QString &appId, const QString &path,
                       const QString &name) {
+  openApp(appId, path, name, {}, {});
+}
+void Desktop::openApp(const QString &appId, const QString &path,
+                      const QString &name, std::optional<int> width,
+                      std::optional<int> height) {
+  QJsonObject options{{"appId", appId}, {"path", path}, {"name", name}};
+  if (width)
+    options.insert("width", *width);
+  if (height)
+    options.insert("height", *height);
   call(
-      "open", {{"appId", appId}, {"path", path}, {"name", name}},
+      "open", options,
       [this](QJsonValue value) { emit appOpened(value.toObject()); },
       [this, appId](QString message) { emit appOpenFailed(appId, message); });
 }

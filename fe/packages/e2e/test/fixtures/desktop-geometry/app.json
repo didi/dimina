@@ -1,4 +1,5 @@
 {
+  "resizable": true,
   "pages": ["pages/custom/index", "pages/normal/index", "pages/detail/index"],
   "tabBar": {
     "list": [

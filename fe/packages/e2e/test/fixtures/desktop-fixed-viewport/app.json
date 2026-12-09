@@ -1,0 +1,9 @@
+{
+  "pages": ["pages/grid/index", "pages/other/index"],
+  "tabBar": {
+    "list": [
+      { "pagePath": "pages/grid/index", "text": "Grid" },
+      { "pagePath": "pages/other/index", "text": "Other" }
+    ]
+  }
+}

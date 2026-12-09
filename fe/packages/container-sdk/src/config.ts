@@ -50,6 +50,7 @@ export function resolveShell(shell: ShellAdapter = {}): ResolvedShell {
 		getStatusBarRect: shell.getStatusBarRect ? shell.getStatusBarRect.bind(shell) : defaultGetStatusBarRect,
 		updateStatusBarColor: shell.updateStatusBarColor ? shell.updateStatusBarColor.bind(shell) : noop,
 		useLayoutGeometry: shell.useLayoutGeometry,
+		fixedViewport: shell.fixedViewport,
 	}
 }
 

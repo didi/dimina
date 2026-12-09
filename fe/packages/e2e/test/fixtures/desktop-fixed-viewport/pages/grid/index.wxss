@@ -1,0 +1,13 @@
+#box {
+  overflow: hidden;
+}
+
+#grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 28rpx;
+}
+
+#grid > view {
+  height: 90rpx;
+}

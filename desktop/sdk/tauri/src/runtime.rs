@@ -93,6 +93,20 @@ pub struct OpenAppOptions {
     pub name: String,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct OpenAppRequest {
+    app_id: String,
+    #[serde(default)]
+    path: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    width: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<i32>,
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WindowInfo {
@@ -375,6 +389,28 @@ impl Dimina {
     }
 
     pub async fn open_app(&self, options: OpenAppOptions) -> Result<WindowInfo> {
+        self.open_app_with_size(options, None, None).await
+    }
+
+    /// Opens a mini program with optional initial content dimensions in
+    /// device-independent pixels (1 to 32767).
+    pub async fn open_app_with_size(
+        &self,
+        options: OpenAppOptions,
+        width: Option<i32>,
+        height: Option<i32>,
+    ) -> Result<WindowInfo> {
+        self.open_app_request(OpenAppRequest {
+            app_id: options.app_id,
+            path: options.path,
+            name: options.name,
+            width,
+            height,
+        })
+        .await
+    }
+
+    pub(crate) async fn open_app_request(&self, options: OpenAppRequest) -> Result<WindowInfo> {
         self.call("open", Some(json!(options))).await
     }
     pub async fn windows(&self) -> Result<Vec<WindowInfo>> {

@@ -1,9 +1,9 @@
 mod runtime;
-use runtime::Result;
 pub use runtime::{
     DiagnosticsVersions, Dimina, ImportedApp, NativeApiContext, NativeApiHandler, NativeApiOptions,
     OpenAppOptions, Options, WindowInfo,
 };
+use runtime::{OpenAppRequest, Result};
 use std::{
     path::PathBuf,
     sync::{
@@ -110,8 +110,8 @@ async fn start(state: State<'_, PluginState>) -> Result<()> {
     Ok(())
 }
 #[tauri::command]
-async fn open(state: State<'_, PluginState>, options: OpenAppOptions) -> Result<WindowInfo> {
-    state.client().await?.open_app(options).await
+async fn open(state: State<'_, PluginState>, options: OpenAppRequest) -> Result<WindowInfo> {
+    state.client().await?.open_app_request(options).await
 }
 #[tauri::command]
 async fn windows(state: State<'_, PluginState>) -> Result<Vec<WindowInfo>> {

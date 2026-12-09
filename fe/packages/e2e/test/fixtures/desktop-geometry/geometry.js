@@ -3,6 +3,7 @@ function readSize(info) {
 		statusBarHeight: info.statusBarHeight,
 		screenHeight: info.screenHeight,
 		windowHeight: info.windowHeight,
+		windowWidth: info.windowWidth,
 		safeTop: info.safeArea.top,
 	}
 }
