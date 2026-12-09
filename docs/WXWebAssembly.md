@@ -1,6 +1,6 @@
 # WXWebAssembly 与 libpag
 
-[API 参考](./API-Reference.md) · [视频解码](./VideoDecoder.md) · [文件系统](./FileSystemManager.md)
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [视频逐帧解码](./VideoDecoder.md) · [本地文件缓存](./FileSystemManager.md)
 
 逻辑层在业务模块加载前安装全局 `WXWebAssembly`，用于运行 `libpag-miniprogram@4.5.85` 所需的 Wasm。Android、Harmony 的 QuickJS 和 iOS 的 JavaScriptCore 通过 WAMR 解释器执行真实 Wasm；不需要 JIT。必须同时更新 service SDK 和原生 SDK，更新编译器不能让旧容器获得执行能力。
 
@@ -22,7 +22,10 @@ const pagFile = await PAG.PAGFile.load(data)
 // 创建播放器时还需要可用的 WebGL Canvas；使用完后调用 pagFile.destroy()。
 ```
 
-把同一版本库中的 `libpag.wasm.br` 放在小程序包的 `utils/` 目录，编译器会保留 `.wasm`、`.wasm.br`、`.pag` 和 `.mp4` 的相对路径与二进制内容，包含主包、分包和 `miniprogram_npm`；无需依赖静态字符串分析。`locateFile` 返回相对于小程序包的路径；支持前导 `/`，不要使用宿主文件系统的绝对路径。也支持未压缩的 `.wasm` 和当前小程序的 `difile://` 沙箱文件。`.br` 通过 `readCompressedFile({ compressionAlgorithm: 'br' })` 解压，其他文件通过无编码的 `readFile` 读取。HTTP(S) 地址不能直接传给 Wasm API，可先下载到沙箱再加载。
+包内资源与路径规则：
+
+- **编译产物保留**：将同一版本库中的 `libpag.wasm.br` 放入小程序包 `utils/` 目录，编译器会保留 `.wasm`、`.wasm.br`、`.pag` 和 `.mp4` 的相对路径与二进制内容（含主包、分包和 `miniprogram_npm`），不依赖静态字符串分析。
+- **加载路径与解压**：`locateFile` 返回相对于小程序包的路径（支持前导 `/`），不要传宿主文件系统绝对路径；也支持未压缩 `.wasm` 和当前小程序 `difile://` 沙箱文件。`.br` 通过 `readCompressedFile({ compressionAlgorithm: 'br' })` 解压，其余走无编码 `readFile`；HTTP(S) 地址不能直接传入 Wasm API，须先下载到沙箱再加载。
 
 ## 已实现的执行契约
 
@@ -55,53 +58,27 @@ Wasm 内部的 `memory.grow` 同样会分离旧 buffer，包含增长后立即�
 
 ## 资源与生命周期
 
-Harmony 发布包开启混淆时，SDK 的 `consumer-rules.txt` 保留动态 API 方法、Worker 消息字段、WebView 代理和 Node-API 导出名称，以及资源加载的 `bridgeId` / `pagePath`。这些名称跨越字符串调用或序列化边界；被改名会导致分包加载失败、Worker 调用异常或启动遮罩不消失。增加此类接口时同时更新保留规则和 `harmony/scripts/bridge-obfuscation.test.mjs`。
-
-Harmony 的原生定时器在一次性回调执行时移除登记并释放捕获的 JS 引用，取消或销毁后由 libuv 的关闭回调释放原生内存。取帧轮询应及时清理已经结束的定时器，防止回调及其捕获对象持续累积。
-
-示例随包的 libpag 4.5.85 补丁在销毁时先停止取帧轮询，再设置 `isDestroyed`；EOF 保留未消费的尾帧及索引。在容器支持异步缓冲区分配、播放器仍在重复播放时，同一解码器提前准备下一轮的首帧，播放回卷时再接入这份独立数据。每个读取器最多额外保留一帧、8 MiB；超预算取消预取，按正常 seek 解码。暂停后的手动 seek、销毁和迟到回调不会沿用旧预取。重新构建 npm 产物或升级库时需保留补丁或确认上游已提供相应行为，并运行 `harmony/scripts/libpag-video-reader.test.mjs` 和 `harmony/scripts/libpag-buffer-pipeline.test.mjs`；这些是示例依赖补丁，不属于原生 SDK 的公开 API。
+- **Harmony 混淆保留**：发布包开启混淆时，SDK 的 `consumer-rules.txt` 保留动态 API 方法、Worker 消息字段、WebView 代理、Node-API 导出名及资源加载 `bridgeId` / `pagePath`。新增跨字符串调用或序列化边界接口时，需同步更新保留规则与 `harmony/scripts/bridge-obfuscation.test.mjs`。
+- **Harmony 定时器释放**：原生定时器在一次性回调执行时移除登记并释放捕获的 JS 引用，取消或销毁后由 libuv 关闭回调释放原生内存；取帧轮询应及时清理已结束的定时器以防回调累积。
+- **示例 libpag 补丁**：随包 libpag 4.5.85 补丁在销毁时先停止取帧轮询再设 `isDestroyed`，EOF 保留未消费尾帧及索引；容器支持异步缓冲区分配且重复播放时，同一解码器提前预取下一轮首帧（每个读取器最多额外保留 1 帧、8 MiB，超预算取消预取走正常 seek；暂停后手动 seek、销毁与迟到回调不沿用旧预取）。重建 npm 产物或升级库时需保留补丁或确认上游行为，并运行 `harmony/scripts/libpag-video-reader.test.mjs` 与 `harmony/scripts/libpag-buffer-pipeline.test.mjs`（属示例依赖补丁，非原生 SDK 公开 API）。
 
 ## Canvas 传输
 
-原生 Canvas 桥接同步返回 WebGL 查询、资源创建和像素读取结果，等待只发生在逻辑执行线程。Harmony 的 Worker 和 UI 线程通过异步回包保持可运行，并在超时或页面关闭时返回明确错误。
-
-Harmony 原生二进制通道只在 Render 明确声明协议能力并完成握手后传输 Canvas 字节；同步查询、异步发布和脚本共用 FIFO。旧前端、缺少系统接口或握手失败时选择原有链路；原生提交开始后发生失败则取消请求，避免回退重放 GPU 操作。
-
-Android / iOS 的原生 Canvas 传输需要 JSSDK 资源 73 及配套原生 SDK，编码器位于共用的 `native/canvas`。只在 Render 声明编码能力后使用 `rle32-v1`，并在节省至少 25% 时采用；不可压缩数据保留全部原始字节。Android 使用经过握手的 WebMessage ArrayBuffer 端口，iOS 使用页面独占、只消费一次的本地二进制资源。iOS 使用该资源通道是因为公开的 [WKWebView 异步脚本参数](https://developer.apple.com/documentation/webkit/wkwebview/callasyncjavascript(_:arguments:in:in:completionhandler:))不接受 Data。Android 按 [WebMessageCompat 的能力检查要求](https://developer.android.com/reference/androidx/webkit/WebMessageCompat)探测 ArrayBuffer 支持。
-
-脚本、异步纹理上传和后续查询保持 FIFO。查询返回实际 WebGL 结果；UI 线程继续处理 WebView 和回包。异步上传窗口达到 32 项或 8 MiB 时，Service 等待执行确认再继续提交；总预算为 256 项及 64 MiB。页面关闭或复用会释放待处理数据并过滤旧代次；已提交的二进制操作出错后返回错误，不回退重放。旧 Render、缺少系统能力或握手失败时保留原有通道。Android 还要求 Render 明确声明确认回包能力，防止旧版通道因缺少确认而超时。
-
-iOS 本地资源接收器只对同步查询检查提交时的截止时间。已接收的异步发布按 FIFO 执行，其单次执行超时由原生通道在出队时开始计时；排队时间超过 4.5 秒不会使发布过期并关闭整个通道。资源归属、一次性读取、页面代次及队列预算检查继续生效。此行为需要 JSSDK 74 及配套原生 SDK。
-
-JNI 对未提供的对象字段保留缺省语义，数组中的空值和显式 null 保持原样。调用方无需为了跨桥传递而补充 null 字段。
+- **同步查询与通道握手**：原生 Canvas 桥接在逻辑线程同步返回 WebGL 查询、资源创建和像素读取结果；Harmony Worker 与 UI 线程通过异步回包保持活跃并在超时或页面关闭时明确报错。Harmony 原生二进制通道仅在 Render 声明协议能力并握手成功后启用，同步查询、异步发布和脚本共用 FIFO；原生提交开始后出错即取消请求，不回退重放 GPU 操作。
+- **Android / iOS 二进制传输与编码**：需要 JSSDK 资源 73 及配套原生 SDK，编码器位于共用 `native/canvas`，仅在 Render 声明编码能力且节省至少 25% 时启用 `rle32-v1`（不可压缩数据保留原字节）。Android 走经握手的 WebMessage ArrayBuffer 端口（按 [WebMessageCompat 能力检查要求](https://developer.android.com/reference/androidx/webkit/WebMessageCompat) 探测支持），iOS 走页面独占一次性本地二进制资源（因公开 [WKWebView 异步脚本参数](https://developer.apple.com/documentation/webkit/wkwebview/callasyncjavascript(_:arguments:in:in:completionhandler:)) 不接受 `Data`）。
+- **背压预算与超时（JSSDK 74）**：脚本、异步纹理上传与后续查询保持 FIFO；异步上传窗口达 32 项或 8 MiB 时 Service 等待执行确认再提交（总预算 256 项 / 64 MiB）。页面关闭或复用会释放待处理数据并过滤旧代次，旧 Render、缺系统能力或握手失败时回退原通道（Android 额外要求 Render 声明确认回包能力）。iOS 本地资源接收器仅对同步查询检查提交截止时间，已接收异步发布在出队时开始计时单次执行超时（需 JSSDK 74 及配套原生 SDK）。JNI 保留未提供字段的缺省语义及数组空值 / 显式 `null`。
 
 ## 纹理解码与像素所有权
 
-Render 对大块 RGBA 的 RLE 恒定尾部上传合并 Base64 与 RLE 解码，使用固定 8 MiB 的浏览器 Wasm 工作区。Base64 主体按 16 字符使用 SIMD 校验与解码，最后一组严格检查填充；RLE 在完整解析所有 token、确认末尾 run 后，选择实际需要展开的行数。输出是独立副本，每次调用后清空工作区。缺少 SIMD、TextEncoder 或 Wasm 执行权限时使用原 JS 解码器，不改变 `WXWebAssembly` 的原生能力范围。
-
-同步纹理上传可以在完整校验 RLE 数据后直接消费临时解码视图，实际 WebGL 调用结束后立即清空工作区；上传异常也会恢复像素存储状态并清理数据。需要保留数据的解码接口仍返回独立副本。只有已展开前缀及省略尾部均为 alpha 255 时，上传才临时关闭 `UNPACK_PREMULTIPLY_ALPHA_WEBGL`，并在 `finally` 中恢复原值；透明像素保留原路径。不缓存前一帧像素，也不改变 GL 查询结果。
-
-原生视频帧仅在 QuickJS 返回独立持有的 ArrayBuffer 时附带 `dataOwned: true`，播放器据此省去额外复制；旧容器及共享缓冲仍执行防御性复制。解码模式 1 在解码线程生成可选的 RLE 候选包，与独立持有的 RGBA 缓冲区一同释放并计入 QuickJS 内存预算。Service 复用前逐字节核对原始像素；调用方修改数据后仍重新编码。候选登记最多 32 项，只保留弱引用。
-
-Harmony 的 NV12 转换预先计算亮度和色度输入对应的双精度值，复用约 8 KiB 的只读表；颜色矩阵的 FMA 顺序、截断及标量路径保持原样。对于 U/V 均为 128 的中性色度像素，ARM64 路径使用额外 2 KiB 的 RGBA 亮度表，其余像素沿用原公式。各平台的视频帧格式及内存边界见[视频解码说明](./VideoDecoder.md)。
-
-输入 EOS 仅表示压缩数据已送完，解码器仍可能在转换或尚未回调的输出中持有尾帧。输入结束、输出尚未结束时，前向 seek 继续排空同一解码器；只有输出 EOS 已完成且没有所需帧时才恢复异步 seek。未到达目标就结束时返回 EOF，不补帧。向后 seek、控制排队及取消沿用正常控制流程。
-
-该浏览器解码内核的 C 源码和生成脚本位于 `fe/packages/common/src/core/canvas-decode-kernel.c` 与 `fe/packages/common/scripts/build-canvas-decode.mjs`。修改 C 源码后，用具备 wasm32 后端的 LLVM clang 与 wasm-ld 重新生成字节码；普通 Vite 构建不需要这两个工具。
+- **浏览器 Wasm 解码内核**：Render 对大块 RGBA 的 RLE 恒定尾部上传合并 Base64 与 RLE 解码，复用固定 8 MiB Wasm 工作区（Base64 主体按 16 字符 SIMD 校验解码，末组严检填充；RLE 完整解析后按需展开，调用后清空工作区；缺 SIMD / `TextEncoder` / Wasm 权限时回退 JS 解码器，不改变 `WXWebAssembly` 原生范围）。C 源码与构建脚本位于 `fe/packages/common/src/core/canvas-decode-kernel.c` 和 `fe/packages/common/scripts/build-canvas-decode.mjs`（修改后需用带 `wasm32` 后端的 LLVM clang 与 `wasm-ld` 重新生成，普通 Vite 构建不需要）。
+- **零拷贝上传与像素所有权**：同步纹理上传校验完整 RLE 数据后直接消费临时解码视图，WebGL 调用结束或异常时立即恢复像素存储状态并清空工作区；需保留数据的接口仍返回独立副本。仅当展开前缀与省略尾部 alpha 均为 255 时才临时关闭 `UNPACK_PREMULTIPLY_ALPHA_WEBGL` 并在 `finally` 恢复。原生视频帧仅在 QuickJS 返回独立持有 `ArrayBuffer` 时附带 `dataOwned: true` 以省去防御性复制；解码模式 1 生成的可选 RLE 候选包（最多弱引用登记 32 项）随独立 RGBA 缓冲区释放并计入 QuickJS 内存预算，复用前逐字节核对原始像素。
+- **Harmony NV12 与 EOS 排空**：Harmony NV12 转换复用约 8 KiB 双精度只读表（保留 FMA 顺序与标量路径），ARM64 中性色度像素（U/V=128）使用额外 2 KiB 亮度表，详见[视频逐帧解码](./VideoDecoder.md)。输入 EOS 仅表示压缩数据送完，输出未结束时前向 seek 继续排空同一解码器，仅输出 EOS 完成后仍缺目标帧时才恢复异步 seek；未达目标即结束返回 EOF 不补帧。
 
 ## 缓冲区与帧调度
 
-Service 与 Render 协商私有异步缓冲区能力，预分配始终等待实际 GL 创建结果；公共 `createBuffer()` 仍同步返回，缺少能力的容器保留原路径。异步分配最多为 16 个活动请求准备当前对象，并另保留两个未来空缓冲区，保留实际 `null`，失败不重放创建，取消或上下文变化后释放未使用对象。未来对象不提前生成视频帧。
-
-全局播放器所有者只在串行 Wasm 队列内设置和清理；异步准备通过管理器、工厂和读帧器显式传递所有者，避免不同播放器之间互相改写挂起的 Wasm 操作。
-
-异步 WebGL 缓冲区分配在成功、返回 null 与失败后，解除任务闭包对资源及 Promise 完成函数的捕获。Render 根据 WebGL1 绑定及 VAO 引用确认缓冲区已删除且不再被 GPU 容器引用后，通过已有反馈附带释放确认，每次最多 128 条。Service 将代理移入弱引用索引，增量清理已回收的记录；调用方仍持有的对象保留身份、自定义属性及删除后的 GL 错误语义。非当前 VAO 持有的缓冲区继续强引用；缺少 WeakRef、绑定关系不明确或使用呈现上下文时保留原有路径。
-
-原生取帧转换先接管像素缓冲区，再创建结果对象。QuickJS 在自动回收预算中计入即将接管的容量，失败时恢复原有预算及配置方式；释放容量后保留已学习到的自动回收预算，并为硬内存上限保留一半剩余空间，显式设置的 GC 阈值优先。
-
-原生 Canvas 在同页 Render 声明 `animationFrameStream: 1` 后提供私有 RAF 订阅，最多保留 4 个未确认回调。达到上限后等待确认并申请新的浏览器 RAF，不补发旧帧。应用或页面隐藏时取消订阅，恢复后通过新的请求标识过滤迟到回调；暂停、销毁和页面卸载释放订阅。
-
-Harmony 的私有硬件帧订阅由 `OH_NativeVSync` 回调驱动含视频 PAG；公开 `requestAnimationFrame()` 仍使用浏览器时钟。每个订阅最多有四个未确认回调，暂停、隐藏和销毁会取消订阅，迟到回调受订阅代次及所有者存活状态保护。其他平台或原生能力不可用时保留浏览器路径；素材源时钟、播放进度和 WebGL 结果保持原样。
+- **私有异步 WebGL 缓冲区**：Service 与 Render 协商启用，预分配等待真实 GL 创建结果（公共 `createBuffer()` 仍同步返回）；最多为 16 个活动请求准备当前对象并另留 2 个未来空缓冲区（不提前生成视频帧），取消或上下文变化时释放未用对象。全局播放器所有者仅在串行 Wasm 队列内设清，异步准备显式传递所有者避免串扰。
+- **代理回收与 QuickJS 内存预算**：异步分配完成后解除闭包捕获；Render 确认缓冲区已删且不再被 WebGL1 绑定 / VAO 引用后经反馈附带释放确认（每次最多 128 条），Service 将代理移入弱引用索引增量清理（非当前 VAO 持有的缓冲区继续强引用）。原生取帧先接管像素缓冲区再创建结果对象，QuickJS 在自动回收预算中计入待接管容量（失败恢复原预算，为硬上限预留一半空间，显式 GC 阈值优先）。
+- **RAF 帧流与 Harmony 硬件 VSync**：原生 Canvas 在 Render 声明 `animationFrameStream: 1` 后提供私有 RAF 订阅（最多 4 个未确认回调，超限等待确认不补发旧帧，隐藏/暂停/销毁时取消并通过新请求标识过滤迟到回调）。Harmony 由 `OH_NativeVSync` 驱动含视频 PAG 的私有硬件帧订阅（公开 `requestAnimationFrame()` 仍走浏览器时钟），最多 4 个未确认回调，受代次与所有者存活保护，不可用时回退浏览器路径。
 
 ## 性能边界
 

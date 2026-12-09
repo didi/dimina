@@ -1,6 +1,6 @@
 # 视频逐帧解码
 
-[API 参考](./API-Reference.md) · [文件系统](./FileSystemManager.md)
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [本地文件缓存](./FileSystemManager.md) · [WXWebAssembly](./WXWebAssembly.md)
 
 `wx.createVideoDecoder()` 在 Android、iOS、Harmony 的原生容器中提供逐帧视频解码。需要同时更新 service SDK 和原生 SDK；现有发布包不会因为更新编译器而获得该能力。Web 使用浏览器的 WebCodecs，使用前通过 `wx.canIUse('createVideoDecoder')` 检查。
 
@@ -37,9 +37,11 @@ Android、iOS 的新版原生 SDK 也以二进制交付视频帧：Android 将�
 
 Android 的 YUV 转换在 C++ 中同步读取解码器的直接缓冲区，复用平面步幅和相邻像素的色度计算，保留裁切、BT.601 / BT.709、全范围 / 有限范围的原有字节结果。JNI 校验 position、limit、步幅和最后一个采样位置，输出独立的 RGBA 字节；非直接缓冲区保留 Kotlin 路径。iOS 使用 Accelerate 交换 BGRA 通道，正确处理源行填充并保留 alpha。解码器仍最多预取两帧，已返回的缓冲区在后续取帧、seek、stop 和 remove 后保持独立有效。
 
-支持 `on` / `off` 多监听及 `start`、`stop`、`seek`、`ended` 事件。`ended` 在最后一帧取出后、下一次取帧时触发一次；`seek` 或重新 `start` 后可再次触发。暂不发送 `bufferchange`。原生解码器内部最多预取两帧；Web 在两帧就绪后暂停提交输入，浏览器解码重排和异步像素复制合计最多保留八个输出帧。每个小程序最多保留四个解码器；单帧不超过 2,097,152 像素，单边不超过 4096。超过限制会报错，不会隐式缩放。`remove` 立即使对象失效，未完成的控制操作不能恢复该对象。小程序销毁或重启时资源也会释放；Web 页面卸载也会移除所属解码器。
+事件、配额与生命周期控制：
 
-`stop()` 可以取消尚未完成的 `start()`，被取消的 Promise 会拒绝；旧控制回复不会恢复播放状态。停止完成后可以重新 `start()`。iOS 的停止和移除操作会取消正在进行的远程下载。
+- **事件与预取上限**：支持 `on` / `off` 多监听及 `start`、`stop`、`seek`、`ended` 事件（暂不发送 `bufferchange`）。`ended` 在最后一帧取出后的下一次取帧触发一次，`seek` 或重新 `start` 后可再次触发。原生解码器内部最多预取 2 帧；Web 在 2 帧就绪后暂停提交输入，浏览器解码重排和异步像素复制合计最多保留 8 个输出帧。
+- **资源配额与销毁**：每个小程序最多保留 4 个解码器；单帧不超过 `2,097,152` 像素，单边不超过 `4096`，超限直接报错而不隐式缩放。`remove()` 立即使对象失效且未完成的控制操作不能恢复；小程序销毁/重启及 Web 页面卸载会自动释放资源。
+- **取消语义**：`stop()` 可取消尚未完成的 `start()`（被取消的 Promise 拒绝，旧控制回复不会恢复播放状态），停止完成后可重新 `start()`；iOS 的 `stop()` / `remove()` 同步取消进行中的远程下载。
 
 ## 性能与兼容性
 

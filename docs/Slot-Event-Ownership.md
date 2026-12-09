@@ -1,5 +1,7 @@
 # 插槽事件归属
 
+[文档中心](./README.md) · [运行时行为参考](./Runtime-Behavior-Review.md) · [实现细节](./Architecture-Details.md)
+
 ## 归属规则
 
 插槽中的节点属于声明它的页面或组件。即使节点显示在另一个组件内部，事件处理函数仍在声明者实例上执行。

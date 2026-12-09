@@ -12,9 +12,13 @@ pnpm install
 pnpm dev
 ```
 
-打开 Web 演示，在顶部切换「AI 创建」，或点击手机应用列表中的「用 AI 创建小程序」。工作区使用演示中原有的手机预览，切换组件演示和 AI 创建不会跳转页面；可通过 `/?workspace=generator` 直接进入。旧的 `/generator.html` 地址自动跳转到这个工作区。在「模型连接」中选择接口协议，填写自己的模型接口地址、模型名称和访问令牌，然后描述需求。模型服务或网关需允许示例站点跨域访问。
+打开 Web 演示，在顶部切换「AI 创建」，或点击手机应用列表中的「AI 创建」。工作区复用演示中的手机预览，切换组件演示和 AI 创建不会跳转页面；也可通过 `/?workspace=generator` 直接进入（旧地址 `/generator.html` 会自动跳转）。在「模型连接」中选择接口协议，填写模型接口地址、模型名称和访问令牌后即可描述需求；模型服务或网关需允许示例站点跨域访问。
 
-工作区支持继续对话修改、取消、源码编辑后重新编译、导入/导出完整源码工程、打开本地应用、恢复上一版和删除。源码及编译产物保存在 IndexedDB；应用运行数据单独保存。生成的小程序会显示在演示应用列表中。离开 AI 工作区时取消生成并释放预览，重新进入时从本地恢复；模型配置和源码草稿在本次页面内保留。只有编译、首屏渲染和保存成功后才替换当前版本，启动期间的存储写入先暂存，失败时保留原应用。
+工作区能力与状态保护：
+
+- **完整编辑闭环**：支持继续对话修改、取消、源码编辑后重新编译、导入/导出完整源码工程、打开本地应用、恢复上一版和删除。
+- **本地存储隔离**：源码与编译产物保存在 IndexedDB，应用运行数据单独保存，生成的小程序会显示在演示应用列表中。
+- **原子提交与切换恢复**：离开 AI 工作区时取消生成并释放预览，重新进入时从本地恢复，模型配置与源码草稿在本次页面内保留。只有编译、首屏渲染和保存全部成功后才替换当前版本；启动期间的存储写入先暂存，失败时保留原应用。
 
 生成、自动修复、本地编译、启动和保存状态会同步显示在模拟器中，完成后自动进入小程序预览。停止或失败时显示对应提示；已有小程序时，可点击「返回小程序」继续使用上一个已保存版本。
 
@@ -161,7 +165,9 @@ pnpm --filter @dimina/generator exec playwright install chromium
 pnpm --filter @dimina/generator test:browser
 ```
 
-浏览器回归使用真实发布构建、真实 Wasm 编译器和真实运行容器，只拦截外部模型响应。覆盖 Chat Completions 基础地址接入、Anthropic Messages、自定义网关、按钮、输入、条件与循环、本地模块、数据持久化、刷新后重开、断网运行、自动修复、版本恢复、失败编辑保留旧版、隔离及移动端布局。可通过 `DIMINA_CHROME_PATH` 指定已安装的 Chromium，通过 `DIMINA_TEST_ARTIFACTS` 指定截图目录。
+浏览器回归使用真实发布构建、真实 Wasm 编译器和真实运行容器，仅拦截外部模型响应：
 
-子路径验证：以 `GITHUB_ACTIONS=1 pnpm --filter @dimina/container build` 生成 `/dimina/` 构建，再使用 `DIMINA_TEST_BASE=/dimina/ pnpm --filter @dimina/generator test:browser`。模型输出质量、真实服务的鉴权/CORS、Firefox/Safari 和原生端需要另行验证。
+- **覆盖场景**：Chat Completions 基础地址接入、Anthropic Messages、自定义网关、按钮、输入、条件与循环、本地模块、数据持久化、刷新后重开、断网运行、自动修复、版本恢复、失败编辑保留旧版、沙箱隔离及移动端布局。
+- **环境覆盖**：可通过 `DIMINA_CHROME_PATH` 指定已安装的 Chromium，通过 `DIMINA_TEST_ARTIFACTS` 指定截图目录。
+- **子路径验证**：先执行 `GITHUB_ACTIONS=1 pnpm --filter @dimina/container build` 生成 `/dimina/` 构建，再执行 `DIMINA_TEST_BASE=/dimina/ pnpm --filter @dimina/generator test:browser`。模型输出质量、真实服务的鉴权/CORS、Firefox/Safari 和原生端需另行验证。
 

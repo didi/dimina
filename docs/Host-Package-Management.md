@@ -1,6 +1,8 @@
 # 宿主管理小程序版本与胶囊
 
-Android、iOS、Harmony 提供宿主 SDK 接口，供 App 自行下载、安装及选择小程序版本。对应 #336：
+[文档中心](./README.md) · [小程序包更新说明](./MiniProgram-Update.md) · [小程序接入指南](./MiniProgram-Integration.md)
+
+Android、iOS、Harmony 提供宿主 SDK 接口，供 App 自行下载、安装及选择小程序版本（对应 #336）：
 
 | 需求 | Dimina 接口 |
 | --- | --- |
@@ -29,9 +31,11 @@ main/logic.js
 {"appId":"demo","name":"业务页面","path":"pages/index/index","versionCode":1,"versionName":"1.0.0"}
 ```
 
-安装前校验 appId、非负整数版本号及必要文件，先在临时目录解压，再发布；校验失败保留旧包。支持首次安装、升级、同版本替换和降级，安装器不会主动删除源 ZIP；请将它放在独立的宿主下载目录，不要放入被替换的安装目录。SDK 会写入 `hostManaged: true`，使完整的宿主管理包不被较高版本的内置底包覆盖；文件缺失时仍可触发原有恢复流程。
+安装校验与生命周期边界：
 
-安装会关闭该 appId 的运行实例并清理旧的待更新包，保留 Storage 和用户文件。安装完成后由宿主显式启动，不自动跳转页面。安装期间不要启动同一小程序；新启动请求会被拒绝。完全由宿主管理版本时，请不要配置 `updateManifestUrl`，避免同时启用远程更新；需要恢复普通底包策略时可先调用 `uninstallMiniProgram`（默认保留用户数据）。
+- **校验与原子替换**：安装前校验 `appId`、非负整数版本号及必要文件，先在临时目录解压再发布；校验失败时保留旧包。支持首次安装、升级、同版本替换和降级；安装器不会主动删除源 ZIP，请将其放在独立的宿主下载目录，不要放入被替换的安装目录。
+- **宿主管理标记**：SDK 会写入 `hostManaged: true`，使完整的宿主管理包不被较高版本的内置底包覆盖（文件缺失时仍可触发原有恢复流程）。
+- **运行态与远程更新边界**：安装会关闭该 `appId` 的运行实例并清理旧的待更新包，保留 Storage 和用户文件；完成后由宿主显式启动，不自动跳转页面。安装期间发起同一小程序的启动请求会被拒绝。完全由宿主管理版本时，请勿配置 `updateManifestUrl`；需恢复普通底包策略时可先调用 `uninstallMiniProgram`（默认保留用户数据）。
 
 ## Android
 
@@ -78,11 +82,15 @@ const info = await manager.installMiniProgram('demo', zipPath)
 
 ## 胶囊边界
 
-胶囊默认显示。这是 SDK 全局启动配置，应在创建小程序页面前设置，不作为运行中动态显隐 API。隐藏后，使用默认导航栏的栈底页面会显示返回箭头，点击返回宿主（由其他小程序打开时返回上一个小程序）；子页面仍返回上一页。自定义导航栏页面需由宿主或业务提供退出入口，可使用既有 `closeMiniProgram` 或 `hideMiniProgram`。该配置只隐藏胶囊，不隐藏导航栏，不改变页面的系统安全区或 `getMenuButtonBoundingClientRect` 几何结果。
+- **全局启动配置**：胶囊默认显示，属于 SDK 全局启动配置，应在创建小程序页面前设置，不作为运行中动态显隐 API。
+- **隐藏后的返回行为**：隐藏后，使用默认导航栏的栈底页面会显示返回箭头，点击返回宿主（由其他小程序打开时返回上一个小程序），子页面仍返回上一页；自定义导航栏页面需由宿主或业务自行提供退出入口（可使用既有 `closeMiniProgram` 或 `hideMiniProgram`）。
+- **布局不变**：该配置只隐藏胶囊，不隐藏导航栏，不改变页面系统安全区或 `getMenuButtonBoundingClientRect` 几何结果。
 
 ### 胶囊背景色
 
-未显式配置时，胶囊跟随页面的 `navigationBarTextStyle` 和 `wx.setNavigationBarColor`：黑色前景使用 60% 不透明度的白色底色，白色前景使用 15% 不透明度的黑色底色。Web、Android、iOS 和 Harmony 使用相同的默认规则。宿主可在首次启动小程序前设置全局胶囊底色，显式设置会覆盖自动底色。下面三种写法都使用约 50% 不透明度的白色。透明度作用于填充色，图标、边框和点击区域保持原有行为。Android 和 iOS 在填充色不透明时保留默认阴影；半透明或全透明时不绘制阴影，避免底色叠加变暗。
+未显式配置时，胶囊跟随页面的 `navigationBarTextStyle` 和 `wx.setNavigationBarColor`：黑色前景使用 60% 不透明度的白色底色，白色前景使用 15% 不透明度的黑色底色（Web、Android、iOS、Harmony 规则一致）。宿主可在首次启动小程序前设置全局胶囊底色覆盖自动底色；透明度仅作用于填充色，图标、边框和点击区域不变。Android 与 iOS 在填充色不透明时保留默认阴影，半透明或全透明时不绘制阴影，避免底色叠加变暗。
+
+以下三种写法均使用约 50% 不透明度的白色：
 
 - Android 在初始化 SDK 的 `DiminaConfig.Builder` 上调用 `.setCapsuleBackgroundColor(0x80FFFFFF.toInt())`，参数是 ARGB 颜色整数。
 - iOS 在主线程设置 `DMPAppManager.sharedInstance().capsuleBackgroundColor = UIColor.white.withAlphaComponent(0.5)`。Objective-C 可在 `DMPObjCManager.shared` 上设置同名属性。

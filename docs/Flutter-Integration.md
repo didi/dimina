@@ -1,5 +1,7 @@
 # Flutter 宿主接入 Dimina
 
+[文档中心](./README.md) · [Flutter 示例工程](../examples/flutter/README.md) · [小程序接入指南](./MiniProgram-Integration.md)
+
 本文说明如何在现有 Flutter 应用的原生壳中接入 Dimina Android、iOS 和 Harmony SDK。代码片段用于说明宿主需要建立的通道、导航、资源和生命周期契约；可运行实现见 [Flutter 三端接入示例](../examples/flutter/README.md)。
 
 ## 接入模型
@@ -237,9 +239,10 @@ final class DiminaFlutterHost {
 }
 ```
 
-iOS 的 vConsole 仅由 `isDebugMode` 决定，Debug 编译不会强制开启。再次调用 `appWithConfig` 获取同一 appId 时，会同步传入的 `isDebugMode`；持有实例的宿主也可以在启动前调用 `app.setDebugMode(true)` 或 `app.setDebugMode(false)`。该设置用于后续创建的 Service 和页面，不会重载已运行或后台保留的小程序；需要整次运行统一切换时，先 `await app.closeMiniProgram()`，再按新配置打开。
+iOS 调试与关闭注意事项：
 
-`DMPApp.closeMiniProgram()` 会先走导航和 App/Page 隐藏链路，再销毁运行时；不要用 `app.destroy()` 代替可见小程序的正常关闭。
+- **vConsole 控制**：iOS 的 vConsole 仅由 `isDebugMode` 决定，Debug 编译不会强制开启。再次调用 `appWithConfig` 获取同一 `appId` 时会同步传入的 `isDebugMode`，持有实例的宿主也可在启动前调用 `app.setDebugMode(true | false)`。该设置作用于后续创建的 Service 和页面，不会重载已运行或后台保留的小程序；如需整次运行统一切换，先 `await app.closeMiniProgram()` 再按新配置打开。
+- **正常关闭方式**：`DMPApp.closeMiniProgram()` 会先走导航和 App/Page 隐藏链路，再销毁运行时；不要用 `app.destroy()` 代替可见小程序的正常关闭。
 
 ### Channel 回调
 

@@ -1,5 +1,7 @@
 # 地图接入与 provider 扩展
 
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [原生组件承载后端](./Native-Component-Backend.md)
+
 移动端接入地图**原生 SDK**：Android、iOS、HarmonyOS 首个 provider 为高德；Web 使用高德 JS API 2.0。厂商依赖为可选接入，核心容器不强制依赖高德。小程序使用同一套 `map` 和 `wx.createMapContext()`。
 
 ## 架构与扩展约定
@@ -14,11 +16,11 @@
 | 地图 provider | 转换厂商属性和命令，创建并释放 SDK 实例 |
 | 集成应用 | 注册 provider、提供平台 Key、确认隐私授权、声明定位权限 |
 
-原生接口分别位于 Android `map/MapProvider.kt`、iOS `Map/DMPMapProvider.swift`、HarmonyOS `Map/DMPMapProvider.ets`。接口包含 `create`、`update`、`invoke`、`destroy` 和 `ready/event/error` 回调，Android 另有 `resume/pause`，Harmony 的可选 `detach` 用于释放重建中的原生节点并保留地图状态。SDK 可接收命令后才能报告 ready；初始化失败应释放部分创建的资源。所有原生接口在 UI 线程调用，销毁应可重复执行。
+原生扩展约定：
 
-接入其他地图 SDK 时，实现对应平台接口并通过 `MapProviders` / `DMPMapProviders` 注册和选择即可。无需修改 Map.vue、Service、编译器或小程序。注册表只影响随后创建的地图，已有实例保持其 provider。厂商对象和 Key 不经过小程序桥接。
-
-`update` 接收完整属性快照，适配器只应用发生变化的字段，避免无关 setData 重置用户拖动位置或命令新增的标记。`invoke` 返回命令结果；不支持的方法必须失败，不能返回伪成功。
+- **接口位置与生命周期**：分别位于 Android `map/MapProvider.kt`、iOS `Map/DMPMapProvider.swift`、HarmonyOS `Map/DMPMapProvider.ets`，包含 `create`、`update`、`invoke`、`destroy` 与 `ready` / `event` / `error` 回调（Android 另有 `resume` / `pause`，Harmony 可选 `detach` 用于释放重建中的原生节点并保留地图状态）。SDK 可接收命令后才能报告 ready，初始化失败应释放已创建资源；所有原生接口在 UI 线程调用，销毁须可重复执行。
+- **扩展其他厂商**：实现对应平台接口并通过 `MapProviders` / `DMPMapProviders` 注册即可，无需改动 `Map.vue`、Service、编译器或小程序。注册表仅影响随后创建的地图，已有实例保持原 provider；厂商对象与 Key 不经过小程序桥接。
+- **增量更新与失败语义**：`update` 接收完整属性快照，适配器只应用变化字段，避免无关 `setData` 重置用户拖动位置或命令新增标记；`invoke` 返回命令结果，不支持的方法必须失败，不能返回伪成功。
 
 ## Android
 
@@ -73,7 +75,7 @@ Android 使用仓库现有的原生组件兼容路径：原生组件层位于透
 - 原生 cover-view / cover-image 的层级高于地图，不依赖挂载先后顺序。
 - 页面清理时销毁地图；Activity 前后台切换及地图隐藏时同步暂停/恢复。
 
-这条兼容路径有明确限制：**地图及其 DOM 祖先背景必须透明**，否则 WebView 中的不透明背景仍会盖住下方原生地图。应把页面背景设在宿主容器，或放在地图区域之外的兄弟节点。它不等同于任意 CSS 的完整同层合成；旋转/斜切 transform、复杂 mask、圆角祖先裁剪、CSS 动画位移和多个原生组件的任意 CSS stacking context 不在支持范围。升级或更换系统 WebView 后仍需真机验证合成、滚动与触摸；单元测试不能证明 GPU 合成效果。
+> **兼容路径限制**：**地图及其 DOM 祖先背景必须透明**，否则 WebView 中的不透明背景会遮挡下方原生地图。应把页面背景设在宿主容器或地图区域之外的兄弟节点。该路径不等同于任意 CSS 的完整同层合成：旋转/斜切 `transform`、复杂 `mask`、圆角祖先裁剪、CSS 动画位移和多个原生组件的任意 CSS stacking context 不在支持范围。升级或更换系统 WebView 后仍需真机验证合成、滚动与触摸，单元测试不能证明 GPU 合成效果。
 
 ## iOS
 
@@ -147,9 +149,11 @@ VITE_AMAP_PRIVACY_CONSENT=true
 
 最后一项表示你同意在本地演示中使用高德地图服务；未同意时保留 false。保存后重启 Web 开发服务，进入“基础组件演示 → Map”。生产部署可改用 `VITE_AMAP_SERVICE_HOST=https://你的域名/_AMapService`，并在服务端配置安全密钥。所有 `VITE_` 变量会进入前端产物，`.env.local` 仅避免误提交，不会把它们变成服务端秘密。
 
-演示入口会将配置安装到每个 pageFrame，缺少 Key 或授权时显示对应原因，不请求地图服务；不会因 `serviceHost` 和 `securityJsCode` 为空阻止加载。演示已提供 `getLocation`：点击“回到我的位置”时按需加载高德定位插件，请求一次定位并转换为 GCJ-02；不使用 IP 城市定位兜底。定位要求浏览器授权及安全上下文（HTTPS 或 localhost），加载插件和定位合计最多等待 10 秒；页面销毁后忽略晚到结果。接口说明见[高德 Web 定位文档](https://lbs.amap.com/api/javascript-api-v2/guide/services/geolocation)。生产宿主应通过自己的授权流程提供 `authorize`，不要照搬本地演示的固定授权开关。
+演示入口的默认行为与定位说明：
 
-pageFrame 产物也用于原生 SDK，因此演示配置仅在 Web 容器设置 `mapRenderer=web` 后生效，原生端仍使用原生 provider。已有的宿主自定义配置优先。
+- **配置注入**：入口会将配置安装到每个 `pageFrame`，缺少 Key 或未同意隐私授权时直接提示原因，不请求地图服务；不会因 `serviceHost` 和 `securityJsCode` 为空而阻止加载。
+- **演示定位**：点击「回到我的位置」时按需加载高德定位插件，请求一次定位并转换为 GCJ-02（不使用 IP 城市定位兜底），要求浏览器授权及安全上下文（HTTPS 或 `localhost`），加载插件与定位合计最多等待 10 秒，页面销毁后忽略晚到结果（见[高德 Web 定位文档](https://lbs.amap.com/api/javascript-api-v2/guide/services/geolocation)）。生产宿主应接入真实授权流程提供 `authorize`，不要照搬本地演示开关。
+- **Web 与原生隔离**：`pageFrame` 产物也用于原生 SDK，因此演示配置仅在 Web 容器设置 `mapRenderer=web` 后生效，原生端继续使用原生 provider；已有的宿主自定义配置优先。
 
 ### 集成自己的 Web 宿主
 
@@ -212,23 +216,12 @@ MapContext 使用 GCJ-02 坐标。屏幕坐标以地图左上角为原点，单�
 | eraseLines | 按 `polyline` 的 `id` 和线段索引 `index` 从起点擦除或置灰到 `point` |
 | setLocMarkerIcon | `iconPath` 设置定位标记图标。省略或传空字符串恢复默认标记 |
 
-动画默认持续 1000ms，0 表示立即到达终点。translateMarker 未设置 moveWithRotate 且未开启 autoRotate 时，旋转和平移分别使用 duration；其他情况同时执行。moveAlong 按各段实际距离分配时间，动画结束后返回 success/complete；translateMarker 在成功结束后额外执行 animationEnd。删除、替换标记、再次移动同一标记、原生页面暂停/卸载或销毁地图会取消旧动画，通过 fail/complete 结束旧调用，不触发 animationEnd。
+### 动画、事件与标记行为细节
 
-moveAlong 设置正数 precision 时，按行进距离触发 interpolatepoint，包含 `{markerId,longitude,latitude,animationStatus}`；animationStatus 为 interpolating 或 complete。事件频率受显示帧率限制，不补发同一帧跨过的每一个距离刻度。未设置 precision 时不发送插值事件。
-
-弧线在渲染层按 Mercator 坐标一次采样，四端使用相同路径。非零 angle 优先于 pass；同 ID 替换，独立于 polyline 属性。当前不支持跨日界线的弧线、Mercator 极区或共线的三个点，这些输入通过 fail 返回错误。
-
-动画在各端地图实例内执行，不逐帧跨 Service/Render/Native 桥发送坐标。路径距离在启动时计算，逐帧通过二分查找定位路段。命令队列保持启动顺序，动画期间允许读取、更新和删除标记；超时计入动画时长。每次操作结束即移除取消监听，避免长时间使用地图时积累已经完成的回调。
-
-四端派发 tap、markertap、callouttap、regionchange、rendersuccess、error。regionchange 包含 begin/end、centerLocation、scale；不能识别来源时 causedBy 为 update。Web 另有 updated。标记 id 可省略；显式 id 为唯一整数，建议限定在 32 位范围，支持 0 和负数。无 ID 标记独立保存，不占用数字 ID；点击与气泡事件不返回 markerId。addMarkers 默认替换同 ID 标记、追加无 ID 标记，clear=true 替换全量；修改 markers 属性也替换全量。removeMarkers 仅删除指定的显式 ID，无 ID 标记通过属性全量更新或 clear 清理。Harmony 节点重建保留两类标记。
-
-`eraseLines` 的 `clear: true` 会隐藏已擦除段，默认将该段置灰。擦除状态随地图实例保存，`polyline` 属性实际变化时重置。可用 `wx.createSelectorQuery().select('#map').context(callback).exec()` 获取同一地图的 MapContext。
-
-图片图层和定位图标接受网络图片及 DMCC 已打包的图片。移动端也可读取本小程序的虚拟文件路径。Web 可使用当前页面可读取的 `blob:` URL。
-
-`initMarkerCluster`、`on` 的聚合及图层事件，以及 `addCustomLayer`、`removeCustomLayer`、`addVisualLayer`、`removeVisualLayer`、`executeVisualLayerCommand` 仍待接入。个性化和可视化图层的标识由具体地图服务商提供。
-
-原生气泡使用 SDK 默认样式，`callout.display` 的 ALWAYS、多气泡和富文本未实现。Web InfoWindow 同时显示一个气泡。卫星、路况、室内地图、地图 POI 和截图仍有能力缺口。保留的组件属性声明不代表对应能力已经实现。
+- **标记动画（`translateMarker` / `moveAlong`）**：默认持续 `1000ms`（`0` 表示立即到达终点），在各端地图实例内本地执行，不逐帧跨桥发送坐标；路径距离在启动时预计算并逐帧二分定位路段。`translateMarker` 未设置 `moveWithRotate` 且未开启 `autoRotate` 时旋转和平移各用 `duration`，其余情况同时执行；成功结束后额外触发 `animationEnd`。`moveAlong` 按段距分配时间，设置正数 `precision` 时按行进距离触发 `interpolatepoint`（`{ markerId, longitude, latitude, animationStatus }`，受帧率限制不补发单帧跨过的刻度）。删除/替换标记、重复移动同一标记、原生页面暂停/卸载或销毁地图会取消旧动画并通过 `fail` / `complete` 结束（不触发 `animationEnd`）。命令队列保持启动顺序，动画期间允许读写/删除标记，超时计入动画时长，操作结束即移除取消监听。
+- **弧线与擦除**：弧线在渲染层按 Mercator 坐标一次采样，四端路径一致；非零 `angle` 优先于 `pass`，同 ID 替换且独立于 `polyline` 属性；跨日界线、Mercator 极区或三点共线通过 `fail` 报错。`eraseLines` 传 `clear: true` 隐藏已擦除段，默认置灰；擦除状态随实例保存，`polyline` 属性实际变化时重置。可用 `wx.createSelectorQuery().select('#map').context(cb).exec()` 获取同一地图的 `MapContext`。
+- **事件与标记 ID**：四端派发 `tap`、`markertap`、`callouttap`、`regionchange`、`rendersuccess`、`error`（`regionchange` 含 `begin` / `end`、`centerLocation`、`scale`，无法识别来源时 `causedBy` 为 `update`；Web 另有 `updated`）。标记 `id` 可省略，显式 `id` 为唯一整数（建议 32 位范围，支持 0 和负数）；无 ID 标记独立保存，点击与气泡事件不返回 `markerId`。`addMarkers` 默认替换同 ID 标记、追加无 ID 标记，`clear: true` 或更新 `markers` 属性替换全量；`removeMarkers` 仅删显式 ID；Harmony 节点重建保留两类标记。
+- **图片来源与待接入能力**：图片图层和定位图标支持网络图、DMCC 打包图、移动端本小程序虚拟路径及 Web 页面可读 `blob:` URL。`initMarkerCluster`、聚合及图层事件、`addCustomLayer` / `removeCustomLayer`、`addVisualLayer` / `removeVisualLayer` / `executeVisualLayerCommand` 仍待接入；原生气泡使用 SDK 默认样式，`callout.display: 'ALWAYS'`、多气泡、富文本、卫星、路况、室内地图、POI 与截图仍有缺口，保留属性声明不代表对应能力已实现。
 
 ## 使用与失败处理
 
@@ -253,11 +246,10 @@ Page({
 })
 ```
 
-自定义组件使用 `wx.createMapContext('places', this)`。上下文分别记录通信所用的 `bridgeId` 和查找组件所用的页面/组件实例 `__id__`，两者不能混用。上下文记住创建页和组件归属，跨页后不会误操作新页的同名地图；重复 id、地图不存在或页面已销毁返回失败。
+上下文作用域与失败处理：
 
-命令在 SDK 初始化后顺序启动。缺少 provider/Key、隐私拒绝、定位拒绝和不支持的方法均有错误。success/fail 后调用 complete，未传回调时返回 Promise。初始化与普通命令默认 15 秒超时。命令超时会销毁实例，避免晚完成的操作在报告失败后继续修改地图，重试需重建组件。外部地图选择可等待用户操作，不占用命令队列，地图销毁时结束未完成的调用。
-
-SDK 隐私授权与系统定位权限分别处理，Key 使用对应平台产品并配置包名/签名或 Bundle ID。隐私拒绝时不初始化 SDK。
+- **作用域隔离**：自定义组件使用 `wx.createMapContext('places', this)`。上下文分别记录通信用 `bridgeId` 和查找用页面/组件实例 `__id__`（两者不可混用），跨页后不会误操作新页同名地图；重复 id、地图不存在或页面已销毁时返回失败。
+- **队列、超时与授权**：命令在 SDK 初始化后顺序执行，缺少 provider/Key、隐私拒绝、定位拒绝或不支持的方法均明确报错；`success` / `fail` 后调用 `complete`，未传回调时返回 Promise。初始化与普通命令默认 15 秒超时，超时后销毁实例以防晚到操作污染地图（重试需重建组件）；外部地图选择不占用命令队列，地图销毁时结束未完成调用。SDK 隐私授权与系统定位权限分别处理，隐私拒绝时不初始化 SDK，Key 须匹配对应平台包名/签名或 Bundle ID。
 
 ## 调起外部地图
 
@@ -271,17 +263,10 @@ HarmonyOS 使用系统导航选择面板，面板决定可用应用及其顺序�
 
 ## 定位与查看位置
 
-`wx.getLocation` 和 `wx.getFuzzyLocation` 默认使用 WGS-84。Android、iOS 和 HarmonyOS 上，`wx.startLocationUpdate` 在当前地图 provider 支持坐标转换时默认使用 GCJ-02，其余情况默认使用 WGS-84。可以显式传入 `type: 'wgs84'` 取得系统坐标。显式请求 GCJ-02 需要配置支持转换的 provider。Web 内置定位使用浏览器 Geolocation，需要安全上下文和用户授权，坐标系为 WGS-84。
-
-`wx.getLocation` 在小程序前台发起，传入 `altitude: true` 时返回可取得的海拔值。请求期间小程序被隐藏时，在途定位结果失效。Web 切换到后台标签页时也会取消在途请求。
-
-`wx.onLocationChange` 和 `wx.onLocationChangeError` 可在启动前注册，配套的 `off` 可移除指定函数或清除该类监听。小程序离开前台时暂停持续定位，返回前台时恢复。`wx.stopLocationUpdate` 停止获取位置，监听可用于后续启动。
-
-`wx.getFuzzyLocation` 仅在系统授予模糊定位时返回位置。`wx.openLocation` 使用配置的移动端地图 provider 查看给定 GCJ-02 坐标，可传入 `name`、`address` 和 `scale`。查看指定位置无需系统定位权限。
-
-定位权限和位置采样由宿主管理。
-
-`wx.choosePoi` 的分级 POI 列表和 `wx.startLocationUpdateBackground` 的后台定位仍待接入。后者需要目标宿主配置后台位置授权与相应系统能力。
+- **默认坐标系**：`wx.getLocation` 与 `wx.getFuzzyLocation` 默认 WGS-84；移动端 `wx.startLocationUpdate` 在当前地图 provider 支持坐标转换时默认 GCJ-02，否则 WGS-84（可显式传 `type: 'wgs84'` 获取系统坐标，显式请求 GCJ-02 需配置支持转换的 provider）。Web 内置定位使用浏览器 Geolocation（WGS-84，需安全上下文与用户授权）。
+- **前台与生命周期约束**：`wx.getLocation` 在前台发起，传 `altitude: true` 时返回可用海拔；请求期间小程序隐藏或 Web 切到后台标签页时，在途结果失效/取消。`wx.onLocationChange` 与 `wx.onLocationChangeError` 可在启动前注册（配套 `off` 移除指定或全部监听），离开前台暂停、返回前台恢复，`wx.stopLocationUpdate` 停止采集但保留监听供后续复用。
+- **模糊定位与查看位置**：`wx.getFuzzyLocation` 仅在系统授予模糊定位时返回位置；`wx.openLocation` 使用移动端地图 provider 查看指定 GCJ-02 坐标（支持 `name`、`address`、`scale`），无需系统定位权限。定位权限与采样由宿主管理。
+- **待接入能力**：`wx.choosePoi` 的分级 POI 列表与 `wx.startLocationUpdateBackground` 后台定位仍待接入（后者需宿主配置后台位置授权与系统能力）。
 
 ## 移动端选点
 

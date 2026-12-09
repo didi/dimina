@@ -1,5 +1,7 @@
 # 运行时行为参考
 
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [生命周期与就绪时序](./Architecture-Lifecycle.md)
+
 本文说明编译器、Service、Render、Web 容器及原生 SDK 的主要行为契约和适用范围。
 
 ## 编译与模块
@@ -47,31 +49,25 @@
 
 ## 存储
 
-Service、Web、Android、iOS 和 Harmony 使用带类型的字符串记录传递新写入值。Date、非有限数字、布尔值、null 和嵌套结构可跨 JSON Bridge 保留规定的读取行为。已有原生数据和 Web 命名空间继续可读，内部记录不会与用户对象字段混淆。
-
-容量按用户键和类型记录组成的逻辑 JSON 长度计算，使用 UTF-16 码元数；不计 MMKV 文件分配、数据库记录和框架元数据。`currentSize` 向上取整为 KB，空命名空间为 1 KB；`limitSize` 为 10240 KB。写入按 10 MB 配额检查，替换只计算新值，删除和清空释放逻辑容量，超额写入保留原值。原生端重新计算记录长度，不信任调用方提供的容量元数据。
-
-Web 的实际可用空间还受宿主存储适配器及浏览器容量限制，底层写入失败仍通过 `fail/complete` 返回。
-
-同步写入、删除和清空成功返回 `undefined`，同步配额等宿主写入失败抛出错误。异步读取缺失键走 `fail/complete`；已存 false、0、空串和 null 均保持成功。读取的 `success` 与 `complete` 使用相同的解码结果；`clearStorage()` 支持回调和 Promise。用户对象只进行一次类型序列化，Bridge 使用编码后的快照，Web 落盘不重复保存原值。批量接口 `batchSetStorage`/`batchSetStorageSync`/`batchGetStorage`/`batchGetStorageSync` 在 Service 层复用单键编码协议，缺失键在批量读取中返回空串 `""`。
+- **跨端类型保真**：Service、Web、Android、iOS 和 Harmony 使用带类型的字符串记录传递新写入值，`Date`、非有限数字、布尔值、`null` 和嵌套结构均可跨 JSON Bridge 保留规定的读取行为。已有原生数据和 Web 命名空间继续可读，内部记录不会与用户对象字段混淆。
+- **容量计量与配额**：按用户键和类型记录组成的逻辑 JSON 长度计算（UTF-16 码元数），不计 MMKV 文件分配、数据库记录和框架元数据。`currentSize` 向上取整为 KB（空命名空间为 `1 KB`），`limitSize` 为 `10240 KB`。写入按 10 MB 配额检查，替换只计算新值，删除和清空释放逻辑容量，超额写入保留原值；原生端重新计算记录长度，不信任调用方提供的容量元数据。Web 实际可用空间还受宿主存储适配器与浏览器容量限制，底层写入失败通过 `fail` / `complete` 返回。
+- **同步与异步语义**：同步写入、删除和清空成功返回 `undefined`，同步配额等宿主写入失败抛出错误；异步读取缺失键走 `fail` / `complete`，已存 `false`、`0`、空串和 `null` 保持成功；读取的 `success` 与 `complete` 共用同一解码结果，`clearStorage()` 支持回调和 Promise。
+- **序列化与批量接口**：用户对象只执行一次类型序列化，Bridge 使用编码后的快照，Web 落盘不重复保存原值。批量接口 `batchSetStorage` / `batchSetStorageSync` / `batchGetStorage` / `batchGetStorageSync` 在 Service 层复用单键编码协议，缺失键在批量读取中返回空串 `""`。
 
 ## 网络与导航
 
-`request({ responseType: 'arraybuffer' })` 通过二进制编码跨越 JSON Bridge，Service 恢复为 ArrayBuffer，保留空响应及任意字节。HTTP 4xx/5xx 作为已收到的响应进入 success；连接、超时等传输错误进入 fail。JSON 解析接受原始值，解析失败保留响应文本；complete 复用对应 success/fail 的结果，并只触发一次。
+### 网络请求与文件下载
 
-`request` 的表单对象在进入宿主前完成 `application/x-www-form-urlencoded` 编码。字符串和二进制请求体按原内容发送。递归 `FileSystemManager.stat` 和 `statSync` 将宿主文件统计统一转换为微信的 `Stats` 或路径数组。
+- **二进制与状态码**：`request({ responseType: 'arraybuffer' })` 通过二进制编码跨越 JSON Bridge，Service 恢复为 `ArrayBuffer`（保留空响应及任意字节）。HTTP `4xx` / `5xx` 作为已收到响应进入 `success`，连接或超时等传输错误进入 `fail`。JSON 解析接受原始值，解析失败保留响应文本；`complete` 复用对应 `success` / `fail` 结果且仅触发一次。
+- **请求体与查询参数**：仅 `GET` 请求会将对象类型 `data` 序列化为查询参数（数组和嵌套对象各自 JSON 编码，保留已有查询串和 URL 片段）；`DELETE`、`HEAD` 等非 `GET` 请求保留原始请求体或不做查询串改写，对齐微信基础库行为。表单对象在进入宿主前完成 `application/x-www-form-urlencoded` 编码，字符串与二进制请求体按原内容发送。递归 `FileSystemManager.stat` / `statSync` 将宿主文件统计统一转换为微信 `Stats` 或路径数组。
+- **任务对象与分块/进度**：`request` 和 `downloadFile` 同步返回任务对象，支持取消、响应头事件和监听移除。`request` 设置 `enableChunked: true` 可接收 `ArrayBuffer` 数据块，`downloadFile` 提供写入字节与进度；取消走 `fail` 和 `complete`，已取消的下载保留目标路径中原有的文件。
+- **平台差异**：Web 的请求和下载处理器由宿主注册（仓库示例代理处理器支持任务事件和取消，自定义处理器实现同一协议后可通过 `supportsNetworkTask` 声明能力）；HarmonyOS 响应头事件在系统返回状态码时包含 `statusCode`，请求完成时始终返回实际状态码。
 
-仅 GET 请求会将对象类型 `data` 序列化为查询参数（数组和嵌套对象各自 JSON 编码，保留已有查询串和 URL 片段）；DELETE、HEAD 等非 GET 请求保留原始请求体或不做查询串改写，对齐微信基础库行为。
+### 页面导航与导航栏交互
 
-`request` 和 `downloadFile` 同步返回任务对象。任务支持取消、响应头事件和监听移除。`request` 设置 `enableChunked: true` 后可接收 `ArrayBuffer` 数据块，`downloadFile` 提供写入字节和进度。取消走 `fail` 和 `complete`，已取消的下载保留目标路径中原有的文件。
-
-Web 的请求和下载处理器由宿主注册。仓库示例的代理处理器支持任务事件和取消。自定义处理器实现同一任务协议后，可通过 `supportsNetworkTask` 声明传输能力。HarmonyOS 的响应头事件在系统返回状态码时包含 `statusCode`，请求完成时始终返回实际状态码。
-
-`switchTab` 在调用宿主前去掉 URL 查询串。`redirectTo` 可以重新打开当前路径的非 tab 页面。
-
-`navigateTo` 成功返回此次导航的 `eventChannel`，目标页可以在 `onLoad` 中调用 `getOpenerEventChannel()`，两端可用 `on`、`once`、`off` 和 `emit` 通信。监听注册前发出的事件会暂存。`navigateTo`、`redirectTo`、`switchTab` 和 `reLaunch` 会在修改页面栈前校验目标是否为已声明页面；Web、Android、iOS 和 Harmony 均在 `navigateTo` 执行微信 10 层页面栈上限校验（`webview count limit exceed`），点击 TabBar 时向页面派发 `onTabItemTap`，并统一支持 `showNavigationBarLoading`/`hideNavigationBarLoading`、`enableAlertBeforeUnload`/`disableAlertBeforeUnload` 及 `showModal` 的 `editable`/`placeholderText`/`res.content`。
-
-`navigateBack` 按小程序隔离页面栈。Web 将 `delta` 归一为至少 1 的整数，超出栈深时回到根页。页面从栈顶到目标依次卸载，只有目标页会显示。原生导航确认接受返回后再裁减记录、派发生命周期和返回成功。Android 提前移除待销毁记录，Harmony 跨已存在的 navigator 返回，iOS 保留 API 专用根页保护及 `delta` 类型归一化。
+- **跳转与事件通道**：`switchTab` 在调用宿主前去掉 URL 查询串；`redirectTo` 可重新打开当前路径的非 tab 页面。`navigateTo` 成功返回 `eventChannel`，目标页在 `onLoad` 中通过 `getOpenerEventChannel()` 通信（支持 `on` / `once` / `off` / `emit`，监听注册前发出的事件会暂存）。
+- **页面栈校验与导航栏能力**：`navigateTo`、`redirectTo`、`switchTab` 和 `reLaunch` 修改页面栈前均校验目标是否为已声明页面；Web、Android、iOS 和 Harmony 均在 `navigateTo` 执行 10 层页面栈上限校验（`webview count limit exceed`），点击 TabBar 派发 `onTabItemTap`，并统一支持 `showNavigationBarLoading` / `hideNavigationBarLoading`、`enableAlertBeforeUnload` / `disableAlertBeforeUnload` 及 `showModal` 的 `editable` / `placeholderText` / `res.content`。
+- **返回栈隔离**：`navigateBack` 按小程序隔离页面栈。Web 将 `delta` 归一为至少 1 的整数，超出栈深时回到根页，页面从栈顶到目标依次卸载且仅目标页显示。原生导航确认接受返回后再裁减记录、派发生命周期并返回成功：Android 提前移除待销毁记录，Harmony 跨已存在 navigator 返回，iOS 保留 API 专用根页保护及 `delta` 类型归一化。
 
 ## 开发检查
 

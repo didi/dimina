@@ -1,5 +1,7 @@
 # 将已有小程序接入 Dimina
 
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [接入与排查](./Integration-Troubleshooting.md)
+
 正式接入时，在已有或新建的宿主工程中添加目标平台的 Dimina SDK。小程序源码可以留在原工程，编译后的资源可供多个平台使用。第一次接入可以先选一个目标平台，把小程序首页跑起来。想先体验容器，可以打开[在线演示](https://didi.github.io/dimina/)或在本地运行[仓库示例](../README.md#最快上手)。
 
 ## 1. 编译小程序源码
@@ -71,10 +73,20 @@ native-package/
 | iOS | 本地 Swift Package 的 `iOS/dimina/Resources/JsApp.bundle/` | 按 [iOS SDK](../iOS/README.md#快速接入) 同步 JSSDK、添加本地 Package，再调用 `app.launch` |
 | HarmonyOS | 宿主模块 `entry/src/main/resources/rawfile/jsapp/` | [Harmony SDK](../harmony/dimina/README.md#步骤-5创建小程序并启动) 中的路由绑定、包加载与 `launch` |
 
-Flutter 宿主通过[各端原生 SDK](./Flutter-Integration.md)启动。首次跑通内置包后，如需独立下发资源，可接入[远程 manifest](./MiniProgram-Update.md)。如果宿主自己调用 `installMiniProgram` 安装 ZIP，请将 `config.json` **放进 ZIP 根目录**，参见[本地安装包格式](./Host-Package-Management.md#安装包格式)。
+其他宿主与扩展安装方式：
+
+- **Flutter 宿主**：通过[各端原生 SDK](./Flutter-Integration.md)启动。
+- **远程动态下发**：首次跑通内置包后，如需独立下发资源，可接入[远程 manifest](./MiniProgram-Update.md)。
+- **宿主自行安装 ZIP**：如果宿主直接调用 `installMiniProgram` 安装 ZIP，请将 `config.json` **放进 ZIP 根目录**，参见[本地安装包格式](./Host-Package-Management.md#安装包格式)。
 
 先验证首页和页面跳转，再按[能力参考](./API-Reference.md)核对业务使用的组件与 `wx` API，以及目标平台的权限和宿主配置。
 
 ## 使用仓库示例的打包脚本
 
-用仓库自带的原生示例试跑时，可以把小程序源码放入 `examples/miniprogram/<项目目录>/`，然后在 `fe/` 安装依赖并执行 `pnpm compile`、`pnpm generate:app`。前者编译示例到 `fe/packages/container/public/<appId>/`，后者读取其中以 `wx` 或 `dd` 开头的应用目录，生成 `shared/jsapp/<appId>/config.json` 和同目录的 `<appId>.zip`。原生示例会同步这份共享资源。每次生成都会递增已有包的版本号。更多命令见[前端工作区说明](../fe/README.md#资源生成工具)。
+用仓库自带的原生示例试跑时，可以按以下步骤生成共享资源：
+
+1. 将小程序源码放入 `examples/miniprogram/<项目目录>/`。
+2. 在 `fe/` 安装依赖并执行 `pnpm compile`，将示例编译到 `fe/packages/container/public/<appId>/`。
+3. 执行 `pnpm generate:app`，脚本会读取其中以 `wx` 或 `dd` 开头的应用目录，生成 `shared/jsapp/<appId>/config.json` 和同目录的 `<appId>.zip`。
+
+原生示例会同步这份共享资源，每次生成都会递增已有包的版本号。更多命令见[前端工作区说明](../fe/README.md#资源生成工具)。

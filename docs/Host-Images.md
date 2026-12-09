@@ -1,5 +1,7 @@
 # 复用宿主 App 的图片
 
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [复用宿主字体](./Host-Fonts.md)
+
 Android、iOS 和 HarmonyOS 宿主可将已有图片或图片目录注册到 SDK。小程序的 `<image>` 使用统一的 `dimina-image://` 地址，无需按平台分支，也无需把图片放进小程序 ZIP 或复制到各个小程序的 `usr` 目录。
 
 ## 小程序引用

@@ -1,5 +1,7 @@
 # Android 原生组件承载后端
 
+[文档中心](./README.md) · [地图接入](./Map-Integration.md) · [web-view 局部嵌入](./Web-View.md)
+
 `NativeComponentBackend` 将原生 View 的承载方式从组件实现中抽出。地图、cover-view、cover-image 和原生 web-view 共用同一个页面后端。旧版 Render 发送的原生视频消息也通过这个后端处理。地图服务商通过 `MapProvider` 扩展，承载方式通过 `NativeComponentBackendFactory` 扩展。
 
 ## 职责与调用链
@@ -63,12 +65,11 @@ NativeComponentBackends.resetFactory()
 | `embedsIntoDom` | false | 未接入浏览器的 DOM 合成层 |
 | `supportsPageBackground` | true | 接收根页面纯色背景，由原生底层绘制 |
 
-地图挂载成功时通过 `nativeComponentBackend.supportsPageBackground` 协商页面底色承载。只有明确支持的后端才启用根页面纯色转移；其他能力仍供原生宿主查询，注册后端不会自动改变 embed 和触摸协议。
+行为与演进边界：
 
-默认后端保留现有兼容行为：同步页面滚动和尺寸变化；将 CSS 坐标转换为原生像素；用 `clipBounds` 裁剪且保留完整 View 尺寸；地图位于原生 cover 组件下方；隐藏或卸载时取消手势；最后一个可见组件移除后恢复 WebView 底色。清理只移除本后端挂载的 View，不清空宿主原生层中的其他子视图。
-
-这次抽象覆盖 Android，未改变 iOS/Harmony 的承载实现。它也没有消除系统 WebView 下方承载方案的限制：不支持任意 CSS stacking context、复杂 mask、旋转/斜切变换等完整 DOM 合成。地图 SDK 仍需提供适合承载的视图；当前高德使用 TextureMapView。
-
-后续接入有原生 embed 能力的 WebView 内核时，可以在此边界实现新的后端，但还需要对应内核、Render 节点关联、布局/触摸协议以及 SDK 渲染适配。仅替换这个工厂不会获得完整同层渲染。
+- **页面底色协商**：地图挂载成功时通过 `nativeComponentBackend.supportsPageBackground` 协商页面底色承载；仅明确支持的后端启用根页面纯色转移，注册后端不会自动改变 embed 和触摸协议。
+- **默认兼容行为**：同步页面滚动和尺寸变化，将 CSS 坐标转为原生像素并用 `clipBounds` 裁剪（保留完整 View 尺寸）；地图位于原生 cover 组件下方；隐藏或卸载时取消手势；最后一个可见组件移除后恢复 WebView 底色；清理仅移除本后端挂载的 View，不清空宿主原生层中的其他子视图。
+- **平台范围与限制**：该抽象仅覆盖 Android，不改变 iOS / Harmony 承载实现；仍受系统 WebView 下方承载限制（不支持任意 CSS stacking context、复杂 mask、旋转/斜切变换等完整 DOM 合成），地图 SDK 仍需提供适合承载的视图（当前高德使用 `TextureMapView`）。
+- **未来内核接入**：后续接入支持原生 embed 的 WebView 内核时可在此边界实现新后端，但还需配合内核能力、Render 节点关联、布局/触摸协议及 SDK 渲染适配，仅替换工厂不会自动获得完整同层渲染。
 
 源码入口：[`NativeComponentBackend.kt`](../android/dimina/src/main/kotlin/com/didi/dimina/ui/view/nativecomponent/NativeComponentBackend.kt)、[`NativeComponentLayout.kt`](../android/dimina/src/main/kotlin/com/didi/dimina/ui/view/nativecomponent/NativeComponentLayout.kt)、[`WebViewUnderlayBackend.kt`](../android/dimina/src/main/kotlin/com/didi/dimina/ui/view/nativecomponent/WebViewUnderlayBackend.kt)。地图 SDK 扩展见[地图接入](./Map-Integration.md)。

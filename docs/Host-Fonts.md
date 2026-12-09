@@ -1,12 +1,14 @@
 # 复用宿主 App 的字体
 
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [复用宿主图片](./Host-Images.md)
+
 宿主 App 可以注册已有字库，小程序通过 `wx.loadFontFace` 按需启用，无需将相同字库再次放进各自的小程序包。Android、iOS、Harmony 的宿主接口不同，小程序使用相同的字体 ID。
 
 ## 宿主注册
 
 在启动小程序前完成注册。ID 允许 1～128 个英文字母、数字、下划线或连字符，支持 TTF、OTF、WOFF、WOFF2；字体文件本身仍需兼容目标系统的 WebView。
 
-Android：
+### Android
 
 ```kotlin
 import com.didi.dimina.HostFonts
@@ -17,7 +19,7 @@ HostFonts.registerAsset("brand-regular", applicationContext, "fonts/Brand-Regula
 HostFonts.registerFile("brand-bold", fontFile)
 ```
 
-iOS：
+### iOS
 
 ```swift
 if let url = Bundle.main.url(forResource: "Brand-Regular", withExtension: "ttf") {
@@ -27,7 +29,7 @@ if let url = Bundle.main.url(forResource: "Brand-Regular", withExtension: "ttf")
 
 不需要额外注册 `UIFont`。字体文件也可以来自宿主的其他 Bundle 或可读本地目录。
 
-Harmony：
+### HarmonyOS
 
 ```typescript
 import { DMPHostFonts } from '@didi-dimina/dimina';

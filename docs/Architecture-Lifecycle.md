@@ -39,15 +39,19 @@ App 实例在同一小程序逻辑运行时中只创建一次。页面切换不�
 
 页面 `onReady` 使用就绪屏障：render 报告页面根节点挂载完成后，service 仍会等待已初始化组件全部 `ready`，再调用页面 `onReady`。这样可以避免页面测量早于组件真实挂载。
 
-父子组件同时进入节点树时，`attached` 按父组件到子组件的顺序执行；尚未 attached 的子组件会等待父组件。组件的 `pageLifetimes` 按真实组件树深度优先、父先于子的顺序传播，不使用仅按层级深度的排序，并且先于页面自身的 `onShow`、`onHide` 和 `onResize`。销毁页面时先调用页面 `onUnload`，再按子到父的顺序执行自定义组件 `detached`，最后执行页面根组件的 `detached`；每个组件的 `detached` 回调结束后再触发 relation `unlinked`。`ready` 由各自的视图完成信号驱动，页面 `onReady` 则统一等待当前已初始化组件。
+### 组件树与嵌套顺序规则
 
-首次启动时，container 的真实 `pageShow` 可能先于 render 的初始组件 `attached` 消息到达，service 会暂存该信号并等到 `pageAttached` 后统一遍历初始组件树。若 `onLoad` 等首次初始化逻辑又插入了组件，使其 attachment 跨过首次 `onShow`，service 会在第一次 `onReady` 前补齐这次初始 `pageLifetimes.show`。页面已经 `onReady` 后通过 `wx:if` 等方式插入的组件只加入当前可见状态，不补发 `show`，但会收到下一次 `hide`，并在后续重新显示页面时正常收到 `show`。
+- **父子挂载与卸载**：父子组件同时进入节点树时，`attached` 按父到子执行，尚未 attached 的子组件会等待父组件。销毁页面时先调用页面 `onUnload`，再按子到父执行自定义组件 `detached`，最后执行页面根组件 `detached`；每个组件的 `detached` 结束后再触发 relation `unlinked`。
+- **`pageLifetimes` 传播**：按真实组件树深度优先、父先于子的顺序传播（而非仅按层级深度排序），并先于页面自身的 `onShow`、`onHide` 和 `onResize`。
+- **首屏与后续动态插入的差异**：首次启动时若 `pageShow` 早于初始组件 `attached` 到达，service 会暂存该信号并在 `pageAttached` 后统一遍历初始组件树；若 `onLoad` 等首次初始化又插入了跨过首次 `onShow` 的组件，会在第一次 `onReady` 前补齐这次初始 `pageLifetimes.show`。页面已 `onReady` 后通过 `wx:if` 等方式插入的组件只加入当前可见状态、不补发 `show`，但会正常收到下一次 `hide` 及后续重新显示时的 `show`。
+- **使用 `Component({...})` 构造页面**：根实例同时具备组件生命周期、`pageLifetimes` 和 `methods` 中的页面回调，且 behavior 回调先于根实例自身回调。显示阶段依次执行 behavior `pageLifetimes.show` → 自身 `pageLifetimes.show` → `methods.onShow`；ready 阶段依次执行 behavior `ready` → 自身 `ready` → `methods.onReady`。页面方法与 `pageLifetimes` 独立保存，不会因同名 `onShow` / `onHide` 互相覆盖。
+- **`lifetimes` 字段优先级**：组件或 behavior 同时声明 `lifetimes.<name>` 与旧式顶层 `<name>` 时，只要 `lifetimes` 中的字段已定义即以它为准，不会因值为 `null` 等非函数值而回退执行旧式字段。
 
-使用 `Component({...})` 构造页面时，根实例同时具有组件生命周期、`pageLifetimes` 和 `methods` 中的页面回调。behavior 回调先于根实例自身回调；显示阶段依次执行 behavior `pageLifetimes.show`、自身 `pageLifetimes.show`、`methods.onShow`，ready 阶段依次执行 behavior `ready`、自身 `ready`、`methods.onReady`。页面方法和 `pageLifetimes` 独立保存，不会因为都使用 `onShow` / `onHide` 语义而互相覆盖。
+### 同步调用栈、异常隔离与异步更新
 
-组件声明同时包含 `lifetimes.created` 与旧式顶层 `created` 等同名字段时，只要 `lifetimes` 中的字段已定义，就以该字段为准；不会因为其值为 `null` 等非函数值而回退执行旧式字段。behavior 使用相同规则。
-
-service 内的 `created`、初始 property observer、`attached` 和 `onLoad` 分别在对应生命周期消息的同一调用栈内执行。生命周期函数返回 Promise 不会延迟后续生命周期或实例初始化；同一阶段的每个生命周期、observer、relation 和 `setData` 回调独立隔离异常，某个回调抛错不会截断剩余回调或组件树遍历，组件错误会传给 `error` 生命周期。需要异步更新数据时，应在异步任务完成后显式调用 `setData()`，不能依赖 `async onLoad()` 或 `async attached()` 的返回值控制框架顺序。页面基础初始数据由 service 明确安排在 `firstRender` 消息之后发送；`onLoad` 中的 `setData()` 则更新已经挂载的 render 树。这些都是显式消息协议，不依赖固定延时或微任务猜测。
+- **同步调用栈与异步边界**：service 内的 `created`、初始 property observer、`attached` 和 `onLoad` 分别在对应消息的同一调用栈内执行。生命周期函数返回 Promise 不会延迟后续生命周期或实例初始化；需要异步更新数据时，应在异步完成后显式调用 `setData()`，不能依赖 `async onLoad()` 或 `async attached()` 控制框架顺序。
+- **异常隔离**：同一阶段的每个生命周期、observer、relation 和 `setData` 回调均独立隔离异常，单个回调抛错不会截断剩余回调或组件树遍历，组件错误会传给 `error` 生命周期。
+- **显式协议**：页面基础初始数据明确安排在 `firstRender` 之后发送，`onLoad` 中的 `setData()` 更新已挂载的 render 树；这些均依赖显式消息协议，不依赖固定延时或微任务猜测。
 
 ## 4. `setData()` 的时机
 

@@ -61,10 +61,10 @@ sdk.setDiagnosticsEnabled(true)
 const report = sdk.getDiagnosticsJSON() // 在复现后调用
 ```
 
-开启时可传入宿主、原生 SDK、JSSDK 和 DMCC 的实际版本。宿主可以复制 JSON 或保存为文件。关闭采集会清空记录，需先导出再关闭。每轮在内存中分别保留最近 200 条启动和 Bridge 事件，页面参数和请求正文不进入报告。
+开启时可传入宿主、原生 SDK、JSSDK 和 DMCC 的实际版本，便于导出后复制 JSON 或保存为文件。关闭采集会清空记录，需先导出再关闭。每轮在内存中分别保留最近 200 条启动和 Bridge 事件，页面参数和请求正文不进入报告。
 
-- 启动按 `appId` 和 `bridgeId` 查看配置、资源加载、Service/Render 就绪和 `dom-ready`。出现 `launch-failed` 时查看 `failure`。如果某阶段缺失，结合当时是否退出页面判断该阶段仍在等待还是已经中断。
-- Bridge 按 `callId` 查看 `api-received`、同步返回或 `api-callback`。回调事件表示原生已发出回调，JS 回调函数是否执行可结合逻辑层日志核对。仅在 JS 内完成的 API 调用不经过 native Bridge。
+- **启动事件**：按 `appId` 和 `bridgeId` 查看配置、资源加载、Service/Render 就绪和 `dom-ready`。出现 `launch-failed` 时查看 `failure`；若某阶段缺失，结合当时是否退出页面判断该阶段仍在等待还是已中断。
+- **Bridge 事件**：按 `callId` 查看 `api-received`、同步返回或 `api-callback`。回调事件表示原生已发出回调，JS 回调函数是否执行可结合逻辑层日志核对；仅在 JS 内完成的 API 调用不经过 native Bridge。
 
 ### 慢在首屏还是交互
 
@@ -91,7 +91,11 @@ Web 将 `dist` 挂载为小程序资源目录，桌面 SDK 可直接导入 `dist
 | Web 宿主外层过渡 | 通过[容器配置](../fe/packages/container-sdk/README.md#配置项createcontaineroptions)控制 `appTransitions`、加载页淡出和状态栏适配。 |
 | 桌面客户端 | 现有 SDK 提供[独立小程序窗口](./Desktop-Integration.md)。窗口内的样式与宿主页面内嵌是两种接入需求。 |
 
-移动端外观开关由宿主控制，作用范围可能包括宿主内的多个小程序。混用不同外观时，先限定试点范围。隐藏胶囊或使用自定义导航时，显式提供可见的返回或退出操作，并测试首页、二级页、系统返回和快速重进。只有宿主能提供加载与失败反馈时，再关闭默认启动界面。
+配置注意事项：
+
+- 移动端外观开关由宿主控制，作用范围可能影响宿主内的多个小程序；混用不同外观时，建议先限定试点范围。
+- 隐藏胶囊或使用自定义导航时，应显式提供可见的返回或退出操作，并分别验证首页、二级页、系统返回和快速重进。
+- 只有在宿主能够自行提供加载与失败反馈时，再关闭默认启动界面。
 
 ## 提交可复现的问题
 

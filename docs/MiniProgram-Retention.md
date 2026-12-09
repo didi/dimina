@@ -1,6 +1,8 @@
 # 小程序多实例与后台留存
 
-不同 appId 可以同时保留运行状态；同一个 appId 从宿主入口再次打开时优先复用仍在缓存中的实例，恢复当前页面栈。实例已被回收时走冷启动，重新执行 `App.onLaunch`、`Page.onLoad`。
+[文档中心](./README.md) · [多小程序运行](./Multi-Mini-Program.md) · [生命周期与就绪时序](./Architecture-Lifecycle.md)
+
+不同 `appId` 可以同时保留运行状态；同一个 `appId` 从宿主入口再次打开时优先复用仍在缓存中的实例，恢复当前页面栈。实例已被回收时走冷启动，重新执行 `App.onLaunch`、`Page.onLoad`。
 
 ## 关闭界面与销毁实例
 
@@ -38,17 +40,18 @@ try await DMPAppManager.sharedInstance().destroyAllMiniPrograms()
 await DMPAppManager.sharedInstance().destroyAllMiniPrograms()
 ```
 
-调用前暂停宿主的新启动请求，成功后再恢复新的小程序启动请求。空实例池和已完成后的重复调用安全；再次打开走冷启动。iOS / Harmony 与进行中的跨小程序导航、安装/卸载事务冲突时会抛出错误，iOS 也会拒绝与正在启动或页面路由中的实例重叠；等待该操作完成后重试，不应吞掉错误并当作全部实例销毁成功。Harmony 某个实例关闭失败时会继续尝试其他实例，最后报告失败，可重试剩余实例。
+调用前后的并发与异常处理：
 
-Android 会使调用前已发出的启动 Intent 失效，取消已登记页面的初始化任务，并防止旧页面晚到的销毁回调清理新实例。小程序的 TabBar 随所属页面一起释放；共享任务/导航栈中的宿主页面保留。
+- **调用时机**：调用前应暂停宿主的新启动请求，待销毁成功后再恢复。空实例池或已完成后的重复调用安全；再次打开走冷启动。
+- **并发冲突处理**：iOS / Harmony 与进行中的跨小程序导航、安装或卸载事务冲突时会抛出错误，iOS 也会拒绝与正在启动或页面路由中的实例重叠；宿主应等待该操作完成后重试，不要吞掉错误并误判为全部销毁成功。Harmony 单个实例关闭失败时会继续尝试其余实例，最后汇总报告失败，便于重试剩余实例。
+- **Android 清理细节**：使调用前已发出的启动 Intent 失效，取消已登记页面的初始化任务，防止旧页面晚到的销毁回调误清新实例；小程序 TabBar 随所属页面释放，共享任务/导航栈中的宿主页面保持不变。
 
 ## 再次进入的参数和生命周期
 
-从宿主重新打开缓存实例时，页面栈保持不变，`App.onShow` 的 `path/query` 对应当前页面，`scene/referrerInfo` 使用本次进入参数。未提供场景值时按宿主入口 `1001` 处理，不复用旧的来源小程序信息。完成返回后，旧的来源关系不再用于后续后台销毁。
-
-Android 的 `startMiniProgram` 显式提供 `path`，或 iOS / Harmony 的 `DMPLaunchConfig` 提供 `appEntryPath/query` 时，`App.onShow` 和 `getEnterOptionsSync()` 使用本次进入的路径及 query；显式路径不含 query 且未另传 query 时返回空对象，不沿用旧参数。未提供路径时，使用保留的当前页面参数。Android 会在同一 JS 运行时保存最近一次明确进入的参数，后续从最近任务列表或系统前后台恢复时继续使用，直到下一次明确进入替换它，或运行时销毁后清除。iOS / Harmony 当前仍仅覆盖此次进入事件，普通系统前后台切换重新读取当前页面的 path/query。热启动不重新执行 `App.onLaunch`，`globalData` 继续保留，`getLaunchOptionsSync()` 仍返回该实例首次冷启动的参数；只有销毁后重新初始化才更新首次启动参数。这项参数更新不重建保留的页面栈，也不额外触发 `Page.onLoad`。
-
-隐藏依次触发当前页的 `Page.onHide` 和 `App.onHide`，恢复依次触发 `App.onShow` 和当前页的 `Page.onShow`。宿主仍在系统后台时，重新挂载页面不等于实际显示，显示生命周期等到宿主回到前台时再派发。
+- **默认恢复参数**：从宿主重新打开缓存实例时页面栈不变，`App.onShow` 的 `path` / `query` 对应当前页面，`scene` / `referrerInfo` 使用本次进入参数。未提供场景值时按宿主入口 `1001` 处理，不复用旧的来源小程序信息；完成返回后，旧的来源关系不再用于后续后台销毁。
+- **显式传入新路径与 query**：Android `startMiniProgram` 传入 `path`，或 iOS / Harmony `DMPLaunchConfig` 传入 `appEntryPath` / `query` 时，`App.onShow` 和 `getEnterOptionsSync()` 使用本次进入的路径及 query（显式路径不含 query 且未另传 query 时返回空对象，不沿用旧参数）；未提供路径时使用保留的当前页面参数。Android 会在同一 JS 运行时记住最近一次明确进入的参数供最近任务列表或系统前后台恢复复用，直到下一次明确进入替换或运行时销毁；iOS / Harmony 当前仅覆盖此次进入事件，普通系统前后台切换重新读取当前页面的 `path` / `query`。
+- **热启动边界**：热启动不重新执行 `App.onLaunch`，`globalData` 继续保留，`getLaunchOptionsSync()` 仍返回该实例首次冷启动的参数（仅销毁重建后更新）；该参数更新不会重建保留的页面栈，也不会额外触发 `Page.onLoad`。
+- **隐藏与显示顺序**：隐藏依次触发当前页 `Page.onHide` → `App.onHide`，恢复依次触发 `App.onShow` → 当前页 `Page.onShow`。宿主仍在系统后台时，重新挂载页面不等于实际显示，显示生命周期会延迟到宿主回到前台时再派发。
 
 ## 各平台如何保留页面
 
@@ -61,15 +64,10 @@ Android、iOS 和 Harmony 的后台实例不能操作前台导航栈。销毁后
 
 ## 生命周期与资源边界
 
-留存状态属于当前宿主进程，不是磁盘快照。宿主进程被系统终止、Android 后台 Activity 被回收或实例被显式销毁后，下一次打开走冷启动。后台留存不申请操作系统后台执行权限，也不保证宿主切到系统后台后定时器或网络任务继续执行。
-
-每个保留实例仍占用 JS 和 WebView 内存，宿主可通过主动销毁入口释放不再需要的实例。Harmony 隐藏期间的 TabBar 更新在恢复时应用；待处理更新最多 128 条，超过上限会失败，避免无限积压。
-
-四端共用逻辑层的协作式挂起：`App.onHide` 执行后暂停 `setTimeout`、`setInterval` 和普通业务消息回调，包括网络、扩展事件与 Canvas 动画回调。`App.onShow` 时恢复，定时器继续剩余等待时间，周期定时器不补跑隐藏期间错过的次数。业务消息按接收顺序恢复，每条消息保留独立任务边界，让它产生的 Promise 微任务在下一条消息前完成。浏览器使用一个 `MessageChannel`，原生运行时使用计时器调度，始终只保留一个待执行的恢复任务。已经失效的定时器回调不会在快速隐藏、恢复后重复执行。
-
-资源初始化、页面生命周期、销毁屏障和跨小程序导航的成功/失败/完成回调继续分发，避免隐藏后的退出或重启操作互相等待。挂起不抢占正在执行的 JS 或微任务，不冻结整个 Worker、WebView、原生网络或媒体任务；已到达但尚未分发的业务消息仍占用内存。原生能力继续遵循各自的隐藏与销毁规则。
-
-原生宿主需要同步更新共享 JSSDK 中的 `service.js`，才能启用上述挂起逻辑；只升级原生 SDK、继续使用旧 JSSDK 时，只会生效原生实例回收策略。
+- **进程内留存语义**：留存状态属于当前宿主进程，不是磁盘快照。宿主进程被系统终止、Android 后台 Activity 被回收或实例被显式销毁后，下次打开走冷启动。后台留存不申请操作系统后台执行权限，也不保证宿主切到系统后台后定时器或网络任务继续执行。
+- **内存占用与 TabBar 队列上限**：每个保留实例仍占用 JS 和 WebView 内存，宿主可通过主动销毁入口释放不再需要的实例。Harmony 隐藏期间的 TabBar 更新在恢复时应用，待处理更新最多 128 条，超限会失败以避免无限积压。
+- **逻辑层协作式挂起**：四端共用逻辑层挂起机制，`App.onHide` 执行后暂停 `setTimeout`、`setInterval` 和普通业务消息回调（含网络、扩展事件与 Canvas 动画回调）。`App.onShow` 时恢复，定时器继续剩余等待时间，周期定时器不补跑隐藏期间错过的次数；业务消息按接收顺序恢复并保留独立任务边界（浏览器用单个 `MessageChannel`，原生运行时用计时器调度，始终只保留一个待执行恢复任务），确保前一条消息产生的 Promise 微任务完成后再派发下一条，且已失效的定时器回调不会在快速隐藏/恢复后重复执行。
+- **挂起边界与版本要求**：资源初始化、页面生命周期、销毁屏障和跨小程序导航的成功/失败/完成回调继续分发，避免隐藏后的退出或重启操作互相阻塞。挂起不抢占正在执行的 JS 或微任务，不冻结整个 Worker、WebView、原生网络或媒体任务，已到达未分发的业务消息仍占内存。原生宿主需同步更新共享 JSSDK 中的 `service.js` 才能启用挂起逻辑（仅升级原生 SDK 而沿用旧 JSSDK 时，仅原生实例回收策略生效）。
 
 ## 宿主留存策略
 
@@ -182,8 +180,6 @@ Harmony 的 `customLaunchPageCallBack` 自定义挂载页面没有框架路由�
 
 ### Android 同 appId 的系统任务复用
 
-多任务模式下，宿主入口以 appId 查找已有任务，业务 path/query 不参与实例标识。先选择仍有效的页面 Activity；最后登记的页面正在结束时，继续查找同 appId 的有效页面。内存登记丢失时，再查询 Android 保留的系统任务，找到后移动原任务到前台，并交付本次入口参数，避免直接以 `MULTIPLE_TASK` 创建新任务。
-
-任务根 Intent 的 data URI 保存 appId 及销毁代次标记，不包含业务路径与 query。[Android 12 的 `Task.fillTaskInfo`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android12-release/services/core/java/com/android/server/wm/Task.java) 在剥离 extras 时使用 `cloneFilter()`，因此不能仅依赖 Parcelable extras 识别任务。只有组件属于 Dimina 且身份匹配的任务可作为系统查找候选；同一进程主动销毁前的任务标记失效。旧任务没有标识且其 extras 已丢失时无法可靠判断归属，不按名称或页面地址猜测匹配。
-
-这保证任务复用的查找不依赖业务 query；系统杀死进程后 JS 运行时仍须重新初始化，不能承诺保留进程内 globalData。关闭多任务模式时仍遵循原有宿主共享栈策略。
+- **任务查找顺序**：多任务模式下，宿主入口按 `appId` 查找已有任务，业务 `path` / `query` 不参与实例标识。优先选择仍有效的页面 Activity（最后登记的页面正在结束时继续查找同 `appId` 的有效页面）；内存登记丢失时再查询 Android 保留的系统任务，找到后将原任务移到前台并交付本次入口参数，避免直接以 `MULTIPLE_TASK` 创建新任务。
+- **身份标识设计**：任务根 Intent 的 data URI 保存 `appId` 及销毁代次标记，不含业务路径与 query。[Android 12 的 `Task.fillTaskInfo`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android12-release/services/core/java/com/android/server/wm/Task.java) 剥离 extras 时使用 `cloneFilter()`，不能仅依赖 Parcelable extras 识别任务。只有组件属于 Dimina 且身份匹配的任务才作为查找候选，同一进程主动销毁前的任务标记失效；旧任务缺失标识且 extras 已丢失时不按名称或页面地址猜测匹配。
+- **进程终止边界**：该机制保证任务复用不依赖业务 query，但系统杀死进程后 JS 运行时仍需重新初始化，不承诺保留进程内 `globalData`。关闭多任务模式时沿用原有宿主共享栈策略。

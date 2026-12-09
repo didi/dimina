@@ -1,6 +1,8 @@
 # web-view 局部嵌入（Dimina 扩展）
 
-`embedded` 是 **Dimina 扩展属性**，不属于微信小程序规范。本文的局部嵌入示例适用于 Dimina；跨平台项目需通过平台分支或降级方案处理该扩展，不能依赖微信端支持此属性。
+[文档中心](./README.md) · [能力参考](./API-Reference.md) · [原生组件承载后端](./Native-Component-Backend.md)
+
+> `embedded` 是 **Dimina 扩展属性**，不属于微信小程序规范。跨平台项目需通过平台分支或降级方案处理该扩展，不能依赖微信端支持此属性。
 
 `web-view` 支持通过 `embedded="{{true}}"` 在页面中嵌入 H5 卡片、表单和图表。Android、iOS、Harmony 和 Web 使用同一渲染层组件，以宿主 WebView 内的 iframe 承载局部内容。未开启时沿用原有承载模式。
 
@@ -79,13 +81,11 @@ Page({
 | error | `{ url, fullUrl, errMsg }` | 地址协议或宿主能力不受支持，或当前 iframe 触发浏览器 `error` |
 | message | `{ data: [payload] }` | 当前 H5 发送业务消息；每次即时交付 |
 
-`load` 表示浏览器完成 iframe 加载事件，不代表 H5 业务初始化成功。浏览器不会可靠地将跨域 HTTP 错误、网络失败或嵌入策略拦截报告为 iframe `error`；需要确认业务就绪时，应让 H5 用 `postMessage` 主动通知。
+部署与平台要求：
 
-H5 服务端必须允许宿主来源嵌入：`Content-Security-Policy: frame-ancestors` 和 `X-Frame-Options` 可能阻止显示。HTTPS 宿主加载 HTTP H5、第三方 Cookie、登录跳转和键盘行为还受浏览器及宿主系统策略影响。推荐使用 HTTPS，并在实际宿主设备上验证登录和表单流程。
-
-Android 宿主还需同时支持 AndroidX WebKit 的 `WEB_MESSAGE_LISTENER` 与 `DOCUMENT_START_SCRIPT`，以便把原生桥限制在受信主帧。旧内核保留原有全屏承载，局部模式触发 `error`。接入时需同步更新原生 SDK 与渲染资源；仅替换前端资源无法给旧版宿主补充隔离通道。iOS 保持原生桥仅接受主帧消息，Harmony 按实际调用帧地址校验原生代理。
-
-更新宿主安装包后，还应核对端侧实际使用的 `jssdkVersion`。渲染资源有独立的版本和缓存；新资源的 `versionCode` 必须高于已缓存版本，才能触发替换。旧运行时可能将 `embedded` 当作普通属性继续创建原生占位节点，不能仅凭宿主安装成功判断局部模式已生效。
+- **加载与业务就绪**：`load` 仅表示浏览器完成 iframe 加载事件，不代表 H5 业务初始化成功。浏览器不会可靠地将跨域 HTTP 错误、网络失败或嵌入策略拦截报告为 iframe `error`；需要确认业务就绪时，应让 H5 用 `postMessage` 主动通知。
+- **嵌入策略与协议**：H5 服务端必须允许宿主来源嵌入（`Content-Security-Policy: frame-ancestors` 和 `X-Frame-Options` 可能阻止显示）。HTTPS 宿主加载 HTTP H5、第三方 Cookie、登录跳转和键盘行为还受浏览器及宿主系统策略影响；推荐使用 HTTPS，并在实际宿主设备上验证登录和表单流程。
+- **原生安全边界与资源同步**：Android 宿主还需同时支持 AndroidX WebKit 的 `WEB_MESSAGE_LISTENER` 与 `DOCUMENT_START_SCRIPT` 以把原生桥限制在受信主帧（旧内核保留全屏承载，局部模式触发 `error`）；iOS 保持原生桥仅接受主帧消息，Harmony 按实际调用帧地址校验原生代理。接入时需同步更新原生 SDK 与渲染资源，并核对端侧 `jssdkVersion` 与渲染资源缓存（新资源 `versionCode` 必须高于已缓存版本才会触发替换，旧运行时可能将 `embedded` 当作普通属性继续创建原生占位节点）。
 
 底层接口见 [Android WebViewCompat](https://developer.android.com/reference/androidx/webkit/WebViewCompat) 和 [Harmony 调用帧地址](https://developer.huawei.com/consumer/en/doc/harmonyos-references-V14/js-apis-webview-V14/)。
 

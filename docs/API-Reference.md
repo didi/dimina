@@ -235,19 +235,14 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 
 状态说明：`✓` 表示该平台已有对应实现；`✗` 表示当前未提供。能力入口存在但目标平台未实现时，仍按不支持处理。本表是已经完成源码链路核对的兼容性基线；API 尚未列入表格只表示“未完成兼容性确认”，不能据此判断它未实现。
 
-`wx.onKeyboardHeightChange` 在软键盘高度变化时回调 `{ height }`，收起时高度为 `0`。`wx.offKeyboardHeightChange` 接收原监听函数，省略参数时移除全部监听。Web 端根据浏览器可视视口估算高度，需要浏览器在键盘弹出和收起时更新可视视口。
+重点能力与宿主前提说明：
 
-地图 `createMapContext` 通过共享 Render 路由到宿主选择的 provider。移动端需接入可选原生 provider 模块，Web 需配置 JS provider；未配置时调用会失败。支持的方法、服务商差异和平台接入限制见[地图接入](./Map-Integration.md)。
-
-蓝牙能力还要求宿主声明系统权限。仓库示例已经补齐 Android 蓝牙/定位权限、iOS 蓝牙用途说明和 HarmonyOS `ohos.permission.ACCESS_BLUETOOTH`；集成 SDK 的宿主应用需要提供等价配置。
-
-局域网能力要求宿主允许网络和局域网访问。Android 宿主需要声明 `INTERNET`，使用多播发现时还需要 `CHANGE_WIFI_MULTICAST_STATE`；调用 `TCPSocket.bindWifi` 还需要申请 `ACCESS_FINE_LOCATION`，Android 13 及以上同时需要 `NEARBY_WIFI_DEVICES`。iOS 宿主需要提供 `NSLocalNetworkUsageDescription`，使用 mDNS 时还必须在 `NSBonjourServices` 中列出业务实际使用的服务类型；HarmonyOS 宿主需要声明 `ohos.permission.INTERNET`。`TCPSocket.bindWifi` 是微信仅在 Android 提供的能力。
-
-跨小程序导航从宿主已打包的目标资源中按 `appId` 解析入口；当前 `envVersion` 仅支持 `release`，不解析 `shortLink`。`navigateToMiniProgram` 可省略 `path` 并使用目标首页；Web 端支持 `noRelaunchIfPathUnchanged`，原生端在该值为 `true` 时会明确返回不支持。`navigateBackMiniProgram` 仅能返回直接打开当前实例的来源小程序，`restartMiniProgram` 必须提供 `path` 且会重建完整运行时。
-
-跨小程序呈现采用“一个前台实例 + 后台实例栈”：A 打开 B 时，A 只触发 App/Page Hide，逻辑引擎、页面栈和宿主订阅继续保留；B 返回或退出后恢复同一个 A 实例并触发 App/Page Show。详细生命周期、销毁边界和系统后台限制见[多小程序运行](./Multi-Mini-Program.md)。
-
-微信小游戏通过 `app.runtimeType = "game"` 进入无 Page/WXML 的 Canvas 运行模式。下表中的小游戏入口、Canvas、触摸和前后台事件由共享 Service/Render 实现，四端容器负责透传运行类型。当前专属能力边界见[微信小游戏运行](./Mini-Game.md)。
+- **软键盘高度**：`wx.onKeyboardHeightChange` 在软键盘高度变化时回调 `{ height }`，收起时高度为 `0`；`wx.offKeyboardHeightChange` 接收原监听函数，省略参数时移除全部监听。Web 端根据浏览器可视视口估算高度，需浏览器在键盘弹出/收起时更新可视视口。
+- **地图**：`createMapContext` 通过共享 Render 路由到宿主选择的 provider。移动端需接入可选原生 provider 模块，Web 需配置 JS provider；未配置时调用会失败。详见[地图接入](./Map-Integration.md)。
+- **蓝牙权限**：宿主需声明系统权限（仓库示例已补齐 Android 蓝牙/定位权限、iOS 蓝牙用途说明和 HarmonyOS `ohos.permission.ACCESS_BLUETOOTH`，集成 SDK 的宿主应用需提供等价配置）。
+- **局域网权限**：Android 需声明 `INTERNET`，多播发现需 `CHANGE_WIFI_MULTICAST_STATE`，`TCPSocket.bindWifi`（微信仅在 Android 提供）还需申请 `ACCESS_FINE_LOCATION` 且 Android 13+ 同时需要 `NEARBY_WIFI_DEVICES`；iOS 需配置 `NSLocalNetworkUsageDescription`，使用 mDNS 时还须在 `NSBonjourServices` 中列出实际服务类型；HarmonyOS 需声明 `ohos.permission.INTERNET`。
+- **跨小程序导航与呈现**：从宿主已打包的目标资源按 `appId` 解析入口，当前 `envVersion` 仅支持 `release`，不解析 `shortLink`。`navigateToMiniProgram` 可省略 `path` 使用目标首页；Web 端支持 `noRelaunchIfPathUnchanged`，原生端传 `true` 时明确返回不支持；`navigateBackMiniProgram` 仅能返回直接打开当前实例的来源小程序；`restartMiniProgram` 必须提供 `path` 且会重建完整运行时。呈现采用「一个前台实例 + 后台实例栈」（A 打开 B 时保留 A 实例并仅触发 Hide，B 退出后恢复 A 并触发 Show），详见[多小程序运行](./Multi-Mini-Program.md)。
+- **微信小游戏**：通过 `app.runtimeType = "game"` 进入无 Page/WXML 的 Canvas 运行模式，共享 Service/Render 负责入口、Canvas、触摸与前后台事件，四端容器透传运行类型，详见[微信小游戏运行](./Mini-Game.md)。
 
 | 分类          | API 名称                         | Android | iOS | Harmony | Web |
 | ------------- | -------------------------------- | ------- | --- | ------- | --- |
@@ -518,7 +513,7 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 
 ### 通信模型
 
-```
+```text
 小程序 JS
   │  wx.extBridge / wx.extOnBridge / wx.extOffBridge
   ▼
