@@ -212,7 +212,9 @@ function initDocsPage() {
 						<span class="docs-mobile-nav__label">文档目录</span>
 						<span class="docs-mobile-nav__meta">
 							<span id="docs-mobile-current" class="docs-mobile-nav__current"></span>
-							<span class="docs-mobile-nav__caret" aria-hidden="true">▾</span>
+							<svg class="docs-mobile-nav__caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+								<path d="M4 6l4 4 4-4" />
+							</svg>
 						</span>
 					</summary>
 					<div class="docs-mobile-nav__body">

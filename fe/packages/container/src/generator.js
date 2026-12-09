@@ -6,7 +6,7 @@ import { createSourceHighlight } from './sourceHighlight.js'
 const progressStages = {
 	generating: { title: '模型正在生成源码…', detail: '正在把你的想法变成页面和交互。', step: 0 },
 	repairing: { title: '正在修复工程错误…', detail: '模型正在根据检查结果调整源码。', step: 0 },
-	compiling: { title: '正在浏览器中编译…', detail: '正在处理小程序的页面、样式和逻辑。', step: 1 },
+	compiling: { title: '正在编译源码…', detail: '正在处理小程序的页面、样式和逻辑。', step: 1 },
 	starting: { title: '正在启动小程序…', detail: '启动完成后将自动进入预览。', step: 2 },
 	saving: { title: '正在保存小程序…', detail: '正在保存到当前浏览器。', step: 2 },
 	loading: { title: '正在打开本地小程序…', detail: '正在恢复已保存的应用。', step: 2 },
@@ -16,15 +16,15 @@ export function mountGenerator({ root, previewMount, onProjectsChanged = () => {
 	root.classList.add('generator-panel')
 	root.innerHTML = `
 	 <section class="studio-editor" aria-label="小程序生成工作区">
-	  <div class="studio-heading"><span class="studio-eyebrow">AI 小程序实验室</span><h1>把想法变成小程序。</h1><p>连接你的模型，在浏览器里生成、编译和运行。</p></div>
+	  <div class="studio-heading"><h1>创建小程序</h1><p>配置模型接口，输入需求即可生成并预览小程序。</p></div>
 	  <div class="studio-preview-meta"><span id="app-name">新建小程序</span><span id="version">尚未生成</span><button type="button" class="device-stage__jump" data-generator-jump="preview">预览 ↓</button></div>
 	  <details class="studio-settings"><summary>模型连接</summary><div class="studio-settings-fields"><label for="protocol">接口协议</label><div class="studio-select"><select id="protocol" aria-describedby="model-help"><button class="studio-select__value" type="button"><selectedcontent></selectedcontent></button><option value="chat-completions">OpenAI 兼容（DeepSeek 等）</option><option value="anthropic-messages">Anthropic Messages（Claude 等）</option><option value="gateway">自定义工程网关</option></select></div><label for="endpoint">模型接口地址</label><input id="endpoint" autocapitalize="off" autocorrect="off" type="url" placeholder="https://api.deepseek.com" autocomplete="off" spellcheck="false" aria-describedby="model-help"><label for="model">模型名称 <span id="model-optional" hidden>可选</span></label><input id="model" autocapitalize="off" autocorrect="off" placeholder="例如 deepseek-flash" autocomplete="off" spellcheck="false" aria-required="true"><label for="token">访问令牌 <span>可选 · 仅本次页面使用</span></label><input id="token" autocapitalize="off" autocorrect="off" type="password" placeholder="填写模型服务所需的令牌" autocomplete="off"><p id="model-help">填写服务基础地址或完整的 /chat/completions 地址，基础地址会自动补全路径。服务需允许当前页面跨域访问。</p></div></details>
-	  <form id="generate-form"><label for="prompt" class="studio-label">你想做什么？</label><textarea id="prompt" rows="4" required placeholder="做一个喝水打卡小程序，记录今天喝了几杯水，关闭后也能保留。"></textarea><div class="studio-suggestions"><button type="button" data-prompt="做一个喝水打卡小程序，记录每天喝水的杯数，可以增加、撤销并查看历史，数据保存在本地。">喝水打卡</button><button type="button" data-prompt="做一个待办清单，可以添加任务、完成任务和删除任务，数据保存在本地。">待办清单</button><button type="button" data-prompt="做一个旅行记账本，可以记录金额、分类和备注，展示总支出，数据保存在本地。">旅行记账</button></div><div class="studio-actions"><button id="generate" class="studio-primary">生成小程序 <span>↗</span></button><button id="cancel" type="button" hidden>停止</button><button id="new" type="button">新建</button></div></form>
+	  <form id="generate-form"><label for="prompt" class="studio-label">你想做什么？</label><textarea id="prompt" rows="4" required placeholder="做一个喝水打卡小程序，记录今天喝了几杯水，关闭后也能保留。"></textarea><div class="studio-suggestions"><button type="button" data-prompt="做一个喝水打卡小程序，记录每天喝水的杯数，可以增加、撤销并查看历史，数据保存在本地。">喝水打卡</button><button type="button" data-prompt="做一个待办清单，可以添加任务、完成任务和删除任务，数据保存在本地。">待办清单</button><button type="button" data-prompt="做一个旅行记账本，可以记录金额、分类和备注，展示总支出，数据保存在本地。">旅行记账</button></div><div class="studio-actions"><button id="generate" class="studio-primary">生成小程序</button><button id="cancel" type="button" hidden>停止</button><button id="new" type="button">新建</button></div></form>
 	  <p id="status" role="status" aria-live="polite">生成的源码和应用保存在当前浏览器中。</p>
 	  <div class="studio-projects"><label for="projects">我的小程序</label><div class="studio-select"><select id="projects"><button class="studio-select__value" type="button"><selectedcontent></selectedcontent></button><option value="">选择已保存的小程序</option></select></div><div class="studio-actions studio-project-actions"><button id="export" disabled>导出源码</button><button id="import-trigger" type="button">导入源码</button><input id="import" type="file" accept="application/zip,.zip,application/json,.json" hidden><button id="rollback" disabled>恢复上一版</button><button id="delete" class="studio-danger" disabled>删除</button></div></div>
 	  <details id="source-panel"><summary>查看和编辑源码</summary><p id="source-empty" class="studio-empty-hint">生成或导入小程序后，可以在这里查看和编辑源码。</p><div id="source-content" hidden><div class="studio-select"><select id="files" aria-label="选择源码文件" disabled><button class="studio-select__value" type="button"><selectedcontent></selectedcontent></button></select></div><div class="source-code-editor"><pre class="source-code-highlight" aria-hidden="true"><code></code></pre><textarea id="source" rows="12" wrap="off" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="源码内容" disabled></textarea></div><button id="rebuild" disabled>本地编译并运行</button></div></details>
 	 </section>`
-	previewMount.innerHTML = `<div id="preview-empty"><img src="${diminaLogo}" alt="" aria-hidden="true"><h2>你的小程序将在这里运行</h2><p>描述一个想法，或导入已有源码。</p></div><div id="preview-runtime"></div>
+	previewMount.innerHTML = `<div id="preview-empty"><img src="${diminaLogo}" alt="" aria-hidden="true"><h2>暂无运行中的小程序</h2><p>输入需求生成，或导入已有源码。</p></div><div id="preview-runtime"></div>
 	 <section id="preview-status" class="studio-preview-status" aria-labelledby="preview-status-title" hidden>
 	  <div class="studio-preview-status__body"><div class="studio-preview-status__indicator" aria-hidden="true"><img src="${diminaLogo}" alt=""><span id="preview-status-symbol"></span></div><h2 id="preview-status-title"></h2><p id="preview-status-detail"></p>
 	   <ol id="preview-steps" aria-label="生成进度"><li>生成源码</li><li>本地编译</li><li>启动运行</li></ol><p id="preview-status-hint"></p><button id="preview-resume" type="button" hidden>返回小程序</button></div>
@@ -127,7 +127,7 @@ export function mountGenerator({ root, previewMount, onProjectsChanged = () => {
 		$('app-name').textContent = project?.name || '新建小程序'
 		$('app-name').title = project?.name || '新建小程序'
 		$('version').textContent = project ? `版本 ${project.version}` : '尚未生成'
-		$('generate').firstChild.textContent = project ? '修改小程序 ' : '生成小程序 '
+		$('generate').textContent = project ? '修改小程序' : '生成小程序'
 		$('preview-empty').hidden = Boolean(project)
 		$('source-content').hidden = !project
 		$('source-empty').hidden = Boolean(project)

@@ -1,6 +1,4 @@
-/* Hallmark · genre: atmospheric · macrostructure: Docs Sub-page · theme: Midnight · tone: luxury · anchor hue: 252
- * Shares tokens.css with the main obsidian showcase page; zero raw colors or font stacks.
- */
+/* Documentation sub-page styles; shares tokens.css with the showcase page. */
 
 html,
 body {
@@ -419,9 +417,11 @@ body {
 	}
 
 	&__caret {
+		display: block;
 		flex: 0 0 auto;
+		inline-size: 0.9375rem;
+		block-size: 0.9375rem;
 		color: var(--color-ink-muted);
-		font-size: 0.75rem;
 		transition: transform var(--dur-short) var(--ease-out);
 	}
 
@@ -440,7 +440,7 @@ body {
 /* Main reading canvas */
 .docs-main {
 	min-inline-size: 0;
-	max-inline-size: 48rem;
+	max-inline-size: 54rem;
 }
 
 .docs-meta {
@@ -608,10 +608,8 @@ body {
 
 	blockquote {
 		margin: 0 0 var(--space-xl);
-		padding: 0.875rem 1.125rem;
-		border-inline-start: 3px solid var(--color-accent);
-		border-radius: 0 var(--radius-control) var(--radius-control) 0;
-		background: var(--color-paper-sunken);
+		padding: 0.125rem 0 0.125rem 1rem;
+		border-inline-start: 2px solid var(--color-rule-strong);
 		color: var(--color-ink-secondary);
 		font-size: 0.9375rem;
 
@@ -689,10 +687,8 @@ body {
 
 	.docs-details {
 		margin: var(--space-lg) 0 var(--space-xl);
-		padding: var(--space-md) var(--space-lg);
-		border: 1px solid var(--color-rule);
-		border-radius: var(--radius-panel);
-		background: var(--color-paper-sunken);
+		padding: var(--space-sm) 0;
+		border-block: 1px solid var(--color-rule);
 
 		> summary {
 			cursor: pointer;
@@ -701,7 +697,11 @@ body {
 		}
 
 		.docs-figure {
-			margin: var(--space-md) 0 0;
+			margin: var(--space-md) 0 var(--space-xs);
+
+			img {
+				border: 0;
+			}
 		}
 	}
 
@@ -774,11 +774,11 @@ body {
 	&__copy {
 		display: inline-flex;
 		align-items: center;
-		min-block-size: 2rem;
-		padding: 0 var(--space-md);
-		border: 1px solid var(--color-rule);
+		min-block-size: 1.875rem;
+		padding: 0 var(--space-sm);
+		border: 0;
 		border-radius: var(--radius-control);
-		background: var(--color-paper-sunken);
+		background: transparent;
 		color: var(--color-ink-secondary);
 		font-family: var(--font-body);
 		font-size: var(--text-xs);
@@ -787,11 +787,10 @@ body {
 		cursor: pointer;
 		transition:
 			color var(--dur-short) var(--ease-out),
-			border-color var(--dur-short) var(--ease-out);
+			background-color var(--dur-short) var(--ease-out);
 
 		&[data-state="copied"] {
 			color: var(--color-accent);
-			border-color: var(--color-accent);
 		}
 
 		&:focus-visible {
@@ -914,10 +913,10 @@ body {
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-xs);
-		padding: var(--space-lg);
+		padding: var(--space-md) var(--space-lg);
 		border: 1px solid var(--color-rule);
-		border-radius: var(--radius-panel);
-		background: var(--color-paper-sunken);
+		border-radius: var(--radius-control);
+		background: transparent;
 		text-decoration: none;
 		transition:
 			border-color var(--dur-short) var(--ease-out),
@@ -1050,10 +1049,13 @@ body {
 
 	.docs-theme:hover,
 	.docs-ext:hover,
-	.docs-code__copy:hover,
 	.docs-pager__card:hover {
 		border-color: var(--color-rule-strong);
-		background: var(--color-paper-raised);
+		background: var(--color-paper-sunken);
+	}
+
+	.docs-code__copy:hover {
+		background: var(--color-paper-sunken);
 	}
 
 	.docs-nav__link:hover:not([aria-current="page"]) {
