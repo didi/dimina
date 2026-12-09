@@ -1,0 +1,46 @@
+docs/Map-Integration.md
+  73792ef355f892ca 76,79
+fe/packages/components/src/common/nativeMapBackground.js
+  73792ef355f892ca 1-168
+fe/packages/components/src/common/nativePageBackground.js
+  73792ef355f892ca 1-4,28-30,32-33
+docs/Native-Component-Backend.md
+  73792ef355f892ca 63,70
+fe/packages/components/__tests__/map-native.spec.js
+  73792ef355f892ca 21-35,49-87
+fe/packages/components/src/component/map/providers/native.js
+  73792ef355f892ca 3,17,30-35,63-66,82,90-91,96-99,102,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "39aba4fad43c1b5b630b9f2902a3d81c06e8a38c",
+  "prompts": {
+    "73792ef355f892ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-18e3-7a31-a6c7-75c18c6491ca",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 3347,
+      "total_deletions": 7866,
+      "accepted_lines": 1612,
+      "overriden_lines": 0
+    },
+    "930fa96a27c17b6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-7d12-7810-af5d-ec1824649a8e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 6449,
+      "total_deletions": 33,
+      "accepted_lines": 382,
+      "overriden_lines": 0
+    }
+  }
+}
