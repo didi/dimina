@@ -1,0 +1,36 @@
+fe/packages/container-sdk/__tests__/wechat-web-container-alignment.spec.ts
+  c11b546ad57335d2 191-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "4498bcf0d8241a383e2a216e7935f422cd8fb7a1",
+  "prompts": {
+    "a300917ab339c5f1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258b2-0da8-7cb1-99bb-f6b77b4242b5",
+        "model": "unknown"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 238,
+      "total_deletions": 6,
+      "accepted_lines": 238,
+      "overriden_lines": 0
+    },
+    "c11b546ad57335d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258b2-0ada-7c82-a4af-c42228604ba2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 8563,
+      "total_deletions": 0,
+      "accepted_lines": 4301,
+      "overriden_lines": 0
+    }
+  }
+}
