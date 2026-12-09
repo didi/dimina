@@ -1,7 +1,7 @@
 import '../tokens.css'
 import './styles/docs.scss'
 import diminaLogo from '@/assets/dimina-logo.png'
-import { bindThemeToggle } from './theme.js'
+import { bindThemeToggle, getCurrentTheme } from './theme.js'
 import {
 	DOC_GROUPS,
 	getDocBySlug,
@@ -11,6 +11,108 @@ import {
 	resolveDocImage,
 } from './docsRegistry.js'
 import { escapeHtml, renderMarkdown } from './markdownRenderer.js'
+
+const MERMAID_THEMES = {
+	light: {
+		primaryColor: '#eef5fd',
+		primaryTextColor: '#0a0e12',
+		primaryBorderColor: '#0069c2',
+		lineColor: '#5f6469',
+		secondaryColor: '#f4f5f6',
+		tertiaryColor: '#ffffff',
+		background: '#f4f5f6',
+		mainBkg: '#ffffff',
+		secondBkg: '#f4f5f6',
+		clusterBkg: '#f8fafc',
+		clusterBorder: '#cbd5e1',
+		actorBkg: '#ffffff',
+		actorBorder: '#0069c2',
+		actorTextColor: '#0a0e12',
+		signalColor: '#44484d',
+		signalTextColor: '#0a0e12',
+		noteBkgColor: '#eef5fd',
+		noteTextColor: '#0a0e12',
+		noteBorderColor: '#93c5fd',
+		labelBoxBkgColor: '#ffffff',
+		labelBoxBorderColor: '#dcdee0',
+		labelTextColor: '#0a0e12',
+		edgeLabelBackground: '#ffffff',
+		fontFamily: '"Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+	},
+	dark: {
+		primaryColor: '#162331',
+		primaryTextColor: '#eceff2',
+		primaryBorderColor: '#40a4f9',
+		lineColor: '#82878c',
+		secondaryColor: '#13161b',
+		tertiaryColor: '#0d1013',
+		background: '#0d1013',
+		mainBkg: '#13161b',
+		secondBkg: '#1c2025',
+		clusterBkg: '#13161b',
+		clusterBorder: '#3c4046',
+		actorBkg: '#13161b',
+		actorBorder: '#40a4f9',
+		actorTextColor: '#eceff2',
+		signalColor: '#adb1b6',
+		signalTextColor: '#eceff2',
+		noteBkgColor: '#162331',
+		noteTextColor: '#eceff2',
+		noteBorderColor: '#40a4f9',
+		labelBoxBkgColor: '#13161b',
+		labelBoxBorderColor: '#3c4046',
+		labelTextColor: '#eceff2',
+		edgeLabelBackground: '#13161b',
+		fontFamily: '"Geist", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif',
+	},
+}
+
+let mermaidLoader = null
+let mermaidRenderSeq = 0
+
+async function loadMermaid() {
+	if (!mermaidLoader) {
+		mermaidLoader = import('mermaid').then(mod => mod.default || mod)
+	}
+	return mermaidLoader
+}
+
+async function renderMermaidDiagrams(container, isStale) {
+	const figures = [...container.querySelectorAll('.docs-mermaid[data-mermaid-source]')]
+	if (!figures.length) return
+
+	const mermaid = await loadMermaid()
+	if (isStale()) return
+
+	const theme = getCurrentTheme()
+	mermaid.initialize({
+		startOnLoad: false,
+		securityLevel: 'strict',
+		theme: 'base',
+		themeVariables: MERMAID_THEMES[theme] || MERMAID_THEMES.light,
+		flowchart: { htmlLabels: true, useMaxWidth: true },
+		sequence: { useMaxWidth: true },
+	})
+
+	for (const figure of figures) {
+		if (isStale()) return
+		const source = figure.dataset.mermaidSource
+		const canvas = figure.querySelector('.docs-mermaid__canvas')
+		if (!source || !canvas) continue
+		try {
+			const id = `dimina-mermaid-${++mermaidRenderSeq}`
+			const { svg, bindFunctions } = await mermaid.render(id, source)
+			if (isStale()) return
+			canvas.innerHTML = svg
+			figure.dataset.state = 'rendered'
+			bindFunctions?.(canvas)
+		}
+		catch (error) {
+			console.error('[docs] mermaid render failed:', error)
+			figure.dataset.state = 'error'
+		}
+	}
+}
 
 function readCurrentSlug() {
 	const params = new URLSearchParams(window.location.search)
@@ -183,6 +285,8 @@ function initDocsPage() {
 			tocEl.hidden = toc.length === 0
 			pagerSlot.innerHTML = renderPager(doc.slug)
 
+			void renderMermaidDiagrams(article, () => rev !== loadRevision)
+
 			if (hash) {
 				let targetId = hash.slice(1)
 				try {
@@ -233,6 +337,18 @@ function initDocsPage() {
 	})
 
 	bindThemeToggle(root)
+
+	let mermaidThemeRevision = 0
+	const themeObserver = new MutationObserver(() => {
+		const themeRev = ++mermaidThemeRevision
+		const docRev = loadRevision
+		void renderMermaidDiagrams(article, () => themeRev !== mermaidThemeRevision || docRev !== loadRevision)
+	})
+	themeObserver.observe(document.documentElement, {
+		attributes: true,
+		attributeFilter: ['data-theme'],
+	})
+
 	void openDoc(activeSlug, { pushState: false, hash: window.location.hash })
 }
 

@@ -120,6 +120,13 @@ function highlightCode(code, rawLang = '') {
 	return escapeHtml(code)
 }
 
+const DOC_PATH_LABEL_RE = /^(?:\.{1,2}\/|\/)?[A-Za-z0-9_./-]+\.md(?:#[^\s]*)?$/i
+
+function isRawDocPathLabel(rawLabel) {
+	const cleaned = rawLabel.replace(/`/g, '').trim()
+	return DOC_PATH_LABEL_RE.test(cleaned)
+}
+
 let inlineTokenSeq = 0
 
 function renderInline(text, { currentRepoPath, resolveHref, resolveImage }) {
@@ -146,7 +153,14 @@ function renderInline(text, { currentRepoPath, resolveHref, resolveImage }) {
 	// Links [label](href)
 	out = out.replace(/\[([^\]]+)\]\(([^)\s]+)(?:\s+&quot;([^&]*)&quot;)?\)/g, (_, label, href, title) => {
 		const resolved = resolveHref ? resolveHref(href, currentRepoPath) : { type: 'external', url: href }
-		const renderedLabel = renderInline(label, { currentRepoPath, resolveHref, resolveImage })
+		const restoredLabelText = label.replace(new RegExp(`${prefix}(\\d+)@@`, 'g'), (match, idx) => {
+			const val = placeholders[Number(idx)]
+			return val ? val.replace(/<[^>]+>/g, '') : match
+		})
+		const useResolvedTitle = resolved.type === 'doc' && resolved.title && isRawDocPathLabel(restoredLabelText)
+		const renderedLabel = useResolvedTitle
+			? escapeHtml(resolved.title)
+			: renderInline(label, { currentRepoPath, resolveHref, resolveImage })
 		const titleAttr = title ? ` title="${title}"` : ''
 		if (resolved.type === 'doc') {
 			return hold(`<a href="${escapeHtml(resolved.url)}" data-doc-slug="${escapeHtml(resolved.slug)}" data-doc-hash="${escapeHtml(resolved.hash || '')}"${titleAttr}>${renderedLabel}</a>`)
@@ -268,7 +282,10 @@ function renderSafeHtmlAnchor(anchorHtml, options) {
 
 	const resolved = options.resolveHref ? options.resolveHref(href, options.currentRepoPath) : { type: 'external', url: href }
 	if (resolved.type === 'doc') {
-		return `<a href="${escapeHtml(resolved.url)}" data-doc-slug="${escapeHtml(resolved.slug)}" data-doc-hash="${escapeHtml(resolved.hash || '')}">${innerHtml}</a>`
+		const finalInner = !imgMatch && resolved.title && isRawDocPathLabel(inner.replace(/<[^>]+>/g, ''))
+			? escapeHtml(resolved.title)
+			: innerHtml
+		return `<a href="${escapeHtml(resolved.url)}" data-doc-slug="${escapeHtml(resolved.slug)}" data-doc-hash="${escapeHtml(resolved.hash || '')}">${finalInner}</a>`
 	}
 	if (resolved.type === 'hash') {
 		return `<a href="${escapeHtml(resolved.url)}">${innerHtml}</a>`
@@ -329,6 +346,15 @@ export function renderMarkdown(markdown = '', options = {}) {
 				i++
 			}
 			const rawCode = codeLines.join('\n')
+			if (lang.trim().toLowerCase() === 'mermaid') {
+				const escapedSource = escapeHtml(rawCode)
+				blocks.push(
+					`<figure class="docs-mermaid" data-mermaid-source="${escapedSource}">` +
+					`<div class="docs-mermaid__canvas"><pre class="docs-mermaid__fallback"><code>${escapedSource}</code></pre></div>` +
+					`</figure>`,
+				)
+				continue
+			}
 			const displayLang = lang ? escapeHtml(lang) : 'text'
 			const highlighted = highlightCode(rawCode, lang)
 			blocks.push(

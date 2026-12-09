@@ -9,6 +9,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(resolveDocHref('./API-Reference.md#wxrequest', 'docs/README.md')).toEqual({
 			type: 'doc',
 			slug: 'api-reference',
+			title: '能力参考',
 			hash: '#wxrequest',
 			url: './docs.html?doc=api-reference#wxrequest',
 		})
@@ -16,6 +17,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(resolveDocHref('../android/README.md', 'docs/README.md')).toEqual({
 			type: 'doc',
 			slug: 'android',
+			title: 'Android SDK',
 			hash: '',
 			url: './docs.html?doc=android',
 		})
@@ -23,6 +25,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(resolveDocHref('../fe/packages/container-sdk/README.md', 'docs/README.md')).toEqual({
 			type: 'doc',
 			slug: 'web-sdk',
+			title: 'Web 容器 SDK',
 			hash: '',
 			url: './docs.html?doc=web-sdk',
 		})
@@ -30,6 +33,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(resolveDocHref('../CONTRIBUTING.md', 'docs/README.md')).toEqual({
 			type: 'doc',
 			slug: 'contributing',
+			title: '贡献指南',
 			hash: '',
 			url: './docs.html?doc=contributing',
 		})
@@ -37,6 +41,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(resolveDocHref('https://didi.github.io/dimina/docs.html?doc=api-reference#wxrequest', 'docs/README.md')).toEqual({
 			type: 'doc',
 			slug: 'api-reference',
+			title: '能力参考',
 			hash: '#wxrequest',
 			url: './docs.html?doc=api-reference#wxrequest',
 		})
@@ -44,6 +49,7 @@ describe('docs registry and markdown renderer', () => {
 		expect(resolveDocHref('https://github.com/didi/dimina/blob/main/docs/Map-Integration.md', 'harmony/map_amap/README.md')).toEqual({
 			type: 'doc',
 			slug: 'map',
+			title: '地图接入',
 			hash: '',
 			url: './docs.html?doc=map',
 		})
@@ -139,6 +145,44 @@ describe('docs registry and markdown renderer', () => {
 		expect(html).toContain('class="docs-code__copy"')
 		expect(html).toContain('class="token keyword"')
 		expect(toc).toEqual([{ level: 2, text: '快速开始', id: '快速开始' }])
+	})
+
+	it('emits dedicated mermaid figure containers for mermaid fenced blocks', () => {
+		const md = [
+			'```mermaid',
+			'flowchart LR',
+			'    A["源码"] --> B["DMCC"]',
+			'```',
+		].join('\n')
+
+		const { html } = renderMarkdown(md, {
+			currentRepoPath: 'docs/Architecture-Diagram.md',
+			resolveHref: resolveDocHref,
+			resolveImage: resolveDocImage,
+		})
+
+		expect(html).toContain('<figure class="docs-mermaid"')
+		expect(html).toContain('data-mermaid-source="flowchart LR')
+		expect(html).toContain('class="docs-mermaid__canvas"')
+		expect(html).not.toContain('class="docs-code__copy"')
+	})
+
+	it('replaces raw relative .md path link labels with human-readable doc titles', () => {
+		const md = [
+			'查看 [`../../docs/Flutter-Integration.md`](https://didi.github.io/dimina/docs.html?doc=flutter) 与 [./API-Reference.md](./API-Reference.md) 以及 [能力参考指南](./API-Reference.md)。',
+		].join('\n')
+
+		const { html } = renderMarkdown(md, {
+			currentRepoPath: 'docs/README.md',
+			resolveHref: resolveDocHref,
+			resolveImage: resolveDocImage,
+		})
+
+		expect(html).not.toContain('../../docs/Flutter-Integration.md')
+		expect(html).not.toContain('./API-Reference.md')
+		expect(html).toContain('>Flutter 宿主接入</a>')
+		expect(html).toContain('>能力参考</a>')
+		expect(html).toContain('>能力参考指南</a>')
 	})
 
 	it('falls back to overview for unknown doc slugs and registers every core platform doc', () => {

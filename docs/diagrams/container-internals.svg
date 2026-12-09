@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="540" viewBox="0 0 1120 540" role="img" aria-labelledby="t2 d2">
+  <title id="t2">单个容器内部职责与通信路径</title>
+  <desc id="d2">资源加载器从沙盒加载运行时资源包到 Service 逻辑层和 Render 渲染层，双方通过 Container Bridge 交换 publish 和 invoke 消息，并由容器调度页面栈和原生能力。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .card-h { font-size: 14.5px; font-weight: 700; }
+      .card-s { font-size: 11.5px; font-weight: 600; }
+      .body { font-size: 12px; font-weight: 400; }
+      .edge { font-size: 11px; font-weight: 600; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="540" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">单个容器内部架构</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">SERVICE ⇄ CONTAINER BRIDGE ⇄ RENDER</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Connectors -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Package -> Loader -->
+    <path d="M 480 108 H 566" stroke="#4F46E5" stroke-width="2" marker-end="url(#arr-i)"/>
+    <!-- Loader -> Service & Render -->
+    <path d="M 690 144 V 164 Q 690 172 682 172 H 196 Q 188 172 188 180 V 196" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <path d="M 690 144 V 164 Q 690 172 698 172 H 924 Q 932 172 932 180 V 196" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+
+    <!-- Service <-> Bridge -->
+    <path d="M 336 244 H 426" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 430 278 H 340" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 336 312 H 426" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+
+    <!-- Bridge <-> Render -->
+    <path d="M 690 244 H 780" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 784 278 H 694" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 784 312 H 694" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+
+    <!-- Bridge -> Router & Native -->
+    <path d="M 520 340 V 366 Q 520 374 512 374 H 328 Q 320 374 320 382 V 402" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 580 340 V 366 Q 580 374 588 374 H 770 Q 778 374 778 382 V 402" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 816 406 V 364 Q 816 356 808 356 H 628 Q 620 356 620 348 V 344" stroke="#64748B" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+  </g>
+
+  <!-- Edge Labels -->
+  <text x="383" y="236" fill="#0F766E" class="mono edge" text-anchor="middle">publish</text>
+  <text x="383" y="270" fill="#0069C2" class="mono edge" text-anchor="middle">events</text>
+  <text x="383" y="304" fill="#475569" class="mono edge" text-anchor="middle">invoke API</text>
+
+  <text x="737" y="236" fill="#0F766E" class="mono edge" text-anchor="middle">publish</text>
+  <text x="737" y="270" fill="#0069C2" class="mono edge" text-anchor="middle">events</text>
+  <text x="737" y="304" fill="#475569" class="mono edge" text-anchor="middle">invoke 视图</text>
+
+  <text x="732" y="350" fill="#64748B" class="sans edge" text-anchor="middle">回调返回</text>
+
+  <!-- Row 1: Sandbox Bundle & Loader -->
+  <g transform="translate(210 72)">
+    <rect width="270" height="72" rx="10" fill="#F8FAFC" stroke="#DDD6FE" stroke-width="1.4"/>
+    <rect width="270" height="4" rx="2" fill="#4F46E5"/>
+    <text x="135" y="32" fill="#0F172A" class="sans card-h" text-anchor="middle">沙盒中的运行时资源包</text>
+    <text x="135" y="54" fill="#4F46E5" class="mono sub" text-anchor="middle">JSSDK + JSApp (main / subpackage)</text>
+  </g>
+  <g transform="translate(570 72)">
+    <rect width="240" height="72" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+    <rect width="240" height="4" rx="2" fill="#0069C2"/>
+    <text x="120" y="32" fill="#0F172A" class="sans card-h" text-anchor="middle">资源加载器 · Loader</text>
+    <text x="120" y="54" fill="#475569" class="sans sub" text-anchor="middle">分发 logic.js、页面模块与样式</text>
+  </g>
+
+  <!-- Row 2: Service | Bridge | Render -->
+  <g transform="translate(36 200)">
+    <rect width="300" height="140" rx="12" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.6"/>
+    <rect width="300" height="5" rx="2.5" fill="#0F766E"/>
+    <text x="18" y="34" fill="#0F172A" class="sans card-h">Service 逻辑层</text>
+    <text x="18" y="54" fill="#0F766E" class="mono card-s">App · Page · Component · wx API</text>
+    <line x1="18" y1="68" x2="282" y2="68" stroke="#F1F5F9"/>
+    <text x="18" y="92" fill="#334155" class="sans body">• 执行业务逻辑与生命周期调度</text>
+    <text x="18" y="116" fill="#334155" class="sans body">• 发起 setData 与平台 API 调用</text>
+  </g>
+
+  <g transform="translate(430 200)">
+    <rect width="260" height="140" rx="12" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.6"/>
+    <rect width="260" height="5" rx="2.5" fill="#0F172A"/>
+    <text x="130" y="34" fill="#0F172A" class="sans card-h" text-anchor="middle">Container Bridge</text>
+    <text x="130" y="54" fill="#0F766E" class="mono card-s" text-anchor="middle">消息路由 · bridgeId · 回调</text>
+    <line x1="20" y1="68" x2="240" y2="68" stroke="#E2E8F0"/>
+    <text x="130" y="92" fill="#334155" class="sans body" text-anchor="middle">逻辑层与渲染层不直接互调</text>
+    <text x="130" y="116" fill="#334155" class="sans body" text-anchor="middle">统一承担跨执行环境通信</text>
+  </g>
+
+  <g transform="translate(784 200)">
+    <rect width="300" height="140" rx="12" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.6"/>
+    <rect width="300" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="18" y="34" fill="#0F172A" class="sans card-h">Render 渲染层</text>
+    <text x="18" y="54" fill="#0069C2" class="mono card-s">Vue runtime · DOM · 内置组件</text>
+    <line x1="18" y1="68" x2="282" y2="68" stroke="#F1F5F9"/>
+    <text x="18" y="92" fill="#334155" class="sans body">• 接收 patch 更新视图与组件状态</text>
+    <text x="18" y="116" fill="#334155" class="sans body">• 捕获用户手势事件并回传逻辑层</text>
+  </g>
+
+  <!-- Row 3: Router & Native -->
+  <g transform="translate(130 406)">
+    <rect width="380" height="106" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="20" y="32" fill="#0F172A" class="sans card-h">页面栈与 WebView 管理 · Router</text>
+    <text x="20" y="54" fill="#475569" class="mono sub">navigateTo · redirectTo · switchTab · navigateBack</text>
+    <text x="20" y="82" fill="#334155" class="sans body">负责 WebView 预热、页面栈切换、前后台显隐与实例销毁</text>
+  </g>
+
+  <g transform="translate(610 406)">
+    <rect width="380" height="106" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="20" y="32" fill="#0F172A" class="sans card-h">原生能力与宿主扩展 · Native</text>
+    <text x="20" y="54" fill="#0F766E" class="mono sub">network · storage · file · media · map · extBridge</text>
+    <text x="20" y="82" fill="#334155" class="sans body">执行平台标准能力与宿主自定义扩展，通过回调回传结果</text>
+  </g>
+</svg>

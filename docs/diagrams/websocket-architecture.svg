@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="364" viewBox="0 0 1120 364" role="img" aria-labelledby="t7 d7">
+  <title id="t7">WebSocket 运行架构</title>
+  <desc id="d7">小程序业务代码通过 Service WebSocket API 与 Container Bridge 调用 WebSocket Manager，经参数校验后驱动各平台 WebSocket 传输，并将连接事件沿原链路回传逻辑层。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .card-h { font-size: 13.5px; font-weight: 700; }
+      .body { font-size: 11.5px; font-weight: 400; }
+      .edge { font-size: 11px; font-weight: 600; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="364" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">WebSocket 跨层运行架构</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">SOCKETTASK · SERIAL EXECUTION</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Forward & Return Connectors -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Top forward path (y=124) -->
+    <path d="M 192 124 H 224" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 426 124 H 458" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 642 124 H 674" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 888 124 H 920" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+
+    <!-- Manager -> Validation -->
+    <path d="M 782 186 V 236" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+
+    <!-- Return event bus (y=164) -->
+    <path d="M 924 164 H 892" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+    <path d="M 678 164 H 646" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+    <path d="M 462 164 H 430" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3" marker-end="url(#arr-s)"/>
+  </g>
+
+  <!-- Main Row (y=86, h=100) -->
+  <g transform="translate(24 86)">
+    <rect width="168" height="100" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect width="168" height="4" rx="2" fill="#0069C2"/>
+    <text x="84" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">小程序业务代码</text>
+    <text x="84" y="62" fill="#0069C2" class="mono body" text-anchor="middle">wx.connectSocket</text>
+    <text x="84" y="82" fill="#64748B" class="mono body" text-anchor="middle">SocketTask</text>
+  </g>
+
+  <g transform="translate(228 86)">
+    <rect width="198" height="100" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.4"/>
+    <rect width="198" height="4" rx="2" fill="#0F766E"/>
+    <text x="99" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">Service WebSocket API</text>
+    <text x="99" y="62" fill="#0F766E" class="sans body" text-anchor="middle">实例封装与监听登记</text>
+    <text x="99" y="82" fill="#64748B" class="sans body" text-anchor="middle">早到事件一次性补发</text>
+  </g>
+
+  <g transform="translate(462 86)">
+    <rect width="180" height="100" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
+    <rect width="180" height="4" rx="2" fill="#0F172A"/>
+    <text x="90" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">Container Bridge</text>
+    <text x="90" y="62" fill="#475569" class="mono body" text-anchor="middle">invoke / publish</text>
+    <text x="90" y="82" fill="#64748B" class="sans body" text-anchor="middle">按 socketId 路由</text>
+  </g>
+
+  <g transform="translate(678 86)">
+    <rect width="210" height="100" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6"/>
+    <rect width="210" height="4" rx="2" fill="#0F766E"/>
+    <text x="105" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">WebSocket Manager</text>
+    <text x="105" y="62" fill="#0F766E" class="sans body" text-anchor="middle">按 appId 隔离连接池</text>
+    <text x="105" y="82" fill="#64748B" class="sans body" text-anchor="middle">串行队列 · 后台与终态记录</text>
+  </g>
+
+  <g transform="translate(924 86)">
+    <rect width="172" height="100" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <rect width="172" height="4" rx="2" fill="#0069C2"/>
+    <text x="86" y="36" fill="#0F172A" class="sans card-h" text-anchor="middle">平台 WebSocket</text>
+    <text x="86" y="58" fill="#0069C2" class="mono body" text-anchor="middle">OkHttp / URLSession</text>
+    <text x="86" y="78" fill="#475569" class="mono body" text-anchor="middle">@ohos / Browser WS</text>
+  </g>
+
+  <!-- Sub-row: Validation & Return Flow Note -->
+  <g transform="translate(678 240)">
+    <rect width="210" height="84" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="105" y="32" fill="#0F172A" class="sans card-h" text-anchor="middle">参数校验 · Validation</text>
+    <text x="105" y="54" fill="#475569" class="sans body" text-anchor="middle">协议 / Header / URL 校验</text>
+    <text x="105" y="72" fill="#64748B" class="sans body" text-anchor="middle">超时与连接上限控制</text>
+  </g>
+
+  <g transform="translate(24 240)">
+    <rect width="618" height="84" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="20" y="32" fill="#0F172A" class="sans card-h">事件回传链路（虚线箭头）</text>
+    <text x="20" y="56" fill="#475569" class="mono body">平台 WebSocket → Manager → Container Bridge → Service WebSocket API</text>
+    <text x="20" y="74" fill="#64748B" class="sans body">回传 open / message / error / close；终态记录每小程序最多保留 32 条</text>
+  </g>
+</svg>

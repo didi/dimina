@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="408" viewBox="0 0 1120 408" role="img" aria-labelledby="t8 d8">
+  <title id="t8">触摸事件与手势架构</title>
+  <desc id="d8">原生触摸与组件/指令/label 入口统一汇入 attachTouchEvents 手势所有者，经序列状态机裁决和 triggerEvent 解析 bind/catch 后，经渲染层桥送达逻辑层事件处理器。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .card-h { font-size: 13.5px; font-weight: 700; }
+      .item-h { font-size: 12.5px; font-weight: 600; }
+      .body { font-size: 11.5px; font-weight: 400; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#64748B"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="408" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">触摸事件与手势合成架构</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">GESTURE OWNER · STATE MACHINE · BIND / CATCH</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Connectors -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 4 left inputs -> collector bus -> Owner -->
+    <path d="M 228 106 H 248" stroke="#0069C2" stroke-width="2"/>
+    <path d="M 228 184 H 248" stroke="#64748B" stroke-width="1.6"/>
+    <path d="M 228 262 H 248" stroke="#64748B" stroke-width="1.6"/>
+    <path d="M 228 340 H 248" stroke="#64748B" stroke-width="1.6"/>
+    <path d="M 248 106 V 340" stroke="#64748B" stroke-width="1.6"/>
+    <path d="M 248 223 H 268" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+
+    <!-- Core pipeline -->
+    <path d="M 454 223 H 482" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 664 223 H 692" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 862 223 H 882 V 164 H 896" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 998 204 V 256" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+  </g>
+
+  <!-- Col 1: 4 Entry Sources -->
+  <g transform="translate(24 76)">
+    <rect width="204" height="60" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <text x="16" y="26" fill="#0F172A" class="sans item-h">原生触摸 / 指针输入</text>
+    <text x="16" y="46" fill="#0069C2" class="mono body">touch · pointer · click</text>
+  </g>
+  <g transform="translate(24 154)">
+    <rect width="204" height="60" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="16" y="26" fill="#0F172A" class="sans item-h">label 激活入口</text>
+    <text x="16" y="46" fill="#64748B" class="mono body">labelActivation</text>
+  </g>
+  <g transform="translate(24 232)">
+    <rect width="204" height="60" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="16" y="26" fill="#0F172A" class="sans item-h">内置组件薄壳</text>
+    <text x="16" y="46" fill="#64748B" class="mono body">useTouchEvents</text>
+  </g>
+  <g transform="translate(24 310)">
+    <rect width="204" height="60" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="16" y="26" fill="#0F172A" class="sans item-h">原生元素指令兜底</text>
+    <text x="16" y="46" fill="#64748B" class="mono body">c-event-node (canvas)</text>
+  </g>
+
+  <!-- Col 2: Gesture Owner -->
+  <g transform="translate(272 154)">
+    <rect width="182" height="138" rx="12" fill="#FFFFFF" stroke="#0069C2" stroke-width="1.6"/>
+    <rect width="182" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="91" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">手势所有者</text>
+    <text x="91" y="60" fill="#0069C2" class="mono body" text-anchor="middle">attachTouchEvents</text>
+    <line x1="18" y1="74" x2="164" y2="74" stroke="#F1F5F9"/>
+    <text x="91" y="98" fill="#475569" class="sans body" text-anchor="middle">独占单条触摸序列</text>
+    <text x="91" y="118" fill="#64748B" class="sans body" text-anchor="middle">卸载延迟摘除不伪造终态</text>
+  </g>
+
+  <!-- Col 3: Sequence State Machine -->
+  <g transform="translate(486 154)">
+    <rect width="178" height="138" rx="12" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect width="178" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="89" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">序列状态机</text>
+    <text x="89" y="60" fill="#0069C2" class="mono body" text-anchor="middle">touchGesturePrimitives</text>
+    <line x1="18" y1="74" x2="160" y2="74" stroke="#F1F5F9"/>
+    <text x="89" y="98" fill="#475569" class="sans body" text-anchor="middle">移动阈值 · 滚动裁决</text>
+    <text x="89" y="118" fill="#64748B" class="sans body" text-anchor="middle">抑制 · 取消 · longpress</text>
+  </g>
+
+  <!-- Col 4: triggerEvent -->
+  <g transform="translate(696 154)">
+    <rect width="166" height="138" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+    <rect width="166" height="5" rx="2.5" fill="#4F46E5"/>
+    <text x="83" y="38" fill="#0F172A" class="sans card-h" text-anchor="middle">triggerEvent</text>
+    <text x="83" y="60" fill="#4F46E5" class="mono body" text-anchor="middle">events.js</text>
+    <line x1="18" y1="74" x2="148" y2="74" stroke="#F1F5F9"/>
+    <text x="83" y="98" fill="#475569" class="sans body" text-anchor="middle">bind / catch 解析</text>
+    <text x="83" y="118" fill="#64748B" class="sans body" text-anchor="middle">组装冒泡与事件对象</text>
+  </g>
+
+  <!-- Col 5: Render Bridge -> Service Handler -->
+  <g transform="translate(900 116)">
+    <rect width="196" height="88" rx="12" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
+    <text x="98" y="36" fill="#0F172A" class="sans card-h" text-anchor="middle">渲染层桥 · Bridge</text>
+    <text x="98" y="60" fill="#475569" class="mono body" text-anchor="middle">publish(event, dataset)</text>
+  </g>
+
+  <g transform="translate(900 260)">
+    <rect width="196" height="88" rx="12" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.5"/>
+    <rect width="196" height="4" rx="2" fill="#0F766E"/>
+    <text x="98" y="36" fill="#0F172A" class="sans card-h" text-anchor="middle">逻辑层事件处理器</text>
+    <text x="98" y="60" fill="#0F766E" class="sans body" text-anchor="middle">Service 页面 / 组件方法</text>
+  </g>
+</svg>

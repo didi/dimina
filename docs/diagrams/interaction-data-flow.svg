@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="700" viewBox="0 0 1120 700" role="img" aria-labelledby="t3 d3">
+  <title id="t3">一次用户交互的数据路径</title>
+  <desc id="d3">用户点击或输入后，经 Render、Container Bridge 路由到 Service 执行业务方法，可选经 Bridge 调用 Native/Web API，最后通过 setData patch 更新 Render 呈现新界面。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .lane-h { font-size: 13px; font-weight: 700; }
+      .msg { font-size: 12px; font-weight: 500; }
+      .tag { font-size: 11px; font-weight: 700; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="700" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">一次用户交互的数据路径</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">SEQUENCE · PUBLISH &amp; INVOKE</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Lifelines (x: 110, 326, 560, 794, 1010) -->
+  <g stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="5 5">
+    <line x1="110" y1="116" x2="110" y2="636"/>
+    <line x1="326" y1="116" x2="326" y2="636"/>
+    <line x1="560" y1="116" x2="560" y2="636"/>
+    <line x1="794" y1="116" x2="794" y2="636"/>
+    <line x1="1010" y1="116" x2="1010" y2="636"/>
+  </g>
+
+  <!-- Optional block -->
+  <rect x="524" y="308" width="528" height="162" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2" stroke-dasharray="6 4"/>
+  <rect x="524" y="308" width="136" height="24" rx="6" fill="#EEF2FF" stroke="#C7D2FE"/>
+  <text x="592" y="324" fill="#4338CA" class="sans tag" text-anchor="middle">opt · 调用平台能力</text>
+
+  <!-- Top Participants -->
+  <g>
+    <rect x="40" y="68" width="140" height="48" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="110" y="97" fill="#0F172A" class="sans lane-h" text-anchor="middle">用户</text>
+
+    <rect x="240" y="68" width="172" height="48" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <text x="326" y="97" fill="#0069C2" class="sans lane-h" text-anchor="middle">Render 渲染层</text>
+
+    <rect x="470" y="68" width="180" height="48" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
+    <text x="560" y="97" fill="#0F172A" class="sans lane-h" text-anchor="middle">Container Bridge</text>
+
+    <rect x="708" y="68" width="172" height="48" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.4"/>
+    <text x="794" y="97" fill="#0F766E" class="sans lane-h" text-anchor="middle">Service 逻辑层</text>
+
+    <rect x="924" y="68" width="172" height="48" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="1010" y="97" fill="#334155" class="sans lane-h" text-anchor="middle">Native / Web API</text>
+  </g>
+
+  <!-- Messages -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- 1. User -> Render -->
+    <path d="M 110 152 H 322" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <!-- 2. Render -> Bridge -->
+    <path d="M 326 192 H 556" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <!-- 3. Bridge -> Service -->
+    <path d="M 560 232 H 790" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <!-- 4. Service self -->
+    <path d="M 794 260 H 842 V 286 H 798" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+
+    <!-- 5. opt: Service -> Bridge -->
+    <path d="M 794 352 H 564" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <!-- 6. opt: Bridge -> Native -->
+    <path d="M 560 386 H 1006" stroke="#475569" stroke-width="1.8" marker-end="url(#arr-s)"/>
+    <!-- 7. opt: Native --> Bridge -->
+    <path d="M 1010 420 H 564" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arr-s)"/>
+    <!-- 8. opt: Bridge --> Service -->
+    <path d="M 560 452 H 790" stroke="#0F766E" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#arr-t)"/>
+
+    <!-- 9. Service -> Bridge (setData) -->
+    <path d="M 794 504 H 564" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <!-- 10. Bridge -> Render -->
+    <path d="M 560 542 H 330" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <!-- 11. Render self -->
+    <path d="M 326 564 H 374 V 590 H 330" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+    <!-- 12. Render --> User -->
+    <path d="M 326 616 H 114" stroke="#0069C2" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-b)"/>
+  </g>
+
+  <!-- Message Labels -->
+  <text x="218" y="144" fill="#0F172A" class="sans msg" text-anchor="middle">1. 点击或输入</text>
+  <text x="443" y="184" fill="#0069C2" class="mono msg" text-anchor="middle">2. publish(event, dataset)</text>
+  <text x="677" y="224" fill="#0F172A" class="sans msg" text-anchor="middle">3. 转发到页面或组件实例</text>
+  <text x="852" y="277" fill="#0F766E" class="sans msg">4. 执行业务方法</text>
+
+  <text x="677" y="344" fill="#0F766E" class="mono msg" text-anchor="middle">invoke(wx API)</text>
+  <text x="785" y="378" fill="#334155" class="sans msg" text-anchor="middle">执行平台实现</text>
+  <text x="785" y="412" fill="#475569" class="sans msg" text-anchor="middle">返回结果</text>
+  <text x="677" y="444" fill="#0F766E" class="mono msg" text-anchor="middle">success / fail / complete</text>
+
+  <text x="677" y="496" fill="#0F766E" class="mono msg" text-anchor="middle">5. publish(setData patch)</text>
+  <text x="443" y="534" fill="#0F172A" class="sans msg" text-anchor="middle">6. 更新模块状态</text>
+  <text x="384" y="581" fill="#0069C2" class="sans msg">7. Vue 计算并更新 DOM</text>
+  <text x="218" y="608" fill="#0F172A" class="sans msg" text-anchor="middle">8. 显示新界面</text>
+
+  <!-- Bottom Participants -->
+  <g>
+    <rect x="40" y="636" width="140" height="44" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="110" y="663" fill="#0F172A" class="sans lane-h" text-anchor="middle">用户</text>
+
+    <rect x="240" y="636" width="172" height="44" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <text x="326" y="663" fill="#0069C2" class="sans lane-h" text-anchor="middle">Render 渲染层</text>
+
+    <rect x="470" y="636" width="180" height="44" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
+    <text x="560" y="663" fill="#0F172A" class="sans lane-h" text-anchor="middle">Container Bridge</text>
+
+    <rect x="708" y="636" width="172" height="44" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.4"/>
+    <text x="794" y="663" fill="#0F766E" class="sans lane-h" text-anchor="middle">Service 逻辑层</text>
+
+    <rect x="924" y="636" width="172" height="44" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <text x="1010" y="663" fill="#334155" class="sans lane-h" text-anchor="middle">Native / Web API</text>
+  </g>
+</svg>

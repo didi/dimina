@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="332" viewBox="0 0 1120 332" role="img" aria-labelledby="t6 d6">
+  <title id="t6">页面显示、隐藏与销毁状态机</title>
+  <desc id="d6">页面创建后进入 Loading，收到 pageShow 切入 Visible，在 Visible 与 Hidden 间由 pageHide/pageShow 切换，收到 pageUnload 后进入 Destroyed 并终止。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .state-h { font-size: 14.5px; font-weight: 700; }
+      .state-s { font-size: 11.5px; font-weight: 400; }
+      .edge { font-size: 11.5px; font-weight: 600; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-r" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#DC2626"/>
+    </marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="332" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">页面可见性与销毁状态流转</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">STATE MACHINE</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Transitions -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Start -> Loading -->
+    <path d="M 70 198 H 142" stroke="#475569" stroke-width="2" marker-end="url(#arr-s)"/>
+    <!-- Loading -> Visible -->
+    <path d="M 294 198 H 374" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <!-- Visible -> Hidden (top curve) -->
+    <path d="M 538 182 Q 582 146 626 182" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <!-- Hidden -> Visible (bottom curve) -->
+    <path d="M 628 214 Q 584 250 540 214" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <!-- Visible -> Destroyed (upper clean arch) -->
+    <path d="M 458 164 V 102 Q 458 94 466 94 H 938 Q 946 94 946 102 V 160" stroke="#DC2626" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arr-r)"/>
+    <!-- Hidden -> Destroyed -->
+    <path d="M 786 198 H 866" stroke="#DC2626" stroke-width="2" marker-end="url(#arr-r)"/>
+    <!-- Destroyed -> End -->
+    <path d="M 1022 198 H 1058" stroke="#475569" stroke-width="2" marker-end="url(#arr-s)"/>
+  </g>
+
+  <!-- Edge Labels -->
+  <text x="106" y="186" fill="#475569" class="sans edge" text-anchor="middle">创建页面</text>
+  <text x="334" y="186" fill="#0F766E" class="mono edge" text-anchor="middle">pageShow</text>
+  <text x="583" y="152" fill="#0069C2" class="mono edge" text-anchor="middle">pageHide</text>
+  <text x="583" y="256" fill="#0F766E" class="mono edge" text-anchor="middle">pageShow</text>
+  <rect x="652" y="81" width="108" height="24" rx="12" fill="#FEF2F2" stroke="#FECACA"/>
+  <text x="706" y="97" fill="#B91C1C" class="mono edge" text-anchor="middle">pageUnload</text>
+  <text x="826" y="186" fill="#B91C1C" class="mono edge" text-anchor="middle">pageUnload</text>
+
+  <!-- Start Node -->
+  <circle cx="56" cy="198" r="12" fill="#0F172A"/>
+
+  <!-- State: Loading -->
+  <g transform="translate(146 164)">
+    <rect width="148" height="68" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.4"/>
+    <text x="74" y="30" fill="#0F172A" class="mono state-h" text-anchor="middle">Loading</text>
+    <text x="74" y="52" fill="#64748B" class="sans state-s" text-anchor="middle">初始化与挂载中</text>
+  </g>
+
+  <!-- State: Visible -->
+  <g transform="translate(378 164)">
+    <rect width="160" height="68" rx="12" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.6"/>
+    <text x="80" y="30" fill="#0F766E" class="mono state-h" text-anchor="middle">Visible</text>
+    <text x="80" y="52" fill="#334155" class="sans state-s" text-anchor="middle">前台可见 · onShow</text>
+  </g>
+
+  <!-- State: Hidden -->
+  <g transform="translate(628 164)">
+    <rect width="158" height="68" rx="12" fill="#F0F7FF" stroke="#0069C2" stroke-width="1.4"/>
+    <text x="79" y="30" fill="#0069C2" class="mono state-h" text-anchor="middle">Hidden</text>
+    <text x="79" y="52" fill="#334155" class="sans state-s" text-anchor="middle">后台隐藏 · onHide</text>
+  </g>
+
+  <!-- State: Destroyed -->
+  <g transform="translate(870 164)">
+    <rect width="152" height="68" rx="12" fill="#FEF2F2" stroke="#FCA5A5" stroke-width="1.4"/>
+    <text x="76" y="30" fill="#B91C1C" class="mono state-h" text-anchor="middle">Destroyed</text>
+    <text x="76" y="52" fill="#64748B" class="sans state-s" text-anchor="middle">卸载销毁 · onUnload</text>
+  </g>
+
+  <!-- End Node -->
+  <circle cx="1076" cy="198" r="14" fill="none" stroke="#0F172A" stroke-width="2"/>
+  <circle cx="1076" cy="198" r="8" fill="#0F172A"/>
+
+  <!-- Footnote -->
+  <text x="24" y="304" fill="#64748B" class="sans sub">从后台切回前台仅再次触发 pageLifetimes.show / Page.onShow，不重复触发 onLoad 或 onReady。</text>
+</svg>

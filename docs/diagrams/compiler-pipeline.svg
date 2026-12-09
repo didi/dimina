@@ -1,0 +1,141 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="492" viewBox="0 0 1120 492" role="img" aria-labelledby="t4 d4">
+  <title id="t4">DMCC 编译器内部流程</title>
+  <desc id="d4">DMCC 从工程配置与源码收集元数据，通过配置、逻辑、视图、样式与 npm 组件五个并行任务生成运行时资源包并发布到目标目录。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .card-h { font-size: 13.5px; font-weight: 700; }
+      .item-h { font-size: 12.5px; font-weight: 600; }
+      .item-s { font-size: 11px; font-weight: 400; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="492" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">DMCC 编译器内部流程</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">PARALLEL WORKER PIPELINE</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Connectors -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Source -> Env -->
+    <path d="M 176 268 H 204" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+
+    <!-- Env -> 5 parallel compilers -->
+    <path d="M 384 268 H 404" stroke="#0069C2" stroke-width="2"/>
+    <path d="M 404 112 V 424" stroke="#0069C2" stroke-width="1.8"/>
+    <path d="M 404 112 H 424" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+    <path d="M 404 190 H 424" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+    <path d="M 404 268 H 424" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+    <path d="M 404 346 H 424" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+    <path d="M 404 424 H 424" stroke="#0069C2" stroke-width="1.8" marker-end="url(#arr-b)"/>
+
+    <!-- Compilers -> Outputs -->
+    <path d="M 642 112 H 686" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-i)"/>
+    <path d="M 642 190 H 686" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-i)"/>
+    <path d="M 642 268 H 686" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-i)"/>
+    <path d="M 642 346 H 686" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arr-i)"/>
+    <!-- npmBuilder feeds View & Style outputs -->
+    <path d="M 642 424 H 660 V 284 H 686" stroke="#64748B" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-i)"/>
+    <path d="M 660 362 H 686" stroke="#64748B" stroke-width="1.5" stroke-dasharray="5 3" marker-end="url(#arr-i)"/>
+
+    <!-- Outputs -> Publish -->
+    <path d="M 914 112 H 932" stroke="#0F766E" stroke-width="1.8"/>
+    <path d="M 914 190 H 932" stroke="#0F766E" stroke-width="1.8"/>
+    <path d="M 914 274 H 932" stroke="#0F766E" stroke-width="1.8"/>
+    <path d="M 914 358 H 932" stroke="#0F766E" stroke-width="1.8"/>
+    <path d="M 932 112 V 358" stroke="#0F766E" stroke-width="1.8"/>
+    <path d="M 932 235 H 952" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+  </g>
+
+  <!-- Col 1: Source -->
+  <g transform="translate(24 198)">
+    <rect width="152" height="140" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.3"/>
+    <rect width="152" height="4" rx="2" fill="#0069C2"/>
+    <text x="76" y="46" fill="#0F172A" class="sans card-h" text-anchor="middle">工程配置与源码</text>
+    <line x1="18" y1="62" x2="134" y2="62" stroke="#E2E8F0"/>
+    <text x="76" y="86" fill="#475569" class="mono item-s" text-anchor="middle">project.config.json</text>
+    <text x="76" y="108" fill="#475569" class="sans item-s" text-anchor="middle">页面 · 组件 · 分包</text>
+  </g>
+
+  <!-- Col 2: Env -->
+  <g transform="translate(208 198)">
+    <rect width="176" height="140" rx="12" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect width="176" height="4" rx="2" fill="#0069C2"/>
+    <text x="88" y="44" fill="#0F172A" class="sans card-h" text-anchor="middle">环境与清单收集</text>
+    <text x="88" y="66" fill="#0069C2" class="mono item-s" text-anchor="middle">Env Collector</text>
+    <line x1="18" y1="80" x2="158" y2="80" stroke="#F1F5F9"/>
+    <text x="88" y="102" fill="#475569" class="sans item-s" text-anchor="middle">收集 appId、页面、</text>
+    <text x="88" y="120" fill="#475569" class="sans item-s" text-anchor="middle">分包、组件与文件类型</text>
+  </g>
+
+  <!-- Col 3: 5 Parallel Workers -->
+  <g transform="translate(428 80)">
+    <rect width="214" height="64" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="16" y="27" fill="#0F172A" class="sans item-h">配置编译</text>
+    <text x="16" y="47" fill="#64748B" class="mono item-s">ConfigCompiler · app/page</text>
+  </g>
+  <g transform="translate(428 158)">
+    <rect width="214" height="64" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#0F172A" class="sans item-h">逻辑编译 Worker</text>
+    <text x="16" y="47" fill="#0069C2" class="mono item-s">OXC + esbuild · TS/JS</text>
+  </g>
+  <g transform="translate(428 236)">
+    <rect width="214" height="64" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#0F172A" class="sans item-h">视图编译 Worker</text>
+    <text x="16" y="47" fill="#0069C2" class="mono item-s">WXML / DDML → Vue</text>
+  </g>
+  <g transform="translate(428 314)">
+    <rect width="214" height="64" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#0F172A" class="sans item-h">样式编译 Worker</text>
+    <text x="16" y="47" fill="#0069C2" class="mono item-s">PostCSS · rpx · Less/Sass</text>
+  </g>
+  <g transform="translate(428 392)">
+    <rect width="214" height="64" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="16" y="27" fill="#0F172A" class="sans item-h">小程序 npm 组件构建</text>
+    <text x="16" y="47" fill="#64748B" class="mono item-s">miniprogram_npm 依赖解析</text>
+  </g>
+
+  <!-- Col 4: 4 Outputs -->
+  <g transform="translate(690 80)">
+    <rect width="224" height="64" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#4338CA" class="mono item-h">main/app-config.json</text>
+    <text x="16" y="47" fill="#64748B" class="sans item-s">全局配置与路由清单</text>
+  </g>
+  <g transform="translate(690 158)">
+    <rect width="224" height="64" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#4338CA" class="mono item-h">main / sub logic.js</text>
+    <text x="16" y="47" fill="#64748B" class="sans item-s">主包与各分包逻辑模块</text>
+  </g>
+  <g transform="translate(690 242)">
+    <rect width="224" height="64" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#4338CA" class="sans item-h">按页面拆分的视图 .js</text>
+    <text x="16" y="47" fill="#64748B" class="sans item-s">Vue 渲染模块 + npm 组件</text>
+  </g>
+  <g transform="translate(690 326)">
+    <rect width="224" height="64" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.3"/>
+    <text x="16" y="27" fill="#4338CA" class="sans item-h">app.css 与页面 .css</text>
+    <text x="16" y="47" fill="#64748B" class="sans item-s">作用域样式与组件样式</text>
+  </g>
+
+  <!-- Col 5: Publish -->
+  <g transform="translate(956 165)">
+    <rect width="140" height="140" rx="12" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.5"/>
+    <rect width="140" height="4" rx="2" fill="#0F766E"/>
+    <text x="70" y="48" fill="#0F172A" class="sans card-h" text-anchor="middle">发布到目标目录</text>
+    <line x1="18" y1="64" x2="122" y2="64" stroke="#CCFBF1"/>
+    <text x="70" y="88" fill="#0F766E" class="mono item-s" text-anchor="middle">dist/&lt;appId&gt;/</text>
+    <text x="70" y="110" fill="#475569" class="sans item-s" text-anchor="middle">保持主/分包边界</text>
+  </g>
+</svg>

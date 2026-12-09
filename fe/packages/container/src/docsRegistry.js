@@ -3,6 +3,14 @@ import heroEnSvgUrl from '../../../../assets/hero-en.svg?url'
 import runtimeSvgUrl from '../../../../assets/runtime.svg?url'
 import runtimeEnSvgUrl from '../../../../assets/runtime-en.svg?url'
 import architectureDiagramUrl from '../../../../docs/Dimina-Architecture-Diagram.svg?url'
+import sourceToPlatformsSvgUrl from '../../../../docs/diagrams/source-to-five-platforms.svg?url'
+import containerInternalsSvgUrl from '../../../../docs/diagrams/container-internals.svg?url'
+import interactionDataFlowSvgUrl from '../../../../docs/diagrams/interaction-data-flow.svg?url'
+import compilerPipelineSvgUrl from '../../../../docs/diagrams/compiler-pipeline.svg?url'
+import pageLaunchLifecycleSvgUrl from '../../../../docs/diagrams/page-launch-lifecycle.svg?url'
+import pageStateMachineSvgUrl from '../../../../docs/diagrams/page-state-machine.svg?url'
+import websocketArchitectureSvgUrl from '../../../../docs/diagrams/websocket-architecture.svg?url'
+import touchEventArchitectureSvgUrl from '../../../../docs/diagrams/touch-event-architecture.svg?url'
 import androidScreenshotUrl from '../../../../static/android.jpg?url'
 import iosScreenshotUrl from '../../../../static/ios.jpg?url'
 import harmonyScreenshotUrl from '../../../../static/harmony.jpg?url'
@@ -23,6 +31,14 @@ const LOCAL_ASSETS = new Map([
 	['assets/runtime.svg', runtimeSvgUrl],
 	['assets/runtime-en.svg', runtimeEnSvgUrl],
 	['docs/Dimina-Architecture-Diagram.svg', architectureDiagramUrl],
+	['docs/diagrams/source-to-five-platforms.svg', sourceToPlatformsSvgUrl],
+	['docs/diagrams/container-internals.svg', containerInternalsSvgUrl],
+	['docs/diagrams/interaction-data-flow.svg', interactionDataFlowSvgUrl],
+	['docs/diagrams/compiler-pipeline.svg', compilerPipelineSvgUrl],
+	['docs/diagrams/page-launch-lifecycle.svg', pageLaunchLifecycleSvgUrl],
+	['docs/diagrams/page-state-machine.svg', pageStateMachineSvgUrl],
+	['docs/diagrams/websocket-architecture.svg', websocketArchitectureSvgUrl],
+	['docs/diagrams/touch-event-architecture.svg', touchEventArchitectureSvgUrl],
 	['static/android.jpg', androidScreenshotUrl],
 	['static/ios.jpg', iosScreenshotUrl],
 	['static/harmony.jpg', harmonyScreenshotUrl],
@@ -165,6 +181,7 @@ function buildDocLinkResult(targetDoc, hash = '') {
 	return {
 		type: 'doc',
 		slug: targetDoc.slug,
+		title: targetDoc.title,
 		hash,
 		url: `./docs.html?doc=${encodeURIComponent(targetDoc.slug)}${hash}`,
 	}

@@ -127,17 +127,7 @@ Dimina 在 Android、iOS、HarmonyOS 和 Web 提供微信小程序 WebSocket API
 
 ## 4. 架构
 
-```mermaid
-graph LR
-    APP["小程序业务代码"] --> SERVICE["Service WebSocket API"]
-    SERVICE --> BRIDGE["Container Bridge"]
-    BRIDGE --> MANAGER["WebSocket Manager"]
-    MANAGER --> VALIDATION["参数校验"]
-    MANAGER --> TRANSPORT["平台 WebSocket"]
-    TRANSPORT --> MANAGER
-    MANAGER --> BRIDGE
-    BRIDGE --> SERVICE
-```
+![WebSocket 跨层运行架构与事件回传链路](./diagrams/websocket-architecture.svg)
 
 Native Manager 为进程级单例并按 `appId` 隔离状态；Web Manager 随 `MiniApp` 实例创建。各端分别管理连接、全局绑定、监听、后台状态和终态记录，每条连接都由内部 `socketId` 定位。
 

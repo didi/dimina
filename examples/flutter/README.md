@@ -66,4 +66,4 @@ OHOS Flutter 工具会生成 `ohos/har/flutter.har`、Flutter assets 和插件�
 3. 再次打开，然后使用 Flutter 页的“关闭小程序”按钮验证宿主主动关闭。
 4. 切换前后台，确认 Flutter 没有重复转发 App/Page 生命周期。
 
-更完整的资源、生命周期和生产接入边界见 [`../../docs/Flutter-Integration.md`](https://didi.github.io/dimina/docs.html?doc=flutter)。
+更完整的资源、生命周期和生产接入边界见 [Flutter 宿主接入](https://didi.github.io/dimina/docs.html?doc=flutter)。

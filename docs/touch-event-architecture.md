@@ -113,17 +113,7 @@ Dimina 的手势事件由渲染层合成：组件在自己的根元素上安装�
 
 ## 6. 架构
 
-```mermaid
-graph LR
-    NATIVE["原生 touch / pointer / click"] --> OWNER["手势所有者 attachTouchEvents"]
-    OWNER --> STATE["序列状态机<br/>阈值 · 抑制 · 取消"]
-    STATE --> TRIGGER["triggerEvent<br/>bind / catch 解析"]
-    TRIGGER --> BRIDGE["渲染层桥"]
-    BRIDGE --> SERVICE["逻辑层事件处理器"]
-    LABEL["label 激活"] --> OWNER
-    COMPONENT["组件 useTouchEvents"] --> OWNER
-    DIRECTIVE["指令 c-event-node"] --> OWNER
-```
+![触摸事件与手势合成架构](./diagrams/touch-event-architecture.svg)
 
 | 层 | 职责 |
 | --- | --- |

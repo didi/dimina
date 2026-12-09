@@ -676,8 +676,17 @@ body {
 		}
 
 		&__ext {
+			position: relative;
+			min-block-size: 2.25rem;
+			block-size: 2.25rem;
 			padding-inline: var(--space-sm);
 			font-size: var(--text-xs);
+
+			&::before {
+				content: '';
+				position: absolute;
+				inset: -0.25rem 0;
+			}
 		}
 	}
 }
@@ -748,8 +757,17 @@ body {
 		}
 
 		.device-stage__ext {
+			position: relative;
+			min-block-size: 2.25rem;
+			block-size: 2.25rem;
 			padding-inline: var(--space-sm);
 			font-size: var(--text-xs);
+
+			&::before {
+				content: '';
+				position: absolute;
+				inset: -0.25rem 0;
+			}
 		}
 
 		.device-stage__preview {

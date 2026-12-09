@@ -16,35 +16,7 @@ App 实例在同一小程序逻辑运行时中只创建一次。页面切换不�
 
 ## 2. 首次打开页面
 
-```mermaid
-sequenceDiagram
-    participant C as Container
-    participant S as Service
-    participant R as Render
-
-    C->>S: resourceLoaded(pagePath, query)
-    S->>S: 创建 Page 实例
-    S->>R: firstRender
-    S->>R: 页面初始数据
-    C->>S: pageShow（紧随 resourceLoaded 的同通道消息）
-    S->>S: 暂存首次显示
-
-    R->>R: 创建 Vue 页面与自定义组件
-    R->>S: mC：创建组件实例
-    S->>S: component created
-    R->>S: mA：组件节点已 mounted
-    S->>S: component attached（父组件优先）
-    R->>S: mR：组件首轮视图更新完成
-    S->>S: 暂存 component ready
-    R->>S: pageAttached：初始组件已挂载
-    S->>S: Page.onLoad
-    S->>S: component pageLifetimes.show
-    S->>S: Page.onShow
-    S->>S: component ready（子组件优先）
-    R->>S: pageReady：页面根视图已挂载
-    S->>S: 等待已初始化组件全部 ready
-    S->>S: Page.onReady
-```
+![首次打开页面在 Container、Service 与 Render 间的生命周期时序](./diagrams/page-launch-lifecycle.svg)
 
 `pageShow` 由容器的真实页面可见状态驱动。Web 与 Android 容器会在双线程资源未就绪时缓存最新可见状态，先发送 `resourceLoaded`，再通过同一 service 通道发送 `pageShow` 或 `pageHide`；iOS 与 Harmony 的早到事件由 service 暂存。
 
@@ -91,16 +63,7 @@ service 内的 `created`、初始 property observer、`attached` 和 `onLoad` �
 
 ## 5. 显示、隐藏与销毁
 
-```mermaid
-stateDiagram-v2
-    [*] --> Loading: 创建页面
-    Loading --> Visible: pageShow
-    Visible --> Hidden: pageHide
-    Hidden --> Visible: pageShow
-    Visible --> Destroyed: pageUnload
-    Hidden --> Destroyed: pageUnload
-    Destroyed --> [*]
-```
+![页面显示、隐藏与销毁状态机](./diagrams/page-state-machine.svg)
 
 | 容器事件 | 页面回调 | 组件回调 |
 | --- | --- | --- |

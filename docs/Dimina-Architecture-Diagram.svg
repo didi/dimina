@@ -1,293 +1,341 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="1080" viewBox="0 0 1400 1080" role="img" aria-labelledby="diagram-title diagram-desc">
-        <title id="diagram-title">Dimina build, runtime, and platform architecture</title>
-        <desc id="diagram-desc">Mini program source is compiled by DMCC into runtime bundles. A container loads a service runtime and page render runtimes, routes publish and invoke messages, manages navigation and native APIs, and is implemented on Android, iOS, Harmony, and Web.</desc>
-        <style>
-          text { font-family: 'Geist', Arial, sans-serif; }
-          text[font-size="8"], text[font-size="7"] { font-family: 'Geist Mono', Consolas, monospace; }
-        </style>
-        <defs>
-          <marker id="arrowhead" markerWidth="12" markerHeight="9" refX="10.5" refY="4.5" orient="auto">
-            <polygon points="0 0, 12 4.5, 0 9" fill="#4d4d4d" />
-          </marker>
-          <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-            <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#eaeaea" stroke-width="0.5"/>
-          </pattern>
-        </defs>
+<svg xmlns="http://www.w3.org/2000/svg" width="1360" height="1064" viewBox="0 0 1360 1064" role="img" aria-labelledby="diagram-title diagram-desc">
+  <title id="diagram-title">Dimina 星河小程序整体架构总图</title>
+  <desc id="diagram-desc">小程序源码经 DMCC 编译器并行构建为平台无关的运行时资源包，由容器加载至独立逻辑层与页面级渲染层，通过 Container Bridge 路由 publish 与 invoke 消息，并在 Android、iOS、Harmony、Web 与 Desktop 五端容器上运行。</desc>
 
-        <rect width="100%" height="100%" fill="#ffffff" />
-        <rect width="100%" height="100%" fill="url(#grid)" />
+  <defs>
+    <style>
+      .font-sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .font-mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; }
+      .page-title { font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
+      .page-sub { font-size: 13px; font-weight: 500; }
+      .band-label { font-size: 12px; font-weight: 700; letter-spacing: 0.05em; }
+      .band-meta { font-size: 11.5px; font-weight: 500; }
+      .card-title { font-size: 15px; font-weight: 700; }
+      .card-sub { font-size: 11.5px; font-weight: 600; }
+      .card-body { font-size: 12px; font-weight: 400; }
+      .chip-title { font-size: 12.5px; font-weight: 600; }
+      .chip-sub { font-size: 10.5px; font-weight: 400; }
+      .edge-label { font-size: 11px; font-weight: 600; }
+      .legend-text { font-size: 11.5px; font-weight: 500; }
+    </style>
 
-        <!-- Neutral section surfaces sit below connection lines. -->
-        <rect x="20" y="30" width="1360" height="310" rx="12" fill="#fafafa"/>
-        <rect x="285" y="55" width="650" height="245" rx="12" fill="#ffffff"/>
-        <rect x="20" y="370" width="1360" height="430" rx="12" fill="#fafafa"/>
-        <rect x="20" y="850" width="1360" height="150" rx="12" fill="#fafafa"/>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#64748B"/>
+    </marker>
+    <marker id="arrow-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#4F46E5"/>
+    </marker>
+  </defs>
 
-        <!-- Connections are intentionally painted before components. -->
-        <g fill="none" stroke-linecap="round" stroke-linejoin="round">
-          <!-- Build flow -->
-          <path d="M 245 170 L 285 170 Q 305 170 305 150 L 305 112 L 313 112" stroke="#006bff" stroke-width="1.6" marker-end="url(#arrowhead)"/>
-          <line x1="405" y1="140" x2="570" y2="155" stroke="#007f70" stroke-width="1.4" marker-end="url(#arrowhead)"/>
-          <path d="M 625 173 L 625 180 L 365 180 L 365 188" stroke="#7d7d7d" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <path d="M 625 173 L 625 180 L 480 180 L 480 188" stroke="#7d7d7d" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <path d="M 625 173 L 625 188" stroke="#7d7d7d" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <path d="M 625 173 L 625 180 L 710 180 L 710 188" stroke="#7d7d7d" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <path d="M 625 173 L 625 180 L 825 180 L 825 188" stroke="#7d7d7d" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <line x1="415" y1="227" x2="978" y2="112" stroke="#28a948" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <line x1="530" y1="227" x2="978" y2="142" stroke="#28a948" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <line x1="645" y1="227" x2="978" y2="172" stroke="#28a948" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <line x1="760" y1="227" x2="978" y2="202" stroke="#28a948" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <line x1="875" y1="227" x2="978" y2="232" stroke="#28a948" stroke-width="1.2" marker-end="url(#arrowhead)"/>
-          <line x1="1160" y1="165" x2="1198" y2="165" stroke="#7d00cc" stroke-width="1.6" marker-end="url(#arrowhead)"/>
-          <path d="M 1275 240 L 1275 330 Q 1275 350 1255 350 L 175 350 Q 155 350 155 370 L 155 428" stroke="#d8001b" stroke-width="1.5" stroke-dasharray="5,5" marker-end="url(#arrowhead)"/>
+  <!-- Canvas -->
+  <rect width="1360" height="1064" fill="#FFFFFF"/>
 
-          <!-- Runtime load and message flow -->
-          <line x1="255" y1="490" x2="298" y2="490" stroke="#7d00cc" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <line x1="450" y1="478" x2="503" y2="478" stroke="#28a948" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <path d="M 450 505 Q 495 575 735 575 L 970 575 Q 1005 575 1005 545" stroke="#006bff" stroke-width="2.1" marker-end="url(#arrowhead)"/>
-          <line x1="715" y1="462" x2="768" y2="462" stroke="#28a948" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <line x1="768" y1="510" x2="715" y2="510" stroke="#007f70" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <line x1="1003" y1="462" x2="952" y2="462" stroke="#006bff" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <line x1="952" y1="510" x2="1003" y2="510" stroke="#007f70" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <line x1="860" y1="535" x2="860" y2="648" stroke="#aa4d00" stroke-width="2.2" marker-end="url(#arrowhead)"/>
-          <path d="M 930 535 C 930 570 1040 590 1110 628" stroke="#28a948" stroke-width="2.1" marker-end="url(#arrowhead)"/>
-          <path d="M 450 695 L 475 695 L 475 605 L 1040 605 L 1040 558" stroke="#006bff" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrowhead)"/>
-          <path d="M 610 658 L 610 557" stroke="#7d7d7d" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrowhead)"/>
-          <path d="M 715 700 L 735 700 L 735 620 L 1170 620 L 1170 557" stroke="#7d7d7d" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrowhead)"/>
-          <path d="M 1243 477 L 1225 477 L 1225 585 L 880 585 L 880 537" stroke="#006bff" stroke-width="1.8" stroke-dasharray="6,4" marker-end="url(#arrowhead)"/>
-          <line x1="1215" y1="695" x2="1243" y2="695" stroke="#4d4d4d" stroke-width="2" marker-end="url(#arrowhead)"/>
+  <!-- Header -->
+  <text x="28" y="42" fill="#0069C2" class="font-mono eyebrow">DIMINA ARCHITECTURE</text>
+  <text x="28" y="74" fill="#0F172A" class="font-sans page-title">星河小程序整体架构总图</text>
+  <text x="1332" y="72" fill="#64748B" class="font-sans page-sub" text-anchor="end">一份小程序源码 · 统一双线程运行时契约 · 五端容器承载</text>
+  <line x1="28" y1="90" x2="1332" y2="90" stroke="#E2E8F0" stroke-width="1"/>
 
-          <!-- Portable contract to platform hosts -->
-          <path d="M 860 742 L 860 813" stroke="#007f70" stroke-width="1.5" marker-end="url(#arrowhead)"/>
-          <path d="M 685 835 L 685 845 L 202 845 L 202 878" stroke="#7d7d7d" stroke-width="1.3" marker-end="url(#arrowhead)"/>
-          <path d="M 685 835 L 685 845 L 532 845 L 532 878" stroke="#7d7d7d" stroke-width="1.3" marker-end="url(#arrowhead)"/>
-          <path d="M 715 835 L 715 845 L 867 845 L 867 878" stroke="#7d7d7d" stroke-width="1.3" marker-end="url(#arrowhead)"/>
-          <path d="M 715 835 L 715 845 L 1202 845 L 1202 878" stroke="#7d7d7d" stroke-width="1.3" marker-end="url(#arrowhead)"/>
-        </g>
+  <!-- =================================================================== -->
+  <!-- BAND 1: BUILD & DELIVERY                                            -->
+  <!-- =================================================================== -->
+  <rect x="28" y="106" width="1304" height="244" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="48" y="132" fill="#0F172A" class="font-sans band-label">01  编译与打包交付 · BUILD &amp; DELIVERY</text>
+  <text x="1312" y="132" fill="#64748B" class="font-sans band-meta" text-anchor="end">构建期 · 平台无关产物</text>
 
-        <!-- Build and delivery boundary -->
-        <rect x="20" y="30" width="1360" height="310" rx="12" fill="none" stroke="#eaeaea" stroke-width="1"/>
-        <text x="38" y="53" fill="#171717" font-size="11" font-weight="600" style="paint-order:stroke;stroke:#fafafa;stroke-width:5px;stroke-linejoin:round">BUILD + DELIVERY</text>
-        <text x="1335" y="53" fill="#4d4d4d" font-size="8" text-anchor="end">build-time, platform-independent</text>
+  <!-- Band 1 Connectors -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 284 240 H 316" stroke="#0069C2" stroke-width="2" marker-end="url(#arrow-blue)"/>
+    <path d="M 764 240 H 796" stroke="#0069C2" stroke-width="2" marker-end="url(#arrow-blue)"/>
+    <path d="M 1048 240 H 1080" stroke="#4F46E5" stroke-width="2" marker-end="url(#arrow-indigo)"/>
+  </g>
 
-        <!-- Source -->
-        <rect x="55" y="90" width="190" height="170" rx="6" fill="#ffffff"/>
-        <rect x="55" y="90" width="190" height="170" rx="6" fill="#f0f7ff" stroke="#cae7ff" stroke-width="1.5"/>
-        <text x="150" y="116" fill="#171717" font-size="12" font-weight="600" text-anchor="middle">Mini Program Source</text>
-        <text x="150" y="139" fill="#005ff2" font-size="8" text-anchor="middle">project.config + app.json</text>
-        <text x="75" y="169" fill="#4d4d4d" font-size="9">• JS / TS — logic</text>
-        <text x="75" y="190" fill="#4d4d4d" font-size="9">• WXML / DDML — view</text>
-        <text x="75" y="211" fill="#4d4d4d" font-size="9">• WXSS / DDSS / Sass</text>
-        <text x="75" y="232" fill="#4d4d4d" font-size="9">• JSON / WXS / npm</text>
+  <!-- Card 1.1: Mini Program Source -->
+  <g transform="translate(48 148)">
+    <rect width="236" height="184" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect width="236" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">小程序源码</text>
+    <text x="18" y="54" fill="#0069C2" class="font-mono card-sub">project.config · app.json</text>
+    <line x1="18" y1="68" x2="218" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="18" y="92" fill="#334155" class="font-sans card-body">• WXML / DDML 模板与组件</text>
+    <text x="18" y="116" fill="#334155" class="font-sans card-body">• WXSS / DDSS / Less / Sass</text>
+    <text x="18" y="140" fill="#334155" class="font-sans card-body">• JS / TS 逻辑与 WXS 脚本</text>
+    <text x="18" y="164" fill="#334155" class="font-sans card-body">• JSON 配置 · npm · 小游戏</text>
+  </g>
 
-        <!-- DMCC compiler group -->
-        <rect x="285" y="55" width="650" height="245" rx="12" fill="none" stroke="#eaeaea" stroke-width="1"/>
-        <text x="302" y="74" fill="#171717" font-size="9" font-weight="600">DMCC / @dimina/compiler</text>
+  <!-- Card 1.2: DMCC Compiler -->
+  <g transform="translate(320 148)">
+    <rect width="444" height="184" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect width="444" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">DMCC 编译器</text>
+    <text x="426" y="33" fill="#0069C2" class="font-mono card-sub" text-anchor="end">@dimina/compiler · Node 22 Workers</text>
 
-        <rect x="315" y="80" width="180" height="60" rx="6" fill="#ffffff"/>
-        <rect x="315" y="80" width="180" height="60" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.5"/>
-        <text x="405" y="103" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Build Orchestrator</text>
-        <text x="405" y="121" fill="#4d4d4d" font-size="8" text-anchor="middle">Node.js 22 · Listr · workers</text>
+    <!-- Row 1 chips -->
+    <g transform="translate(18 52)">
+      <rect width="128" height="54" rx="8" fill="#F0F7FF" stroke="#DBEAFE" stroke-width="1"/>
+      <text x="64" y="24" fill="#0F172A" class="font-sans chip-title" text-anchor="middle">逻辑编译</text>
+      <text x="64" y="42" fill="#475569" class="font-mono chip-sub" text-anchor="middle">OXC + esbuild</text>
+    </g>
+    <g transform="translate(158 52)">
+      <rect width="128" height="54" rx="8" fill="#F0F7FF" stroke="#DBEAFE" stroke-width="1"/>
+      <text x="64" y="24" fill="#0F172A" class="font-sans chip-title" text-anchor="middle">视图编译</text>
+      <text x="64" y="42" fill="#475569" class="font-mono chip-sub" text-anchor="middle">Vue 渲染模块</text>
+    </g>
+    <g transform="translate(298 52)">
+      <rect width="128" height="54" rx="8" fill="#F0F7FF" stroke="#DBEAFE" stroke-width="1"/>
+      <text x="64" y="24" fill="#0F172A" class="font-sans chip-title" text-anchor="middle">样式编译</text>
+      <text x="64" y="42" fill="#475569" class="font-mono chip-sub" text-anchor="middle">PostCSS · rpx</text>
+    </g>
 
-        <rect x="515" y="153" width="220" height="20" rx="4" fill="#defffb" stroke="#b1f7ec" stroke-width="1"/>
-        <text x="625" y="167" fill="#007f70" font-size="7" text-anchor="middle">worker_threads · parallel compile stages</text>
+    <!-- Row 2 chips -->
+    <g transform="translate(18 116)">
+      <rect width="198" height="52" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="99" y="23" fill="#0F172A" class="font-sans chip-title" text-anchor="middle">配置与分包合并</text>
+      <text x="99" y="41" fill="#475569" class="font-mono chip-sub" text-anchor="middle">app-config · subpackages</text>
+    </g>
+    <g transform="translate(228 116)">
+      <rect width="198" height="52" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+      <text x="99" y="23" fill="#0F172A" class="font-sans chip-title" text-anchor="middle">npm 组件构建</text>
+      <text x="99" y="41" fill="#475569" class="font-mono chip-sub" text-anchor="middle">miniprogram_npm 依赖图</text>
+    </g>
+  </g>
 
-        <g>
-          <rect x="315" y="190" width="100" height="75" rx="6" fill="#ffffff"/>
-          <rect x="315" y="190" width="100" height="75" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.3"/>
-          <text x="365" y="216" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Logic</text>
-          <text x="365" y="234" fill="#4d4d4d" font-size="8" text-anchor="middle">OXC + esbuild</text>
-          <text x="365" y="250" fill="#4d4d4d" font-size="7" text-anchor="middle">modules / assets</text>
+  <!-- Card 1.3: Runtime Bundle -->
+  <g transform="translate(800 148)">
+    <rect width="248" height="184" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.4"/>
+    <rect width="248" height="5" rx="2.5" fill="#4F46E5"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">运行时资源包</text>
+    <text x="18" y="54" fill="#4F46E5" class="font-mono card-sub">main/ + subpackage/</text>
+    <line x1="18" y1="68" x2="230" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="18" y="92" fill="#334155" class="font-sans card-body">• main/app-config.json</text>
+    <text x="18" y="116" fill="#334155" class="font-sans card-body">• 分包独立 logic.js</text>
+    <text x="18" y="140" fill="#334155" class="font-sans card-body">• 按页拆分视图与 CSS</text>
+    <text x="18" y="164" fill="#334155" class="font-sans card-body">• 静态资源与兼容性报告</text>
+  </g>
 
-          <rect x="430" y="190" width="100" height="75" rx="6" fill="#ffffff"/>
-          <rect x="430" y="190" width="100" height="75" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.3"/>
-          <text x="480" y="216" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">View</text>
-          <text x="480" y="234" fill="#4d4d4d" font-size="8" text-anchor="middle">HTML parser</text>
-          <text x="480" y="250" fill="#4d4d4d" font-size="7" text-anchor="middle">Vue render modules</text>
+  <!-- Card 1.4: Package & Publish -->
+  <g transform="translate(1084 148)">
+    <rect width="228" height="184" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect width="228" height="5" rx="2.5" fill="#475569"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">打包与更新分发</text>
+    <text x="18" y="54" fill="#475569" class="font-mono card-sub">shared/jsapp · jssdk</text>
+    <line x1="18" y1="68" x2="210" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="18" y="92" fill="#334155" class="font-sans card-body">• 宿主内置 ZIP + config.json</text>
+    <text x="18" y="116" fill="#334155" class="font-sans card-body">• JSSDK 离线包随宿主同步</text>
+    <text x="18" y="140" fill="#334155" class="font-sans card-body">• 远程 manifest 与 SHA-256</text>
+    <text x="18" y="164" fill="#334155" class="font-sans card-body">• Web / 桌面静态目录部署</text>
+  </g>
 
-          <rect x="545" y="190" width="100" height="75" rx="6" fill="#ffffff"/>
-          <rect x="545" y="190" width="100" height="75" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.3"/>
-          <text x="595" y="216" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Style</text>
-          <text x="595" y="234" fill="#4d4d4d" font-size="8" text-anchor="middle">PostCSS + SFC</text>
-          <text x="595" y="250" fill="#4d4d4d" font-size="7" text-anchor="middle">rpx / scope / Sass</text>
+  <!-- Corridor 1 -> 2: Clean routed handoff line strictly inside the white gap -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 1198 332 V 364 Q 1198 370 1190 370 H 158 Q 150 370 150 378 V 430" stroke="#4F46E5" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#arrow-indigo)"/>
+  </g>
+  <rect x="536" y="357" width="288" height="24" rx="12" fill="#EEF2FF" stroke="#C7D2FE" stroke-width="1"/>
+  <text x="680" y="373" fill="#4338CA" class="font-sans edge-label" text-anchor="middle">沙盒解压安装 / 静态部署 → 运行时按需加载</text>
 
-          <rect x="660" y="190" width="100" height="75" rx="6" fill="#ffffff"/>
-          <rect x="660" y="190" width="100" height="75" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.3"/>
-          <text x="710" y="216" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Config</text>
-          <text x="710" y="234" fill="#4d4d4d" font-size="8" text-anchor="middle">app / page merge</text>
-          <text x="710" y="250" fill="#4d4d4d" font-size="7" text-anchor="middle">subpackages / assets</text>
+  <!-- =================================================================== -->
+  <!-- BAND 2: PORTABLE RUNTIME + CONTAINER CONTRACT                       -->
+  <!-- =================================================================== -->
+  <rect x="28" y="392" width="1304" height="384" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="48" y="418" fill="#0F172A" class="font-sans band-label">02  统一双线程运行时契约 · PORTABLE RUNTIME CONTRACT</text>
+  <text x="1312" y="418" fill="#64748B" class="font-sans band-meta" text-anchor="end">逻辑与视图隔离 · 所有跨层通信经由容器桥接</text>
 
-          <rect x="775" y="190" width="100" height="75" rx="6" fill="#ffffff"/>
-          <rect x="775" y="190" width="100" height="75" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.3"/>
-          <text x="825" y="216" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">npm Builder</text>
-          <text x="825" y="234" fill="#4d4d4d" font-size="8" text-anchor="middle">dependency graph</text>
-          <text x="825" y="250" fill="#4d4d4d" font-size="7" text-anchor="middle">miniprogram_npm</text>
-        </g>
+  <!-- Band 2 Connectors (all orthogonal, placed strictly in dedicated lanes) -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Loader -> Service -->
+    <path d="M 252 496 H 290" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+    <!-- Loader -> Render via dedicated corridor y=616 (between Row A and Row B) -->
+    <path d="M 150 600 V 610 Q 150 618 158 618 H 1044 Q 1052 618 1052 610 V 604" stroke="#0069C2" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow-blue)"/>
 
-        <!-- Runtime artifacts -->
-        <rect x="980" y="70" width="180" height="210" rx="6" fill="#ffffff"/>
-        <rect x="980" y="70" width="180" height="210" rx="6" fill="#faf0ff" stroke="#f2d9ff" stroke-width="1.5"/>
-        <text x="1070" y="98" fill="#171717" font-size="12" font-weight="600" text-anchor="middle">Runtime Bundle</text>
-        <text x="1070" y="119" fill="#7d00cc" font-size="8" text-anchor="middle">main/ + subpackage/</text>
-        <text x="1000" y="148" fill="#4d4d4d" font-size="9">• app-config.json</text>
-        <text x="1000" y="170" fill="#4d4d4d" font-size="9">• logic.js per package</text>
-        <text x="1000" y="192" fill="#4d4d4d" font-size="9">• page render modules</text>
-        <text x="1000" y="214" fill="#4d4d4d" font-size="9">• app / page CSS</text>
-        <text x="1000" y="236" fill="#4d4d4d" font-size="9">• static assets</text>
-        <text x="1070" y="260" fill="#4d4d4d" font-size="7" text-anchor="middle">compiler ↔ runtime contract</text>
+    <!-- Service <-> Bridge -->
+    <path d="M 590 492 H 662" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+    <path d="M 666 544 H 594" stroke="#0069C2" stroke-width="2" marker-end="url(#arrow-blue)"/>
 
-        <rect x="1200" y="90" width="150" height="150" rx="6" fill="#ffffff"/>
-        <rect x="1200" y="90" width="150" height="150" rx="6" fill="#fafafa" stroke="#eaeaea" stroke-width="1.5"/>
-        <text x="1275" y="115" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Package + Publish</text>
-        <text x="1275" y="137" fill="#4d4d4d" font-size="8" text-anchor="middle">generate-app / sdk</text>
-        <text x="1275" y="161" fill="#4d4d4d" font-size="8" text-anchor="middle">shared/jsapp/*.zip</text>
-        <text x="1275" y="179" fill="#4d4d4d" font-size="8" text-anchor="middle">shared/jssdk/main.zip</text>
-        <text x="1275" y="197" fill="#4d4d4d" font-size="8" text-anchor="middle">config.json versions</text>
-        <text x="1275" y="218" fill="#d8001b" font-size="7" text-anchor="middle">optional manifest + SHA-256</text>
+    <!-- Bridge <-> Render -->
+    <path d="M 918 492 H 990" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+    <path d="M 994 544 H 922" stroke="#0069C2" stroke-width="2" marker-end="url(#arrow-blue)"/>
 
-        <!-- Runtime boundary -->
-        <rect x="20" y="370" width="1360" height="430" rx="12" fill="none" stroke="#eaeaea" stroke-width="1"/>
-        <text x="38" y="393" fill="#171717" font-size="11" font-weight="600" style="paint-order:stroke;stroke:#fafafa;stroke-width:5px;stroke-linejoin:round">PORTABLE RUNTIME + CONTAINER CONTRACT</text>
-        <text x="1335" y="393" fill="#4d4d4d" font-size="8" text-anchor="end">one service runtime · page-scoped render instances</text>
+    <!-- Row A <-> Row B vertical connectors (no crossings!) -->
+    <path d="M 380 638 V 604" stroke="#64748B" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arrow-slate)"/>
+    <path d="M 754 600 V 634" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+    <path d="M 888 600 V 634" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+    <path d="M 1168 600 V 634" stroke="#0069C2" stroke-width="1.6" stroke-dasharray="4 4" marker-end="url(#arrow-blue)"/>
+  </g>
 
-        <rect x="55" y="430" width="200" height="120" rx="6" fill="#ffffff"/>
-        <rect x="55" y="430" width="200" height="120" rx="6" fill="#faf0ff" stroke="#f2d9ff" stroke-width="1.5"/>
-        <text x="155" y="456" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Installed Resources</text>
-        <text x="155" y="478" fill="#7d00cc" font-size="8" text-anchor="middle">JSSDK + JSApp bundle</text>
-        <text x="155" y="501" fill="#4d4d4d" font-size="8" text-anchor="middle">sandbox / static deployment</text>
-        <text x="155" y="521" fill="#4d4d4d" font-size="8" text-anchor="middle">main + lazy subpackages</text>
-        <text x="155" y="540" fill="#d8001b" font-size="7" text-anchor="middle">native update manager installs ZIP</text>
+  <!-- Edge Labels in Band 2 -->
+  <text x="628" y="484" fill="#0F766E" class="font-mono edge-label" text-anchor="middle">setData</text>
+  <text x="628" y="562" fill="#0069C2" class="font-mono edge-label" text-anchor="middle">events</text>
+  <text x="956" y="484" fill="#0F766E" class="font-mono edge-label" text-anchor="middle">patch</text>
+  <text x="956" y="562" fill="#0069C2" class="font-mono edge-label" text-anchor="middle">events</text>
+  <rect x="520" y="608" width="150" height="20" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1"/>
+  <text x="595" y="622" fill="#0069C2" class="font-sans chip-sub" text-anchor="middle">注入页面视图与 CSS</text>
 
-        <rect x="300" y="455" width="150" height="70" rx="6" fill="#ffffff"/>
-        <rect x="300" y="455" width="150" height="70" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.5"/>
-        <text x="375" y="481" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Resource Loader</text>
-        <text x="375" y="501" fill="#4d4d4d" font-size="8" text-anchor="middle">config · logic · view · CSS</text>
+  <!-- Row A: Core 4 Runtime Cards (y=434, h=166) -->
+  <!-- Card 2.1: Resource Loader -->
+  <g transform="translate(48 434)">
+    <rect width="204" height="166" rx="10" fill="#FFFFFF" stroke="#DDD6FE" stroke-width="1.4"/>
+    <rect width="204" height="5" rx="2.5" fill="#4F46E5"/>
+    <text x="16" y="34" fill="#0F172A" class="font-sans card-title">资源加载器</text>
+    <text x="16" y="54" fill="#4F46E5" class="font-mono card-sub">Bundle Loader</text>
+    <line x1="16" y1="68" x2="188" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="16" y="92" fill="#334155" class="font-sans card-body">• 读取 app-config.json</text>
+    <text x="16" y="116" fill="#334155" class="font-sans card-body">• 主包加载与分包懒加载</text>
+    <text x="16" y="140" fill="#334155" class="font-sans card-body">• 离线资源映射与热更新</text>
+  </g>
 
-        <rect x="505" y="400" width="210" height="155" rx="6" fill="#ffffff"/>
-        <rect x="505" y="400" width="210" height="155" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.5"/>
-        <text x="610" y="428" fill="#171717" font-size="12" font-weight="600" text-anchor="middle">Service Logic Layer</text>
-        <text x="610" y="450" fill="#107d32" font-size="8" text-anchor="middle">@dimina/service</text>
-        <text x="525" y="478" fill="#4d4d4d" font-size="9">• App / Page / Component</text>
-        <text x="525" y="499" fill="#4d4d4d" font-size="9">• lifecycle + data / observers</text>
-        <text x="525" y="520" fill="#4d4d4d" font-size="9">• wx / dd API facade</text>
-        <text x="525" y="541" fill="#4d4d4d" font-size="7">no direct DOM access</text>
+  <!-- Card 2.2: Service Logic Layer -->
+  <g transform="translate(294 434)">
+    <rect width="296" height="166" rx="10" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.5"/>
+    <rect width="296" height="5" rx="2.5" fill="#0F766E"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">逻辑层 · Service</text>
+    <text x="18" y="54" fill="#0F766E" class="font-mono card-sub">@dimina/service · 独立 JS 引擎</text>
+    <line x1="18" y1="68" x2="278" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="18" y="92" fill="#334155" class="font-sans card-body">• App / Page / Component 实例树</text>
+    <text x="18" y="116" fill="#334155" class="font-sans card-body">• 生命周期调度、数据与 observers</text>
+    <text x="18" y="140" fill="#334155" class="font-sans card-body">• wx / dd API 门面（无直接 DOM 访问）</text>
+  </g>
 
-        <rect x="770" y="440" width="180" height="95" rx="6" fill="#ffffff"/>
-        <rect x="770" y="440" width="180" height="95" rx="6" fill="#defffb" stroke="#b1f7ec" stroke-width="1.5"/>
-        <text x="860" y="468" fill="#171717" font-size="12" font-weight="600" text-anchor="middle">Container Bridge</text>
-        <text x="860" y="491" fill="#007f70" font-size="8" text-anchor="middle">publish · invoke · callbacks</text>
-        <text x="860" y="512" fill="#4d4d4d" font-size="8" text-anchor="middle">bridgeId / target routing</text>
+  <!-- Card 2.3: Container Bridge -->
+  <g transform="translate(666 434)">
+    <rect width="252" height="166" rx="10" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6"/>
+    <rect width="252" height="5" rx="2.5" fill="#0F172A"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">容器桥 · Bridge</text>
+    <text x="18" y="54" fill="#0F766E" class="font-mono card-sub">publish · invoke · 回调路由</text>
+    <line x1="18" y1="68" x2="234" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="18" y="92" fill="#334155" class="font-sans card-body">• publish：逻辑 ⇄ 渲染消息转发</text>
+    <text x="18" y="116" fill="#334155" class="font-sans card-body">• invoke：调用容器与原生能力</text>
+    <text x="18" y="140" fill="#334155" class="font-sans card-body">• bridgeId 多页精准寻址</text>
+  </g>
 
-        <rect x="1005" y="400" width="210" height="155" rx="6" fill="#ffffff"/>
-        <rect x="1005" y="400" width="210" height="155" rx="6" fill="#f0f7ff" stroke="#cae7ff" stroke-width="1.5"/>
-        <text x="1110" y="428" fill="#171717" font-size="12" font-weight="600" text-anchor="middle">Render Layer</text>
-        <text x="1110" y="450" fill="#005ff2" font-size="8" text-anchor="middle">@dimina/render · Vue 3</text>
-        <text x="1025" y="478" fill="#4d4d4d" font-size="9">• pageFrame + reactive state</text>
-        <text x="1025" y="499" fill="#4d4d4d" font-size="9">• templates / DOM / events</text>
-        <text x="1025" y="520" fill="#4d4d4d" font-size="9">• selector / canvas / media</text>
-        <text x="1025" y="541" fill="#4d4d4d" font-size="7">one instance per page WebView</text>
+  <!-- Card 2.4: Render Layer -->
+  <g transform="translate(994 434)">
+    <rect width="318" height="166" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.5"/>
+    <rect width="318" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="18" y="34" fill="#0F172A" class="font-sans card-title">渲染层 · Render</text>
+    <text x="18" y="54" fill="#0069C2" class="font-mono card-sub">@dimina/render · Vue 3 · 每页独立</text>
+    <line x1="18" y1="68" x2="300" y2="68" stroke="#F1F5F9" stroke-width="1"/>
+    <text x="18" y="92" fill="#334155" class="font-sans card-body">• pageFrame 模板渲染与响应式状态</text>
+    <text x="18" y="116" fill="#334155" class="font-sans card-body">• 内置标准组件 @dimina/components</text>
+    <text x="18" y="140" fill="#334155" class="font-sans card-body">• 触摸手势、选择器查询、Canvas / 媒体</text>
+  </g>
 
-        <rect x="300" y="650" width="150" height="90" rx="6" fill="#ffffff"/>
-        <rect x="300" y="650" width="150" height="90" rx="6" fill="#f0f7ff" stroke="#cae7ff" stroke-width="1.5"/>
-        <text x="375" y="677" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Built-in Components</text>
-        <text x="375" y="698" fill="#005ff2" font-size="8" text-anchor="middle">@dimina/components</text>
-        <text x="375" y="718" fill="#4d4d4d" font-size="8" text-anchor="middle">Vue UI + native overlays</text>
+  <!-- Row B: Supporting Subsystems (y=638, h=118) -->
+  <!-- Card 2.5: Shared Primitives & Extensions -->
+  <g transform="translate(48 638)">
+    <rect width="390" height="118" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="18" y="30" fill="#0F172A" class="font-sans card-title">基础原语与扩展运行时</text>
+    <text x="18" y="50" fill="#64748B" class="font-mono card-sub">@dimina/common · Wasm · Mini-Game</text>
+    <text x="18" y="76" fill="#334155" class="font-sans card-body">• 模块注册表、事件分发与回调管理</text>
+    <text x="18" y="98" fill="#334155" class="font-sans card-body">• WXWebAssembly 引擎 · 微信小游戏 game.js 入口</text>
+  </g>
 
-        <rect x="505" y="660" width="210" height="80" rx="6" fill="#ffffff"/>
-        <rect x="505" y="660" width="210" height="80" rx="6" fill="#fafafa" stroke="#eaeaea" stroke-width="1.5"/>
-        <text x="610" y="687" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Shared JS Primitives</text>
-        <text x="610" y="707" fill="#4d4d4d" font-size="8" text-anchor="middle">@dimina/common · mitt</text>
-        <text x="610" y="725" fill="#4d4d4d" font-size="7" text-anchor="middle">module registry · callbacks · utils</text>
+  <!-- Card 2.6: Navigator & View Pool -->
+  <g transform="translate(462 638)">
+    <rect width="390" height="118" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="18" y="30" fill="#0F172A" class="font-sans card-title">导航栈与视图池 · Navigator</text>
+    <text x="18" y="50" fill="#64748B" class="font-mono card-sub">AppManager · Page Stack · View Pool</text>
+    <text x="18" y="76" fill="#334155" class="font-sans card-body">• 页面栈 / TabBar 路由 · WebView 预热、复用与回收</text>
+    <text x="18" y="98" fill="#334155" class="font-sans card-body">• 多小程序前后台切换、实例隔离与保活边界</text>
+  </g>
 
-        <rect x="770" y="650" width="180" height="90" rx="6" fill="#ffffff"/>
-        <rect x="770" y="650" width="180" height="90" rx="6" fill="#fff6de" stroke="#ffdc73" stroke-width="1.5"/>
-        <text x="860" y="678" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Navigator + View Pool</text>
-        <text x="860" y="699" fill="#aa4d00" font-size="8" text-anchor="middle">page stack · tab stack</text>
-        <text x="860" y="719" fill="#4d4d4d" font-size="8" text-anchor="middle">create / reuse / destroy WebViews</text>
+  <!-- Card 2.7: Native API Registry & H5 -->
+  <g transform="translate(876 638)">
+    <rect width="436" height="118" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+    <text x="18" y="30" fill="#0F172A" class="font-sans card-title">原生能力注册表与 H5 嵌入</text>
+    <text x="18" y="50" fill="#64748B" class="font-mono card-sub">Native APIs · extBridge · web-view / jdimina</text>
+    <text x="18" y="76" fill="#334155" class="font-sans card-body">• 网络 / WebSocket / 存储 / 文件 / 相机 / 定位 / 地图</text>
+    <text x="18" y="98" fill="#334155" class="font-sans card-body">• 宿主自定义扩展模块 extBridge · 局部嵌入 web-view</text>
+  </g>
 
-        <rect x="1005" y="630" width="210" height="130" rx="6" fill="#ffffff"/>
-        <rect x="1005" y="630" width="210" height="130" rx="6" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1.5"/>
-        <text x="1110" y="658" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Native API Registry</text>
-        <text x="1110" y="679" fill="#107d32" font-size="8" text-anchor="middle">container modules + extensions</text>
-        <text x="1025" y="704" fill="#4d4d4d" font-size="8">• network / storage / file</text>
-        <text x="1025" y="723" fill="#4d4d4d" font-size="8">• device / media / UI / route</text>
-        <text x="1025" y="742" fill="#4d4d4d" font-size="8">• extBridge host modules</text>
+  <!-- Corridor 2 -> 3: Contract Bus -->
+  <g fill="none" stroke-linecap="round">
+    <line x1="680" y1="776" x2="680" y2="830" stroke="#0F766E" stroke-width="2" marker-end="url(#arrow-teal)"/>
+  </g>
+  <rect x="498" y="790" width="364" height="26" rx="13" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1"/>
+  <text x="680" y="807" fill="#0F766E" class="font-sans edge-label" text-anchor="middle">同一份资源包格式 + publish / invoke 跨端契约</text>
 
-        <rect x="1245" y="400" width="120" height="155" rx="6" fill="#ffffff"/>
-        <rect x="1245" y="400" width="120" height="155" rx="6" fill="#f0f7ff" stroke="#cae7ff" stroke-width="1.5"/>
-        <text x="1305" y="428" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">Embedded H5</text>
-        <text x="1305" y="449" fill="#005ff2" font-size="8" text-anchor="middle">jdimina SDK</text>
-        <text x="1305" y="476" fill="#4d4d4d" font-size="8" text-anchor="middle">web-view content</text>
-        <text x="1305" y="496" fill="#4d4d4d" font-size="8" text-anchor="middle">wx.miniProgram</text>
-        <text x="1305" y="516" fill="#4d4d4d" font-size="8" text-anchor="middle">H5 ↔ service/native</text>
-        <text x="1305" y="538" fill="#4d4d4d" font-size="7" text-anchor="middle">optional package</text>
+  <!-- =================================================================== -->
+  <!-- BAND 3: FIVE PLATFORM HOST IMPLEMENTATIONS                          -->
+  <!-- =================================================================== -->
+  <rect x="28" y="834" width="1304" height="182" rx="14" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="48" y="860" fill="#0F172A" class="font-sans band-label">03  五端容器与宿主实现 · PLATFORM HOSTS</text>
+  <text x="1312" y="860" fill="#64748B" class="font-sans band-meta" text-anchor="end">Flutter 宿主通过原生全屏容器复用 Android / iOS / Harmony 三端 SDK</text>
 
-        <rect x="1245" y="650" width="120" height="90" rx="6" fill="#ffffff"/>
-        <rect x="1245" y="650" width="120" height="90" rx="6" fill="#fafafa" stroke="#eaeaea" stroke-width="1.5"/>
-        <text x="1305" y="677" fill="#171717" font-size="10" font-weight="600" text-anchor="middle">External Systems</text>
-        <text x="1305" y="698" fill="#4d4d4d" font-size="8" text-anchor="middle">OS services · network</text>
-        <text x="1305" y="718" fill="#4d4d4d" font-size="7" text-anchor="middle">Web dev: Express proxy</text>
+  <!-- 5 Equal Platform Cards (width=240, gap=16 => 5*240 + 4*16 = 1264, x=48..1312) -->
+  <!-- Android -->
+  <g transform="translate(48 876)">
+    <rect width="240" height="122" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="16" y="16" width="28" height="4" rx="2" fill="#16A34A"/>
+    <text x="16" y="42" fill="#0F172A" class="font-sans card-title">Android SDK</text>
+    <text x="16" y="62" fill="#15803D" class="font-mono chip-sub">Kotlin · Compose · JitPack</text>
+    <text x="16" y="86" fill="#334155" class="font-sans card-body">QuickJS (JNI) + WebView</text>
+    <text x="16" y="106" fill="#64748B" class="font-sans chip-sub">MMKV · OkHttp · 原生组件后端</text>
+  </g>
 
-        <text x="736" y="454" fill="#107d32" font-size="8" text-anchor="middle" style="paint-order:stroke;stroke:#fafafa;stroke-width:4px;stroke-linejoin:round">events</text>
-        <text x="736" y="503" fill="#007f70" font-size="8" text-anchor="middle" style="paint-order:stroke;stroke:#fafafa;stroke-width:4px;stroke-linejoin:round">setData / API</text>
-        <text x="978" y="454" fill="#005ff2" font-size="8" text-anchor="middle" style="paint-order:stroke;stroke:#fafafa;stroke-width:4px;stroke-linejoin:round">events</text>
-        <text x="978" y="503" fill="#007f70" font-size="8" text-anchor="middle" style="paint-order:stroke;stroke:#fafafa;stroke-width:4px;stroke-linejoin:round">updates</text>
-        <text x="686" y="570" fill="#005ff2" font-size="8" text-anchor="middle" style="paint-order:stroke;stroke:#fafafa;stroke-width:4px;stroke-linejoin:round">view modules + CSS</text>
-        <text x="930" y="582" fill="#005ff2" font-size="8" style="paint-order:stroke;stroke:#fafafa;stroke-width:4px;stroke-linejoin:round">H5 bridge</text>
+  <!-- iOS -->
+  <g transform="translate(304 876)">
+    <rect width="240" height="122" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="16" y="16" width="28" height="4" rx="2" fill="#0F172A"/>
+    <text x="16" y="42" fill="#0F172A" class="font-sans card-title">iOS SDK</text>
+    <text x="16" y="62" fill="#334155" class="font-mono chip-sub">Swift 6 · UIKit / SwiftUI · SPM</text>
+    <text x="16" y="86" fill="#334155" class="font-sans card-body">JavaScriptCore + WKWebView</text>
+    <text x="16" y="106" fill="#64748B" class="font-sans chip-sub">MMKV · Alamofire · ZIP</text>
+  </g>
 
-        <!-- Contract bus in the gap between runtime and platform boundaries -->
-        <rect x="570" y="813" width="260" height="22" rx="4" fill="#defffb" stroke="#b1f7ec" stroke-width="1"/>
-        <text x="700" y="828" fill="#007f70" font-size="8" text-anchor="middle">same bundle format + publish / invoke contract</text>
+  <!-- Harmony -->
+  <g transform="translate(560 876)">
+    <rect width="240" height="122" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="16" y="16" width="28" height="4" rx="2" fill="#DC2626"/>
+    <text x="16" y="42" fill="#0F172A" class="font-sans card-title">Harmony SDK</text>
+    <text x="16" y="62" fill="#B91C1C" class="font-mono chip-sub">ArkTS · HarmonyOS 5 · OHPM</text>
+    <text x="16" y="86" fill="#334155" class="font-sans card-body">QuickJS Worker + WebView</text>
+    <text x="16" y="106" fill="#64748B" class="font-sans chip-sub">Navigation · MMKV · 同层渲染</text>
+  </g>
 
-        <!-- Platform boundary -->
-        <rect x="20" y="850" width="1360" height="150" rx="12" fill="none" stroke="#eaeaea" stroke-width="1"/>
-        <text x="38" y="873" fill="#171717" font-size="11" font-weight="600" style="paint-order:stroke;stroke:#fafafa;stroke-width:5px;stroke-linejoin:round">PLATFORM HOST IMPLEMENTATIONS</text>
+  <!-- Web -->
+  <g transform="translate(816 876)">
+    <rect width="240" height="122" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.4"/>
+    <rect x="16" y="16" width="28" height="4" rx="2" fill="#0069C2"/>
+    <text x="16" y="42" fill="#0F172A" class="font-sans card-title">Web Container</text>
+    <text x="16" y="62" fill="#0069C2" class="font-mono chip-sub">@dimina/fe-container-sdk</text>
+    <text x="16" y="86" fill="#334155" class="font-sans card-body">Web Worker + iframe 视图</text>
+    <text x="16" y="106" fill="#64748B" class="font-sans chip-sub">离线容器 · AI 沙箱预览</text>
+  </g>
 
-        <g>
-          <rect x="45" y="880" width="315" height="100" rx="6" fill="#ffffff"/>
-          <rect x="45" y="880" width="315" height="100" rx="6" fill="#fff6de" stroke="#ffdc73" stroke-width="1.5"/>
-          <text x="202" y="906" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Android SDK</text>
-          <text x="202" y="926" fill="#aa4d00" font-size="8" text-anchor="middle">Kotlin · Java 17 · Compose</text>
-          <text x="202" y="945" fill="#4d4d4d" font-size="8" text-anchor="middle">QuickJS via JNI/C++ · Android WebView</text>
-          <text x="202" y="963" fill="#4d4d4d" font-size="7" text-anchor="middle">MMKV · OkHttp · WebViewAssetLoader · JitPack</text>
+  <!-- Desktop -->
+  <g transform="translate(1072 876)">
+    <rect width="240" height="122" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="16" y="16" width="28" height="4" rx="2" fill="#4F46E5"/>
+    <text x="16" y="42" fill="#0F172A" class="font-sans card-title">Desktop SDK</text>
+    <text x="16" y="62" fill="#4338CA" class="font-mono chip-sub">Electron · Tauri · Qt · .NET</text>
+    <text x="16" y="86" fill="#334155" class="font-sans card-body">Go 宿主 + Worker + 系统 WebView</text>
+    <text x="16" y="106" fill="#64748B" class="font-sans chip-sub">macOS · Windows · Linux 独立窗</text>
+  </g>
 
-          <rect x="380" y="880" width="305" height="100" rx="6" fill="#ffffff"/>
-          <rect x="380" y="880" width="305" height="100" rx="6" fill="#fff6de" stroke="#ffdc73" stroke-width="1.5"/>
-          <text x="532" y="906" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">iOS SDK</text>
-          <text x="532" y="926" fill="#aa4d00" font-size="8" text-anchor="middle">Swift 6 · UIKit / SwiftUI · SPM</text>
-          <text x="532" y="945" fill="#4d4d4d" font-size="8" text-anchor="middle">JavaScriptCore · WKWebView</text>
-          <text x="532" y="963" fill="#4d4d4d" font-size="7" text-anchor="middle">Alamofire · MMKV · ZIPFoundation</text>
+  <!-- Footer Legend -->
+  <g transform="translate(28 1034)">
+    <rect x="0" y="0" width="14" height="10" rx="2" fill="#0069C2"/>
+    <text x="20" y="9" fill="#475569" class="font-sans legend-text">编译与渲染层</text>
 
-          <rect x="715" y="880" width="305" height="100" rx="6" fill="#ffffff"/>
-          <rect x="715" y="880" width="305" height="100" rx="6" fill="#fff6de" stroke="#ffdc73" stroke-width="1.5"/>
-          <text x="867" y="906" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Harmony SDK</text>
-          <text x="867" y="926" fill="#aa4d00" font-size="8" text-anchor="middle">ArkTS · HarmonyOS 5 · OHPM</text>
-          <text x="867" y="945" fill="#4d4d4d" font-size="8" text-anchor="middle">QuickJS libdimina.so Worker · Harmony WebView</text>
-          <text x="867" y="963" fill="#4d4d4d" font-size="7" text-anchor="middle">Navigation · MMKV · native same-layer components</text>
+    <rect x="122" y="0" width="14" height="10" rx="2" fill="#0F766E"/>
+    <text x="142" y="9" fill="#475569" class="font-sans legend-text">逻辑层与桥接协议</text>
 
-          <rect x="1050" y="880" width="305" height="100" rx="6" fill="#ffffff"/>
-          <rect x="1050" y="880" width="305" height="100" rx="6" fill="#f0f7ff" stroke="#cae7ff" stroke-width="1.5"/>
-          <text x="1202" y="906" fill="#171717" font-size="11" font-weight="600" text-anchor="middle">Web Container</text>
-          <text x="1202" y="926" fill="#005ff2" font-size="8" text-anchor="middle">ES modules · Vite · Browser</text>
-          <text x="1202" y="945" fill="#4d4d4d" font-size="8" text-anchor="middle">Web Worker service · iframe pageFrame render</text>
-          <text x="1202" y="963" fill="#4d4d4d" font-size="7" text-anchor="middle">mitt · optional Express / Axios CORS proxy</text>
-        </g>
+    <rect x="266" y="0" width="14" height="10" rx="2" fill="#4F46E5"/>
+    <text x="286" y="9" fill="#475569" class="font-sans legend-text">产物与资源加载</text>
 
-        <!-- Legend outside all boundaries -->
-        <text x="38" y="1030" fill="#171717" font-size="10" font-weight="600">Legend</text>
-        <rect x="100" y="1020" width="18" height="11" rx="2" fill="#f0f7ff" stroke="#cae7ff" stroke-width="1"/>
-        <text x="125" y="1028" fill="#4d4d4d" font-size="8">Render / frontend</text>
-        <rect x="260" y="1020" width="18" height="11" rx="2" fill="#ecfdec" stroke="#b9f5bc" stroke-width="1"/>
-        <text x="285" y="1028" fill="#4d4d4d" font-size="8">Logic / container</text>
-        <rect x="430" y="1020" width="18" height="11" rx="2" fill="#faf0ff" stroke="#f2d9ff" stroke-width="1"/>
-        <text x="455" y="1028" fill="#4d4d4d" font-size="8">Artifacts / storage</text>
-        <rect x="610" y="1020" width="18" height="11" rx="2" fill="#fff6de" stroke="#ffdc73" stroke-width="1"/>
-        <text x="635" y="1028" fill="#4d4d4d" font-size="8">Platform host</text>
-        <rect x="760" y="1020" width="18" height="11" rx="2" fill="#defffb" stroke="#b1f7ec" stroke-width="1"/>
-        <text x="785" y="1028" fill="#4d4d4d" font-size="8">Message contract</text>
-        <line x1="940" y1="1026" x2="965" y2="1026" stroke="#d8001b" stroke-width="1.4" stroke-dasharray="4,4"/>
-        <text x="974" y="1028" fill="#4d4d4d" font-size="8">Install / update flow</text>
-        <rect x="1130" y="1020" width="18" height="11" rx="2" fill="#fafafa" stroke="#eaeaea" stroke-width="1"/>
-        <text x="1155" y="1028" fill="#4d4d4d" font-size="8">Shared / external</text>
-        <text x="38" y="1057" fill="#8f8f8f" font-size="7">Solid arrows: load, route, or call · Dashed arrows: dependency, extension, or update path</text>
-      </svg>
+    <line x1="406" y1="5" x2="434" y2="5" stroke="#0069C2" stroke-width="2"/>
+    <text x="442" y="9" fill="#475569" class="font-sans legend-text">核心数据与调用流</text>
+
+    <line x1="566" y1="5" x2="594" y2="5" stroke="#4F46E5" stroke-width="1.8" stroke-dasharray="5 3"/>
+    <text x="602" y="9" fill="#475569" class="font-sans legend-text">资源分发与依赖路径</text>
+
+    <text x="1304" y="9" fill="#94A3B8" class="font-mono legend-text" text-anchor="end">github.com/didi/dimina</text>
+  </g>
+</svg>

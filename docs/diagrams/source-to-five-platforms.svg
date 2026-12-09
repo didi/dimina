@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="456" viewBox="0 0 1120 456" role="img" aria-labelledby="t1 d1">
+  <title id="t1">从小程序源码到五端容器</title>
+  <desc id="d1">小程序源码经 DMCC 编译为统一运行时资源包，经宿主打包后分别运行在 Android、iOS、Harmony、Web 与 Desktop 五端容器。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .card-h { font-size: 13.5px; font-weight: 700; }
+      .item-h { font-size: 12.5px; font-weight: 600; }
+      .item-s { font-size: 11px; font-weight: 400; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-i" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#4F46E5"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="456" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">从源码到五端容器</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">ONE SOURCE · FIVE PLATFORMS</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Connectors -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 224 246 H 252" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 392 246 H 420" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 636 246 H 664" stroke="#4F46E5" stroke-width="2" marker-end="url(#arr-i)"/>
+    <!-- Fan-out bus to 5 platforms -->
+    <path d="M 820 246 H 844" stroke="#0F766E" stroke-width="2"/>
+    <path d="M 844 102 V 390" stroke="#0F766E" stroke-width="2"/>
+    <path d="M 844 102 H 866" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <path d="M 844 174 H 866" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <path d="M 844 246 H 866" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <path d="M 844 318 H 866" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <path d="M 844 390 H 866" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+  </g>
+
+  <!-- Col 1: Source -->
+  <g transform="translate(24 72)">
+    <rect width="200" height="348" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="16" y="28" fill="#0F172A" class="sans card-h">小程序源码</text>
+    <g transform="translate(14 44)">
+      <rect width="172" height="62" rx="8" fill="#FFFFFF" stroke="#DBEAFE"/>
+      <text x="12" y="25" fill="#0F172A" class="sans item-h">JS / TS</text>
+      <text x="12" y="45" fill="#475569" class="mono item-s">App · Page · Component</text>
+    </g>
+    <g transform="translate(14 118)">
+      <rect width="172" height="62" rx="8" fill="#FFFFFF" stroke="#DBEAFE"/>
+      <text x="12" y="25" fill="#0F172A" class="sans item-h">WXML / DDML</text>
+      <text x="12" y="45" fill="#475569" class="sans item-s">模板 · 组件 · WXS</text>
+    </g>
+    <g transform="translate(14 192)">
+      <rect width="172" height="62" rx="8" fill="#FFFFFF" stroke="#DBEAFE"/>
+      <text x="12" y="25" fill="#0F172A" class="sans item-h">WXSS / DDSS</text>
+      <text x="12" y="45" fill="#475569" class="sans item-s">rpx · Less · Sass</text>
+    </g>
+    <g transform="translate(14 266)">
+      <rect width="172" height="62" rx="8" fill="#FFFFFF" stroke="#DBEAFE"/>
+      <text x="12" y="25" fill="#0F172A" class="sans item-h">JSON 配置</text>
+      <text x="12" y="45" fill="#475569" class="mono item-s">App · Page · npm</text>
+    </g>
+  </g>
+
+  <!-- Col 2: DMCC -->
+  <g transform="translate(256 176)">
+    <rect width="136" height="140" rx="12" fill="#FFFFFF" stroke="#0069C2" stroke-width="1.6"/>
+    <rect width="136" height="5" rx="2.5" fill="#0069C2"/>
+    <text x="68" y="48" fill="#0F172A" class="sans card-h" text-anchor="middle">DMCC 编译器</text>
+    <text x="68" y="72" fill="#0069C2" class="mono item-s" text-anchor="middle">@dimina/compiler</text>
+    <line x1="20" y1="88" x2="116" y2="88" stroke="#F1F5F9"/>
+    <text x="68" y="112" fill="#475569" class="sans item-s" text-anchor="middle">多 Worker 并行</text>
+  </g>
+
+  <!-- Col 3: Runtime Bundle -->
+  <g transform="translate(424 104)">
+    <rect width="212" height="284" rx="12" fill="#F8FAFC" stroke="#DDD6FE" stroke-width="1.4"/>
+    <text x="16" y="28" fill="#0F172A" class="sans card-h">运行时资源包</text>
+    <g transform="translate(14 44)">
+      <rect width="184" height="66" rx="8" fill="#FFFFFF" stroke="#E0E7FF"/>
+      <text x="12" y="25" fill="#4338CA" class="mono item-h">main/</text>
+      <text x="12" y="47" fill="#475569" class="mono item-s">app-config · logic · views</text>
+    </g>
+    <g transform="translate(14 122)">
+      <rect width="184" height="66" rx="8" fill="#FFFFFF" stroke="#E0E7FF"/>
+      <text x="12" y="25" fill="#4338CA" class="mono item-h">subpackage/</text>
+      <text x="12" y="47" fill="#475569" class="mono item-s">logic · 按页拆分的视图</text>
+    </g>
+    <g transform="translate(14 200)">
+      <rect width="184" height="66" rx="8" fill="#FFFFFF" stroke="#E0E7FF"/>
+      <text x="12" y="25" fill="#4338CA" class="mono item-h">static/</text>
+      <text x="12" y="47" fill="#475569" class="sans item-s">图片、字体与静态资源</text>
+    </g>
+  </g>
+
+  <!-- Col 4: Host Package -->
+  <g transform="translate(668 176)">
+    <rect width="152" height="140" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.4"/>
+    <rect width="152" height="5" rx="2.5" fill="#4F46E5"/>
+    <text x="76" y="46" fill="#0F172A" class="sans card-h" text-anchor="middle">宿主打包分发</text>
+    <text x="76" y="70" fill="#4F46E5" class="mono item-s" text-anchor="middle">config.json + ZIP</text>
+    <line x1="20" y1="86" x2="132" y2="86" stroke="#F1F5F9"/>
+    <text x="76" y="108" fill="#475569" class="sans item-s" text-anchor="middle">离线内置包 / 远程更新</text>
+    <text x="76" y="126" fill="#64748B" class="sans item-s" text-anchor="middle">或 Web 静态目录</text>
+  </g>
+
+  <!-- Col 5: Five Platforms -->
+  <g transform="translate(870 74)">
+    <rect width="226" height="56" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="0" y="0" width="5" height="56" rx="2.5" fill="#16A34A"/>
+    <text x="18" y="24" fill="#0F172A" class="sans item-h">Android</text>
+    <text x="18" y="43" fill="#475569" class="mono item-s">QuickJS + Android WebView</text>
+  </g>
+  <g transform="translate(870 146)">
+    <rect width="226" height="56" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="0" y="0" width="5" height="56" rx="2.5" fill="#0F172A"/>
+    <text x="18" y="24" fill="#0F172A" class="sans item-h">iOS</text>
+    <text x="18" y="43" fill="#475569" class="mono item-s">JavaScriptCore + WKWebView</text>
+  </g>
+  <g transform="translate(870 218)">
+    <rect width="226" height="56" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="0" y="0" width="5" height="56" rx="2.5" fill="#DC2626"/>
+    <text x="18" y="24" fill="#0F172A" class="sans item-h">Harmony</text>
+    <text x="18" y="43" fill="#475569" class="mono item-s">QuickJS Worker + WebView</text>
+  </g>
+  <g transform="translate(870 290)">
+    <rect width="226" height="56" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.3"/>
+    <rect x="0" y="0" width="5" height="56" rx="2.5" fill="#0069C2"/>
+    <text x="18" y="24" fill="#0F172A" class="sans item-h">Web</text>
+    <text x="18" y="43" fill="#475569" class="mono item-s">Web Worker + Browser</text>
+  </g>
+  <g transform="translate(870 362)">
+    <rect width="226" height="56" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.2"/>
+    <rect x="0" y="0" width="5" height="56" rx="2.5" fill="#4F46E5"/>
+    <text x="18" y="24" fill="#0F172A" class="sans item-h">Desktop</text>
+    <text x="18" y="43" fill="#475569" class="mono item-s">Go 宿主 + Worker + WebView</text>
+  </g>
+</svg>

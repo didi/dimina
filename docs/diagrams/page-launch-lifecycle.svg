@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="840" viewBox="0 0 1120 840" role="img" aria-labelledby="t5 d5">
+  <title id="t5">首次打开页面生命周期时序</title>
+  <desc id="d5">展示 Container、Service 与 Render 三者在首次打开页面时的消息握手与生命周期触发顺序：resourceLoaded、firstRender、组件 created/attached/ready、pageAttached、Page.onLoad、Page.onShow 与 Page.onReady。</desc>
+  <defs>
+    <style>
+      .sans { font-family: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }
+      .mono { font-family: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; }
+      .title { font-size: 16px; font-weight: 700; }
+      .sub { font-size: 11.5px; font-weight: 500; }
+      .lane-h { font-size: 13.5px; font-weight: 700; }
+      .msg { font-size: 12px; font-weight: 500; }
+      .pill { font-size: 11.5px; font-weight: 600; }
+      .phase { font-size: 11px; font-weight: 700; }
+    </style>
+    <marker id="arr-b" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0069C2"/>
+    </marker>
+    <marker id="arr-t" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#0F766E"/>
+    </marker>
+    <marker id="arr-s" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 0 1.2 L 9.2 5 L 0 8.8 z" fill="#475569"/>
+    </marker>
+  </defs>
+
+  <rect width="1120" height="840" fill="#FFFFFF"/>
+  <text x="24" y="34" fill="#0F172A" class="sans title">首次打开页面生命周期时序</text>
+  <text x="1096" y="34" fill="#64748B" class="mono sub" text-anchor="end">onLoad → onShow → component ready → onReady</text>
+  <line x1="24" y1="48" x2="1096" y2="48" stroke="#E2E8F0" stroke-width="1"/>
+
+  <!-- Phase background bands -->
+  <rect x="24" y="130" width="1072" height="202" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <rect x="24" y="346" width="1072" height="226" rx="10" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <rect x="24" y="586" width="1072" height="178" rx="10" fill="#F0FDFA" stroke="#CCFBF1"/>
+
+  <text x="38" y="150" fill="#64748B" class="sans phase">阶段 1 · 启动与初始渲染</text>
+  <text x="38" y="366" fill="#0069C2" class="sans phase">阶段 2 · 组件树挂载握手</text>
+  <text x="38" y="606" fill="#0F766E" class="sans phase">阶段 3 · 页面生命周期与就绪屏障</text>
+
+  <!-- Lifelines (Container: 220, Service: 560, Render: 920) -->
+  <g stroke="#CBD5E1" stroke-width="1.4" stroke-dasharray="5 5">
+    <line x1="220" y1="116" x2="220" y2="778"/>
+    <line x1="560" y1="116" x2="560" y2="778"/>
+    <line x1="920" y1="116" x2="920" y2="778"/>
+  </g>
+
+  <!-- Top Participants -->
+  <rect x="130" y="68" width="180" height="48" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
+  <text x="220" y="97" fill="#0F172A" class="sans lane-h" text-anchor="middle">Container 容器</text>
+
+  <rect x="470" y="68" width="180" height="48" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.5"/>
+  <text x="560" y="97" fill="#0F766E" class="sans lane-h" text-anchor="middle">Service 逻辑层</text>
+
+  <rect x="830" y="68" width="180" height="48" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text x="920" y="97" fill="#0069C2" class="sans lane-h" text-anchor="middle">Render 渲染层</text>
+
+  <!-- Phase 1 Arrows -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 220 176 H 556" stroke="#475569" stroke-width="2" marker-end="url(#arr-s)"/>
+    <path d="M 560 232 H 916" stroke="#0F766E" stroke-width="2" marker-end="url(#arr-t)"/>
+    <path d="M 560 264 H 916" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arr-t)"/>
+    <path d="M 220 296 H 556" stroke="#475569" stroke-width="2" marker-end="url(#arr-s)"/>
+  </g>
+  <text x="390" y="168" fill="#0F172A" class="mono msg" text-anchor="middle">resourceLoaded(pagePath, query)</text>
+  <rect x="478" y="188" width="164" height="24" rx="6" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="560" y="204" fill="#0F766E" class="sans pill" text-anchor="middle">创建 Page 实例</text>
+  <text x="740" y="224" fill="#0F766E" class="mono msg" text-anchor="middle">firstRender</text>
+  <text x="740" y="256" fill="#0F766E" class="sans msg" text-anchor="middle">页面初始数据</text>
+  <text x="390" y="288" fill="#0F172A" class="sans msg" text-anchor="middle">pageShow（紧随同通道消息）</text>
+  <rect x="488" y="302" width="144" height="22" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="560" y="317" fill="#475569" class="sans pill" text-anchor="middle">暂存首次显示</text>
+
+  <!-- Phase 2 Arrows -->
+  <rect x="802" y="370" width="236" height="26" rx="6" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="920" y="387" fill="#0069C2" class="sans pill" text-anchor="middle">创建 Vue 页面与自定义组件</text>
+
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 920 422 H 564" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 920 468 H 564" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 920 514 H 564" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+    <path d="M 920 554 H 564" stroke="#0069C2" stroke-width="2" marker-end="url(#arr-b)"/>
+  </g>
+  <text x="740" y="414" fill="#0069C2" class="sans msg" text-anchor="middle">mC：创建组件实例</text>
+  <rect x="336" y="408" width="206" height="24" rx="6" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="439" y="424" fill="#0F766E" class="mono pill" text-anchor="middle">component created</text>
+
+  <text x="740" y="460" fill="#0069C2" class="sans msg" text-anchor="middle">mA：组件节点已 mounted</text>
+  <rect x="296" y="454" width="246" height="24" rx="6" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="419" y="470" fill="#0F766E" class="sans pill" text-anchor="middle">component attached（父组件优先）</text>
+
+  <text x="740" y="506" fill="#0069C2" class="sans msg" text-anchor="middle">mR：组件首轮视图更新完成</text>
+  <rect x="336" y="500" width="206" height="24" rx="6" fill="#FFFFFF" stroke="#CBD5E1"/>
+  <text x="439" y="516" fill="#475569" class="sans pill" text-anchor="middle">暂存 component ready</text>
+
+  <text x="740" y="546" fill="#0069C2" class="sans msg" text-anchor="middle">pageAttached：初始组件已挂载</text>
+
+  <!-- Phase 3 Lifecycle & Ready Barrier -->
+  <rect x="348" y="616" width="424" height="28" rx="7" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.2"/>
+  <text x="560" y="634" fill="#0F766E" class="mono pill" text-anchor="middle">Page.onLoad → pageLifetimes.show → Page.onShow</text>
+
+  <rect x="420" y="654" width="280" height="26" rx="7" fill="#FFFFFF" stroke="#99F6E4"/>
+  <text x="560" y="671" fill="#0F766E" class="sans pill" text-anchor="middle">component ready（子组件优先）</text>
+
+  <path d="M 920 704 H 564" fill="none" stroke="#0069C2" stroke-width="2" stroke-linecap="round" marker-end="url(#arr-b)"/>
+  <text x="740" y="696" fill="#0069C2" class="sans msg" text-anchor="middle">pageReady：页面根视图已挂载</text>
+
+  <rect x="366" y="720" width="388" height="30" rx="8" fill="#0F766E"/>
+  <text x="560" y="739" fill="#FFFFFF" class="sans pill" text-anchor="middle">等待已初始化组件全部 ready → 触发 Page.onReady</text>
+
+  <!-- Bottom Participants -->
+  <rect x="130" y="778" width="180" height="44" rx="10" fill="#F8FAFC" stroke="#0F172A" stroke-width="1.4"/>
+  <text x="220" y="805" fill="#0F172A" class="sans lane-h" text-anchor="middle">Container 容器</text>
+
+  <rect x="470" y="778" width="180" height="44" rx="10" fill="#F0FDFA" stroke="#99F6E4" stroke-width="1.5"/>
+  <text x="560" y="805" fill="#0F766E" class="sans lane-h" text-anchor="middle">Service 逻辑层</text>
+
+  <rect x="830" y="778" width="180" height="44" rx="10" fill="#F0F7FF" stroke="#BFDBFE" stroke-width="1.5"/>
+  <text x="920" y="805" fill="#0069C2" class="sans lane-h" text-anchor="middle">Render 渲染层</text>
+</svg>
