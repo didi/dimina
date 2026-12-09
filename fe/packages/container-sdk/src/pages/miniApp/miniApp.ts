@@ -2089,11 +2089,11 @@ export class MiniApp {
 	}
 
 	/**
-	 * 获取 TabBar 实际高度。隐藏状态下临时不可见测量一次，避免首次 switchTab
-	 * 到 tab 页时缺少底部留白。
+	 * 获取 tab 页需要预留的底部高度。API 主动隐藏时释放空间，导航临时
+	 * 隐藏时仍测量 TabBar，确保切换到 tab 页时有正确的底部预留。
 	 */
 	_getTabBarHeight(): number {
-		if (this.customTabBar)
+		if (this.customTabBar || !this.tabBarApiVisible)
 			return 0
 		if (!this.tabBarEl)
 			return this.tabBarHeight

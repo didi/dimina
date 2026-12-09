@@ -188,6 +188,45 @@ describe('Web container-sdk WeChat alignment', () => {
 		})
 	})
 
+	it('releases tab page bottom insets on hideTabBar and restores them on showTabBar', async () => {
+		const { app } = createBareMiniApp()
+		const home = makeFakeBridge('tab-home', 'pages/home/index')
+		const detail = makeFakeBridge('tab-detail', 'pages/detail/index')
+		app.appConfig!.app.tabBar = {
+			list: [
+				{ pagePath: home.opts.pagePath, text: 'Home' },
+				{ pagePath: detail.opts.pagePath, text: 'Detail' },
+			],
+		}
+		app._initTabBar()
+		const tabBar = app.tabBarEl!
+		vi.spyOn(tabBar, 'getBoundingClientRect').mockImplementation(() =>
+			new DOMRect(0, 0, 460, tabBar.style.display === 'none' ? 0 : 70),
+		)
+		app.navigator.pushPage(home)
+		app.navigator.setActiveTabPath(home.opts.pagePath)
+		app.navigator.setTabBridge(home.opts.pagePath, home)
+		app.navigator.setTabBridge(detail.opts.pagePath, detail)
+
+		app.showTabBar()
+		expect(home.webview!.el.style.bottom).toBe('70px')
+
+		app.hideTabBar()
+		expect(tabBar.style.display).toBe('none')
+		expect(home.webview!.el.style.bottom).toBe('0px')
+		expect(app.el.style.getPropertyValue('--dimina-tabbar-height')).toBe('0px')
+
+		await app.switchTab({ url: detail.opts.pagePath })
+		expect(app.navigator.top).toBe(detail)
+		expect(tabBar.style.display).toBe('none')
+		expect(detail.webview!.el.style.bottom).toBe('0px')
+
+		app.showTabBar()
+		expect(tabBar.style.display).toBe('block')
+		expect(detail.webview!.el.style.bottom).toBe('70px')
+		expect(app.el.style.getPropertyValue('--dimina-tabbar-height')).toBe('70px')
+	})
+
 	it('validates setNavigationBarColor frontColor, toggles navigationBarLoading, supports editable showModal and enableAlertBeforeUnload', async () => {
 		const { app, callbackEvents } = createBareMiniApp()
 		const rootBridge = makeFakeBridge('b-root', 'pages/home/index')
