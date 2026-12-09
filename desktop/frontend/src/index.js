@@ -101,6 +101,20 @@ async function openMiniProgram(bootstrap) {
 	if (bootstrap.launchDiagnostics) {
 		window.diminaGetLaunchDiagnostics = () => container.getLaunchDiagnostics()
 	}
+	const { application } = container
+	let observedView
+	const dragRegionObserver = new MutationObserver(() => {
+		const view = application.getActiveView()
+		// Observe just the shell and active view. The SDK sets the game class when it reads the manifest.
+		if (view !== observedView) {
+			observedView = view
+			dragRegionObserver.disconnect()
+			dragRegionObserver.observe(application.el, { childList: true })
+			if (view) dragRegionObserver.observe(view.el, { attributes: true, attributeFilter: ['class'] })
+		}
+		root.classList.toggle('runtime--game', view?.runtimeType === 'game')
+	})
+	dragRegionObserver.observe(application.el, { childList: true })
 	registerDesktopApis(container, bootstrap.runtimeApis)
 	if (Array.isArray(bootstrap.nativeApis)) registerHostApis(container, bootstrap.nativeApis)
 	window.mygo.on('desktop:native-apis', names => registerHostApis(container, names))
@@ -114,7 +128,10 @@ async function openMiniProgram(bootstrap) {
 		else window.mygo.window.close()
 	})
 	document.addEventListener('visibilitychange', () => setVisible(!document.hidden))
-	window.addEventListener('pagehide', () => container.closeApp())
+	window.addEventListener('pagehide', () => {
+		dragRegionObserver.disconnect()
+		container.closeApp()
+	})
 	let currentApp
 	const pendingEvents = []
 	window.mygo.on('desktop:event', event => currentApp ? dispatchRuntimeEvent(currentApp, event) : pendingEvents.push(event))

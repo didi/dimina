@@ -1,0 +1,2 @@
+<include src="../../geometry.wxml" />
+<button bindtap="openDetail">Open detail</button>

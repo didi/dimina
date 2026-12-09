@@ -12,6 +12,9 @@ class HostEnv {
 
 	reset() {
 		this.active = false
+		this.pages = new Map()
+		this.shownPageId = undefined
+		this.callbackPageId = undefined
 		this.snapshot = {
 			systemInfo: null,
 			menuRect: null,
@@ -26,11 +29,44 @@ class HostEnv {
 		}
 	}
 
-	update(patch = {}) {
-		this.snapshot = {
-			...this.snapshot,
-			...patch,
+	setPage(bridgeId, patch) {
+		const snapshot = { ...this.pages.get(bridgeId), ...patch }
+		this.pages.set(bridgeId, snapshot)
+		// The first resource load supplies the launch snapshot until a page is shown.
+		this.shownPageId ??= bridgeId
+		if (this.shownPageId === bridgeId) this.init(snapshot)
+	}
+
+	showPage(bridgeId, snapshot) {
+		this.shownPageId = bridgeId
+		this.setPage(bridgeId, snapshot)
+	}
+
+	removePage(bridgeId) {
+		this.pages.delete(bridgeId)
+		if (this.shownPageId === bridgeId) this.shownPageId = undefined
+	}
+
+	getPageId() {
+		return this.callbackPageId ?? this.shownPageId
+	}
+
+	withPage(bridgeId, run) {
+		if (!this.pages.has(bridgeId)) return run()
+		const previous = this.callbackPageId
+		this.callbackPageId = bridgeId
+		// Page and component callbacks share a Worker. Scope only the synchronous call stack.
+		try {
+			return run()
 		}
+		finally {
+			this.callbackPageId = previous
+		}
+	}
+
+	update(patch = {}, bridgeId) {
+		if (bridgeId) this.setPage(bridgeId, patch)
+		else this.snapshot = { ...this.snapshot, ...patch }
 		this.listeners.forEach(listener => listener(patch, this.snapshot))
 	}
 
@@ -43,7 +79,8 @@ class HostEnv {
 		if (!this.active) {
 			return null
 		}
-		return this.snapshot[key] ?? null
+		const snapshot = this.pages.get(this.getPageId()) ?? this.snapshot
+		return snapshot[key] ?? null
 	}
 
 	getSystemInfo() {

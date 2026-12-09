@@ -1,5 +1,6 @@
 import { isFunction } from '@dimina/common'
 import { reportAppError } from './app-events'
+import hostEnv from './host-env'
 
 const reportingErrors = new WeakSet()
 
@@ -37,7 +38,7 @@ export function invokeSafely(ctx, callback, args = [], label = 'callback', repor
 	}
 
 	try {
-		return callback.apply(ctx, args)
+		return hostEnv.withPage(ctx?.bridgeId, () => callback.apply(ctx, args))
 	}
 	catch (error) {
 		if (reportToComponent) {

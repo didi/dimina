@@ -32,6 +32,7 @@ export class Bridge {
 	desiredPageVisible!: boolean | null
 	sentPageVisible!: boolean | null
 	domReadyResourceLoadId!: string | null
+	lastViewport?: { width: number, height: number, top: number }
 	private startupReadyWaiter: {
 		resourceLoadId: string
 		resolve: () => void
@@ -260,6 +261,7 @@ export class Bridge {
 		})
 
 		// 通知逻辑线程加载资源
+		const pageScopedHostEnv = this.parent?.parent?.shell?.useLayoutGeometry
 		this.jscore.postMessage({
 			type: 'loadResource',
 			body: {
@@ -276,6 +278,7 @@ export class Bridge {
 				resourceUrls: this.parent?.appInfo?.resourceUrls,
 				resourceContents: this.parent?.appInfo?.resourceContents,
 				hostEnv: this.parent!.getHostEnvSnapshot(this),
+				...(pageScopedHostEnv && { pageScopedHostEnv }),
 			},
 		})
 
@@ -364,6 +367,7 @@ export class Bridge {
 		this.domReadyResourceLoadId = null
 		this.desiredPageVisible = null
 		this.sentPageVisible = null
+		this.lastViewport = undefined
 	}
 
 	/**
@@ -446,10 +450,13 @@ export class Bridge {
 			return
 		}
 
-		// Cached pages can return without loadResource. Deliver their current geometry before onShow.
-		const hostEnv = this.desiredPageVisible && this.parent?.parent?.shell?.useLayoutGeometry
-			? this.parent.getHostEnvSnapshot(this)
-			: undefined
+		// Capture the page's own geometry before it is hidden or its lifecycle runs.
+		const layoutApp = this.parent?.parent?.shell?.useLayoutGeometry ? this.parent : null
+		const hostEnv = layoutApp?.getHostEnvSnapshot(this)
+		if (hostEnv) {
+			const { windowWidth, windowHeight, safeArea } = hostEnv.systemInfo
+			this.lastViewport = { width: windowWidth, height: windowHeight, top: safeArea.top }
+		}
 		this.jscore.postMessage({
 			type: this.desiredPageVisible ? 'pageShow' : 'pageHide',
 			body: {
@@ -458,6 +465,7 @@ export class Bridge {
 			},
 		})
 		this.sentPageVisible = this.desiredPageVisible
+		if (this.sentPageVisible && hostEnv) layoutApp?.flushPendingViewportResize(this, hostEnv)
 	}
 
 	/**
@@ -466,6 +474,7 @@ export class Bridge {
 	 */
 	destroy(reason: PageStateTeardown = 'routing'): void {
 		const wasResourceLoaded = this.isResourceLoaded()
+		const hasPageSnapshot = this.resourceLoadId !== null && this.parent?.parent?.shell?.useLayoutGeometry
 		const { eventChannelId } = this.opts
 		delete this.opts.eventChannelId
 		this.#rejectStartupReady(new Error('bridge was destroyed before startup became ready'))
@@ -482,7 +491,7 @@ export class Bridge {
 		this.unsubscribeServicePublish?.()
 		this.unsubscribeServiceInvoke = null
 		this.unsubscribeServicePublish = null
-		if ((wasResourceLoaded || eventChannelId) && reason === 'routing') {
+		if ((wasResourceLoaded || hasPageSnapshot || eventChannelId) && reason === 'routing') {
 			this.jscore.postMessage({
 				type: 'pageUnload',
 				body: {

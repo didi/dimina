@@ -1,0 +1,9 @@
+{
+  "pages": ["pages/custom/index", "pages/normal/index", "pages/detail/index"],
+  "tabBar": {
+    "list": [
+      { "pagePath": "pages/custom/index", "text": "Custom" },
+      { "pagePath": "pages/normal/index", "text": "Normal" }
+    ]
+  }
+}

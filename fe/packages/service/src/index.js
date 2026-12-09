@@ -31,18 +31,19 @@ class Service {
 			fonts.beginPage(bridgeId)
 			fonts.supported = runtimeType !== 'game'
 			if (hostEnvSnapshot) {
-				hostEnv.init(hostEnvSnapshot)
+				if (msg.pageScopedHostEnv) hostEnv.setPage(bridgeId, hostEnvSnapshot)
+				else hostEnv.init(hostEnvSnapshot)
 			}
 			runtime.setRuntimeType(runtimeType)
 			runtime.setAppLaunchOptions({ scene, pagePath, query, referrerInfo })
-			const loaded = loader.loadResource({ appId, bridgeId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents })
-			if (loaded && runtime.isMiniGame()) {
-				runtime.gameLaunch()
-			}
+			hostEnv.withPage(bridgeId, () => {
+				const loaded = loader.loadResource({ appId, bridgeId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents })
+				if (loaded && runtime.isMiniGame()) runtime.gameLaunch()
+			})
 		})
 
-		this.message.on('hostEnvUpdate', (patch) => {
-			hostEnv.update(patch)
+		this.message.on('hostEnvUpdate', ({ bridgeId, ...patch } = {}) => {
+			hostEnv.update(patch, bridgeId)
 		})
 
 		this.message.on('gameTouch', ({ eventType, ...event }) => {
@@ -247,11 +248,12 @@ class Service {
 			takeOpenerEventChannel(msg.eventChannelId)
 			fonts.removePage(msg.bridgeId)
 			// 页面销毁时执行
-			runtime.pageUnload(msg)
+			try { runtime.pageUnload(msg) }
+			finally { hostEnv.removePage(msg.bridgeId) }
 		})
 
 		this.message.on('pageShow', (msg) => {
-			if (msg.hostEnv) hostEnv.init(msg.hostEnv)
+			if (msg.hostEnv) hostEnv.showPage(msg.bridgeId, msg.hostEnv)
 			// 页面出现在前台时执行
 			runtime.pageShow(msg)
 		})
@@ -267,6 +269,7 @@ class Service {
 		})
 
 		this.message.on('pageHide', (msg) => {
+			if (msg.hostEnv) hostEnv.setPage(msg.bridgeId, msg.hostEnv)
 			// 页面从前台变为后台时执行
 			runtime.pageHide(msg)
 		})
@@ -301,6 +304,7 @@ class Service {
 		})
 
 		this.message.on('pageResize', (msg) => {
+			if (msg.hostEnv) hostEnv.setPage(msg.bridgeId, msg.hostEnv)
 			// 页面尺寸变化时执行
 			runtime.pageResize(msg)
 		})

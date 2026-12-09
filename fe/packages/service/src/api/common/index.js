@@ -80,6 +80,7 @@ function invokeMessage(name, params, target) {
 	if (backgroundControlApis.has(name)) {
 		for (const key of ['success', 'fail', 'complete']) callback.allowInBackground(params?.[key])
 	}
+	const systemInfoPage = name === 'getSystemInfo' || name === 'getSystemInfoAsync' ? hostEnv.getPageId() : undefined
 	const msg = {
 		type: 'invokeAPI',
 		target,
@@ -87,7 +88,7 @@ function invokeMessage(name, params, target) {
 			name,
 			// Retained contexts and queries keep their owner after another page opens.
 			bridgeId: name === 'mapContext' ? params.mapBridgeId
-				: name === 'selectorQuery' ? params.selectorBridgeId : router.getPageInfo().id,
+				: name === 'selectorQuery' ? params.selectorBridgeId : systemInfoPage ?? router.getPageInfo().id,
 			params,
 		},
 	}

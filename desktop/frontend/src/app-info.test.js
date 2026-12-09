@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => {
-	const app = { whenReady: vi.fn().mockResolvedValue(), notifyViewportChange: vi.fn() }
-	const container = { openApp: vi.fn().mockResolvedValue(app), registerApi: vi.fn(), application: { views: [app] }, closeApp: vi.fn() }
+	const app = { el: {}, whenReady: vi.fn().mockResolvedValue(), notifyViewportChange: vi.fn() }
+	const application = { el: {}, views: [app], getActiveView: vi.fn(() => app) }
+	const container = { openApp: vi.fn().mockResolvedValue(app), registerApi: vi.fn(), application, closeApp: vi.fn() }
 	return {
 		container,
 		app,
@@ -24,7 +25,14 @@ beforeEach(() => {
 	vi.resetModules()
 	vi.clearAllMocks()
 	mocks.container.application.views = [mocks.app]
+	mocks.container.application.getActiveView.mockReturnValue(mocks.app)
 	mocks.app.whenReady.mockResolvedValue()
+	mocks.onHostMutation = undefined
+	vi.stubGlobal('MutationObserver', class {
+		constructor(callback) { mocks.onHostMutation = callback }
+		observe() {}
+		disconnect() {}
+	})
 })
 afterEach(() => vi.unstubAllGlobals())
 
@@ -64,6 +72,45 @@ it('provides the launch screen with the same generated logo as the application l
 	const close = window.mygo.on.mock.calls.find(([name]) => name === 'desktop:close')[1]
 	close()
 	expect(mocks.container.closeApp).toHaveBeenCalledOnce()
+})
+
+it('disables the window drag strip for a game and restores it for a mini program', async () => {
+	const game = { ...mocks.app, el: {}, runtimeType: 'miniProgram' }
+	const program = { ...mocks.app, runtimeType: 'miniProgram' }
+	mocks.desktop.bootstrap.mockResolvedValueOnce({
+		app: { appId: 'wx-desktop-game', name: 'Game', logo: 'game.png' },
+		baseUrl: 'http://127.0.0.1:9000/',
+		resourceBaseUrl: 'http://127.0.0.1:9000/packages/',
+	})
+	mocks.container.application.getActiveView.mockReturnValue(game)
+	const toggle = vi.fn()
+	const root = { replaceChildren: vi.fn(), classList: { add: vi.fn(), toggle }, querySelectorAll: () => [], getBoundingClientRect: vi.fn() }
+	vi.stubGlobal('document', {
+		getElementById: () => root,
+		querySelector: vi.fn(),
+		createElement: () => ({ style: {} }),
+		addEventListener: vi.fn(),
+		fonts: { ready: Promise.resolve() },
+	})
+	vi.stubGlobal('window', { mygo: { on: vi.fn() }, addEventListener: vi.fn() })
+	vi.stubGlobal('location', { origin: 'http://127.0.0.1:9000' })
+	vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+	mocks.container.openApp.mockImplementationOnce(async () => {
+		mocks.onHostMutation?.()
+		game.runtimeType = 'game'
+		mocks.onHostMutation?.()
+		return game
+	})
+	let gameModeAtPresentation
+	mocks.desktop.presentWindow.mockImplementationOnce(async () => { gameModeAtPresentation = toggle.mock.lastCall })
+
+	await import('./index.js')
+	expect(mocks.desktop.runtimeReady).toHaveBeenCalledOnce()
+	expect(gameModeAtPresentation).toEqual(['runtime--game', true])
+
+	mocks.container.application.getActiveView.mockReturnValue(program)
+	mocks.onHostMutation()
+	expect(toggle).toHaveBeenLastCalledWith('runtime--game', false)
 })
 
 it('reports failed startup to the caller and can close the resulting error window', async () => {

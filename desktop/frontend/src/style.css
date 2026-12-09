@@ -68,6 +68,10 @@ button {
 	z-index:1;
 	--app-region:drag;
 }
+.runtime--game + .desktop-window-drag-region {
+	/* Preserve the shell measurement for a mini program returning to the foreground. */
+	visibility:hidden;
+}
 .runtime #status {
 	position:absolute;
 	inset:16px 16px auto;
@@ -83,6 +87,9 @@ button {
 }
 .runtime .dimina-mini-app {
 	border-radius:0;
+}
+.runtime .dimina-native-view--game {
+	--dimina-desktop-status-bar-height:0px;
 }
 .runtime iframe {
 	background:white;
@@ -145,6 +152,9 @@ button {
 	top:calc(var(--dimina-desktop-status-bar-height) + 5px);
 	background:transparent;
 	border:0;
+}
+.runtime .dimina-native-view--game .dimina-mini-app-navigation__actions {
+	top:calc((var(--desktop-navigation-height) - var(--desktop-navigation-action-height)) / 2);
 }
 /* Keep the click target taller than the visible capsule. */
 .runtime .dimina-mini-app-navigation__actions::before {

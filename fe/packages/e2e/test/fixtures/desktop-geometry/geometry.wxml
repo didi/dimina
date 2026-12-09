@@ -1,0 +1,6 @@
+<view>{{title}}</view>
+<button bindtap="inspect">Inspect geometry</button>
+<view id="geometry">{{geometry}}</view>
+<view id="show-geometry">{{showGeometry}}</view>
+<view id="hide-geometry">{{hideGeometry}}</view>
+<view id="resize-geometry">{{resizeGeometry}}</view>

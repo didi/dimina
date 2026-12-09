@@ -1,6 +1,8 @@
+import type { Bridge } from '../src/core/bridge.js'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createContainer } from '../src/index.js'
 import { MiniApp } from '../src/pages/miniApp/miniApp.js'
+import { Navigator } from '../src/pages/miniApp/navigator.js'
 import { installFetchMock } from './fixtures/mock-fetch.js'
 
 describe('system info viewport coordinates', () => {
@@ -80,6 +82,90 @@ describe('system info viewport coordinates', () => {
 		app.navigator = { top: { webview: { el: custom.parentElement } } } as MiniApp['navigator']
 		expect(app.getSystemInfoSync()).toMatchObject({
 			statusBarHeight: 20, screenHeight: 780, windowHeight: 780, safeArea: { top: 20, bottom: 780, height: 760 },
+		})
+	})
+
+	it('sends each measurable desktop page its own viewport when the host resizes', () => {
+		const app = Object.create(MiniApp.prototype) as MiniApp
+		app.el = mount
+		mount.innerHTML = '<div class="dimina-mini-app-navigation__actions"></div>'
+		Object.defineProperties(mount, { clientWidth: { value: 410 }, clientHeight: { value: 700 } })
+		app.parent = {
+			el: mount,
+			shell: { useLayoutGeometry: true, getStatusBarRect: () => new DOMRect(0, 0, 410, 20) },
+		} as unknown as MiniApp['parent']
+		app.navigator = new Navigator()
+		const postMessage = vi.fn()
+		app.jscore = { postMessage } as unknown as MiniApp['jscore']
+
+		const createPage = (id: string, height: number, top: number) => {
+			const el = document.createElement('div')
+			const viewport = document.createElement('div')
+			viewport.className = 'dimina-native-webview__root'
+			Object.defineProperties(viewport, {
+				clientWidth: { value: 410 },
+				clientHeight: { value: height, configurable: true },
+				offsetTop: { value: top },
+			})
+			el.append(viewport)
+			mount.append(el)
+			vi.spyOn(el, 'getClientRects').mockReturnValue({ length: height ? 1 : 0 } as DOMRectList)
+			return { id, webview: { el } } as unknown as Bridge
+		}
+		app.navigator.pushPage(createPage('custom', 700, 0))
+		app.navigator.pushPage(createPage('normal', 636, 64))
+		const cached = createPage('cached', 0, 0)
+		app.navigator.setTabBridge('pages/cached', cached)
+
+		app.notifyViewportChange()
+
+		for (const { bridgeId, height, top } of [
+			{ bridgeId: 'custom', height: 700, top: 20 },
+			{ bridgeId: 'normal', height: 636, top: 64 },
+		]) {
+			expect(postMessage).toHaveBeenCalledWith({
+				type: 'pageResize',
+				body: {
+					bridgeId,
+					size: { size: { windowWidth: 410, windowHeight: height }, deviceOrientation: 'portrait' },
+					hostEnv: expect.objectContaining({
+						systemInfo: expect.objectContaining({
+							windowHeight: height,
+							safeArea: expect.objectContaining({ top }),
+						}),
+					}),
+				},
+			})
+		}
+		expect(postMessage).toHaveBeenNthCalledWith(1, {
+			type: 'hostEnvUpdate',
+			body: expect.objectContaining({
+				bridgeId: 'normal',
+				systemInfo: expect.objectContaining({ windowHeight: 636 }),
+			}),
+		})
+		expect(postMessage).toHaveBeenCalledTimes(3)
+
+		postMessage.mockClear()
+		app.notifyViewportChange()
+		app.flushPendingViewportResize(cached, app.getHostEnvSnapshot(cached))
+		expect(postMessage).toHaveBeenCalledTimes(3)
+
+		postMessage.mockClear()
+		const cachedWebview = cached.webview!.el
+		vi.mocked(cachedWebview.getClientRects).mockReturnValue({ length: 1 } as DOMRectList)
+		Object.defineProperty(cachedWebview.firstElementChild, 'clientHeight', { value: 630 })
+		const cachedHostEnv = app.getHostEnvSnapshot(cached)
+		app.flushPendingViewportResize(cached, cachedHostEnv)
+		app.flushPendingViewportResize(cached, cachedHostEnv)
+
+		expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+			type: 'pageResize',
+			body: {
+				bridgeId: 'cached',
+				size: { size: { windowWidth: 410, windowHeight: 630 }, deviceOrientation: 'portrait' },
+				hostEnv: cachedHostEnv,
+			},
 		})
 	})
 })

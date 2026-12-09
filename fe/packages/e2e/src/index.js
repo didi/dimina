@@ -8,6 +8,7 @@ import { build, preview } from 'vite'
 import { onVConsoleBuildWarning } from '../../../scripts/vconsole-build-warning.mjs'
 
 const hostRoot = fileURLToPath(new URL('../host/', import.meta.url))
+const desktopHostRoot = fileURLToPath(new URL('../../../../desktop/frontend/', import.meta.url))
 const activeFrame = [
 	'.dimina-native-view:not(.dimina-native-view--slide-out)',
 	':not(.dimina-native-view--before-enter):not(.dimina-native-view--enter-anima)',
@@ -37,6 +38,7 @@ async function compileProject(projectRoot, outputDir) {
 export async function withMiniProgram({
 	projectRoot,
 	pagePath,
+	desktop = false,
 	preparePage,
 	browserLaunchOptions,
 	contextOptions,
@@ -57,7 +59,8 @@ export async function withMiniProgram({
 		}
 		await mkdir(publicDir)
 		await rename(compiledDir, join(publicDir, appId))
-		const viteConfig = { root: hostRoot, configFile: false, appType: 'mpa', logLevel: 'warn' }
+		const root = desktop ? desktopHostRoot : hostRoot
+		const viteConfig = { root, configFile: false, appType: 'mpa', logLevel: 'warn' }
 		await build({
 			...viteConfig,
 			publicDir,
@@ -66,7 +69,7 @@ export async function withMiniProgram({
 				minify: false,
 				emptyOutDir: false,
 				rollupOptions: {
-					input: [join(hostRoot, 'index.html'), join(hostRoot, 'pageFrame.html')],
+					input: [join(root, 'index.html'), join(root, 'pageFrame.html')],
 					onwarn: onVConsoleBuildWarning,
 				},
 			},
@@ -81,13 +84,14 @@ export async function withMiniProgram({
 		const page = await context.newPage()
 		page.setDefaultTimeout(timeout)
 		page.on('pageerror', error => errors.push(error))
+		if (desktop) await page.addInitScript(stubDesktopHost)
 		await preparePage?.(page)
 
 		const url = new URL(server.resolvedUrls.local[0])
 		url.searchParams.set('appId', appId)
 		url.searchParams.set('path', pagePath ?? entryPath)
 		await page.goto(url.href)
-		const startup = page.locator('#mount[data-startup]')
+		const startup = page.locator(`${desktop ? '#root' : '#mount'}[data-startup]`)
 		if (await startup.getAttribute('data-startup') === 'failed') {
 			throw new Error(await startup.getAttribute('data-error'))
 		}
@@ -106,4 +110,34 @@ export async function withMiniProgram({
 	if (errors.length === 1) throw errors[0]
 	if (errors.length > 1) throw new AggregateError(errors, 'Mini program browser test failed')
 	return result
+}
+
+// Keep the actual desktop frontend, container and worker running in Chromium.
+// This shim replaces the native MyGo transport at the window boundary.
+function stubDesktopHost() {
+	if (window !== window.top) return
+	const url = new URL(location.href)
+	window.mygo = {
+		async call(method, message) {
+			if (method === 'Desktop.Bootstrap') {
+				const baseUrl = new URL('/', url).href
+				return {
+					baseUrl,
+					resourceBaseUrl: baseUrl,
+					platform: 'windows',
+					system: 'windows',
+					arch: 'amd64',
+					app: { appId: url.searchParams.get('appId'), name: 'Desktop test', path: url.searchParams.get('path') },
+				}
+			}
+			if (method === 'Desktop.RuntimeReady') document.getElementById('root').dataset.startup = 'ready'
+			if (method === 'Desktop.RuntimeFailed') {
+				const root = document.getElementById('root')
+				root.dataset.error = message
+				root.dataset.startup = 'failed'
+			}
+		},
+		on() {},
+		window: { close() {} },
+	}
 }

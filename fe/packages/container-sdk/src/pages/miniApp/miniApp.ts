@@ -659,7 +659,9 @@ export class MiniApp {
 	}
 
 	_getStatusBarRect() {
-		return this.parent?.shell?.getStatusBarRect?.() ?? { top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }
+		const shell = this.parent?.shell
+		const rect = this.runtimeType === 'game' && shell?.useLayoutGeometry ? undefined : shell?.getStatusBarRect?.()
+		return rect ?? { top: 0, left: 0, width: 0, height: 0, right: 0, bottom: 0 }
 	}
 
 	/**
@@ -2871,8 +2873,10 @@ export class MiniApp {
 		}
 
 		const handler = () => {
-			const { windowWidth, windowHeight, deviceOrientation = 'portrait' } = this.getSystemInfoSync()
-			this.jscore.postMessage({ type: 'hostEnvUpdate', body: this.getHostEnvSnapshot() })
+			const snapshot = this.getHostEnvSnapshot()
+			const { windowWidth, windowHeight, deviceOrientation = 'portrait' } = snapshot.systemInfo
+			const bridgeId = this.parent?.shell?.useLayoutGeometry ? this.navigator.top?.id : undefined
+			this.jscore.postMessage({ type: 'hostEnvUpdate', body: bridgeId ? { ...snapshot, bridgeId } : snapshot })
 			onResize({
 				size: { windowWidth, windowHeight },
 				deviceOrientation,
@@ -2913,16 +2917,47 @@ export class MiniApp {
 		}
 	}
 
+	private pendingViewportResizes?: WeakSet<Bridge>
+
 	/** Hosts call this after their viewport changes; update sync snapshots before page callbacks. */
 	notifyViewportChange(): void {
 		if (this._destroyed) return
-		const snapshot = this.getHostEnvSnapshot()
-		this.jscore.postMessage({ type: 'hostEnvUpdate', body: snapshot })
-		const { windowWidth, windowHeight } = snapshot.systemInfo
-		const size = { size: { windowWidth, windowHeight }, deviceOrientation: windowWidth > windowHeight ? 'landscape' : 'portrait' }
+		const useLayoutGeometry = this.parent?.shell?.useLayoutGeometry
+		const activeBridge = this.navigator.top
+		const activeHostEnv = this.getHostEnvSnapshot()
+		this.jscore.postMessage({
+			type: 'hostEnvUpdate',
+			body: useLayoutGeometry ? { ...activeHostEnv, bridgeId: activeBridge?.id } : activeHostEnv,
+		})
 		for (const bridge of new Set([...this.navigator.getStack(), ...this.navigator.getTabBridges()])) {
-			if (!bridge.destroyed) this.jscore.postMessage({ type: 'pageResize', body: { bridgeId: bridge.id, size } })
+			if (bridge.destroyed) continue
+			// Cached tabs with display:none have no layout to measure until the next pageShow.
+			if (useLayoutGeometry && !bridge.webview?.el.getClientRects().length) {
+				this.pendingViewportResizes ??= new WeakSet()
+				this.pendingViewportResizes.add(bridge)
+				continue
+			}
+			this.pendingViewportResizes?.delete(bridge)
+			const hostEnv = useLayoutGeometry && bridge !== activeBridge ? this.getHostEnvSnapshot(bridge) : activeHostEnv
+			this.postViewportResize(bridge, hostEnv)
 		}
+	}
+
+	flushPendingViewportResize(bridge: Bridge, hostEnv: ReturnType<MiniApp['getHostEnvSnapshot']>): void {
+		if (!this.pendingViewportResizes?.has(bridge) || !bridge.webview?.el.getClientRects().length) return
+
+		this.pendingViewportResizes.delete(bridge)
+		this.postViewportResize(bridge, hostEnv)
+	}
+
+	private postViewportResize(bridge: Bridge, hostEnv: ReturnType<MiniApp['getHostEnvSnapshot']>): void {
+		const { windowWidth, windowHeight, deviceOrientation } = hostEnv.systemInfo
+		const size = { size: { windowWidth, windowHeight }, deviceOrientation }
+		const body = { bridgeId: bridge.id, size }
+		this.jscore.postMessage({
+			type: 'pageResize',
+			body: this.parent?.shell?.useLayoutGeometry ? { ...body, hostEnv } : body,
+		})
 	}
 
 	_bindThemeChange(): void {
@@ -2932,9 +2967,11 @@ export class MiniApp {
 		}
 		this._themeMediaQuery = mediaQuery
 		this._themeChangeHandler = (event: MediaQueryListEvent) => {
+			const bridgeId = this.parent?.shell?.useLayoutGeometry ? this.navigator.top?.id : undefined
 			this.jscore.postMessage({
 				type: 'hostEnvUpdate',
 				body: {
+					...(bridgeId && { bridgeId }),
 					systemInfo: {
 						...this.getSystemInfoSync(),
 						theme: event.matches ? 'dark' : 'light',
@@ -2992,21 +3029,27 @@ export class MiniApp {
 
 	getSystemInfoSync(bridge?: Bridge) {
 		const useLayoutGeometry = this.parent?.shell?.useLayoutGeometry
+		const page = useLayoutGeometry ? bridge ?? this.navigator.top : undefined
 		const viewport = useLayoutGeometry
-			? (bridge ?? this.navigator.top)?.webview?.el.querySelector<HTMLElement>('.dimina-native-webview__root')
+			? page?.webview?.el.querySelector<HTMLElement>('.dimina-native-webview__root')
 			: this.parent!.el.querySelector<HTMLElement>('.dimina-native-webview__root')
 		const viewportRect = viewport?.getBoundingClientRect()
 		// getBoundingClientRect() 会包含宿主舞台的 CSS transform。在桌面端按比例
 		// 缩放设备预览时，它返回的是屏幕上的视觉尺寸，而小游戏事件坐标仍属于
 		// iframe 的逻辑视口。优先使用布局尺寸，确保 wx.getSystemInfoSync()、
 		// wx.createCanvas() 和浏览器输入事件处于同一个坐标系。
-		const width = viewport?.clientWidth || viewportRect?.width || this.el.clientWidth || 375
-		const height = viewport?.clientHeight || viewportRect?.height || this.el.clientHeight || 667
+		const viewportWidth = viewport?.clientWidth || viewportRect?.width
+		const viewportHeight = viewport?.clientHeight || viewportRect?.height
+		// switchTab can hide the iframe before Service's onHide sends its async query.
+		const lastViewport = page?.lastViewport
+		const width = viewportWidth || lastViewport?.width || this.el.clientWidth || 375
+		const height = viewportHeight || lastViewport?.height || this.el.clientHeight || 667
 		const statusBarHeight = this._getStatusBarRect().height || 0
 		const screenWidth = useLayoutGeometry ? this.el.clientWidth || width : width
 		const screenHeight = useLayoutGeometry ? this.el.clientHeight || height : height
+		const viewportTop = viewportHeight ? viewport?.offsetTop : lastViewport?.top
 		const safeAreaTop = useLayoutGeometry
-			? Math.min(screenHeight, Math.max(statusBarHeight, viewport?.offsetTop ?? 0))
+			? Math.min(screenHeight, Math.max(statusBarHeight, viewportTop ?? 0))
 			: statusBarHeight
 
 		return {
