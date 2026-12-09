@@ -21,10 +21,12 @@ export interface StatusBarRect {
 export interface ShellAdapter {
 	getStatusBarRect?: () => StatusBarRect
 	updateStatusBarColor?: (color: string) => void
+	/** Report the container's screen, page viewport and capsule using the host layout. */
+	useLayoutGeometry?: boolean
 }
 
 /** resolveShell() 归一化后的形状：两个方法都保证存在（缺省安全实现）。 */
-export interface ResolvedShell {
+export interface ResolvedShell extends ShellAdapter {
 	getStatusBarRect: () => StatusBarRect
 	updateStatusBarColor: (color: string) => void
 }
@@ -137,7 +139,7 @@ export interface CreateContainerOptions {
 	retention?: import('./core/retention.js').RetentionPolicy
 	/** 容器根元素，SDK 把应用视图树挂到这里 */
 	mount: HTMLElement
-	/** 宿主 shell 适配器：{ getStatusBarRect, updateStatusBarColor } */
+	/** 宿主 shell 适配器 */
 	shell?: ShellAdapter
 	/** 小程序资源基路径 */
 	resourceBaseUrl?: string

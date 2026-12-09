@@ -35,8 +35,10 @@ it('provides the launch screen with the same generated logo as the application l
 	const logoDecoded = new Promise(resolve => { decoded = resolve })
 	const image = { decode: vi.fn(() => logoDecoded) }
 	const root = { replaceChildren: vi.fn(), classList: { add: vi.fn() }, querySelectorAll: () => [image], getBoundingClientRect: vi.fn() }
+	const statusBarRect = { top: 0, right: 460, bottom: 20, left: 0, width: 460, height: 20 }
 	vi.stubGlobal('document', {
 		getElementById: () => root,
+		querySelector: vi.fn(() => ({ getBoundingClientRect: () => statusBarRect })),
 		createElement: () => ({ style: {}, getContext: () => context, toDataURL: () => logo }),
 		addEventListener: vi.fn(),
 		fonts: { ready: Promise.resolve() },
@@ -53,6 +55,9 @@ it('provides the launch screen with the same generated logo as the application l
 	const options = mocks.createContainer.mock.calls[0][0]
 	expect(options.getAppInfo('wx-desktop-logo')).toMatchObject({ name: '星河示例', logo })
 	expect(options.appTransitions).toBe(false)
+	expect(document.querySelector).toHaveBeenCalledWith('.desktop-window-drag-region')
+	expect(options.shell.useLayoutGeometry).toBe(true)
+	expect(options.shell.getStatusBarRect()).toBe(statusBarRect)
 	expect(mocks.desktop.presentWindow).toHaveBeenCalledOnce()
 	await options.onAppWillDismiss('wx-desktop-logo')
 	expect(mocks.desktop.prepareToClose).toHaveBeenCalledOnce()
@@ -69,6 +74,7 @@ it('reports failed startup to the caller and can close the resulting error windo
 	const root = { replaceChildren: vi.fn(), classList: { add: vi.fn() }, querySelectorAll: () => [], getBoundingClientRect: vi.fn() }
 	vi.stubGlobal('document', {
 		getElementById: id => id === 'root' ? root : status,
+		querySelector: vi.fn(),
 		createElement: () => ({ style: {}, getContext: () => context, toDataURL: () => 'data:image/png;base64,bG9nbw==' }),
 		addEventListener: vi.fn(),
 		fonts: { ready: Promise.resolve() },

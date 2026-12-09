@@ -5,6 +5,7 @@
 	font-synthesis:none;
 	color-scheme:light;
 	--accent:#1d7564;
+	--dimina-desktop-status-bar-height:20px;
 }
 * {
 	box-sizing:border-box;
@@ -56,6 +57,17 @@ button {
 	--desktop-capsule-width:80px;
 	--desktop-capsule-height:28px;
 }
+.desktop-window-drag-region {
+	display:none;
+}
+.runtime + .desktop-window-drag-region {
+	display:block;
+	position:fixed;
+	inset:0 0 auto;
+	height:var(--dimina-desktop-status-bar-height);
+	z-index:1;
+	--app-region:drag;
+}
 .runtime #status {
 	position:absolute;
 	inset:16px 16px auto;
@@ -106,11 +118,11 @@ button {
 	to { transform:rotate(1turn); }
 }
 .runtime .dimina-native-webview__navigation {
-	padding-top:0;
+	padding-top:var(--dimina-desktop-status-bar-height);
 	height:var(--desktop-navigation-height);
 }
 .runtime .dimina-native-webview__body {
-	padding-top:var(--desktop-navigation-height);
+	padding-top:calc(var(--dimina-desktop-status-bar-height) + var(--desktop-navigation-height));
 }
 .runtime .dimina-native-webview__navigation .dimina-native-webview__navigation-content {
 	height:100%;
@@ -130,7 +142,7 @@ button {
 .runtime .dimina-mini-app-navigation__actions {
 	width:var(--desktop-capsule-width);
 	height:var(--desktop-navigation-action-height);
-	top:calc((var(--desktop-navigation-height) - var(--desktop-navigation-action-height)) / 2);
+	top:calc(var(--dimina-desktop-status-bar-height) + 5px);
 	background:transparent;
 	border:0;
 }

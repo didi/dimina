@@ -251,6 +251,7 @@ class Service {
 		})
 
 		this.message.on('pageShow', (msg) => {
+			if (msg.hostEnv) hostEnv.init(msg.hostEnv)
 			// 页面出现在前台时执行
 			runtime.pageShow(msg)
 		})

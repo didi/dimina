@@ -49,6 +49,7 @@ export function resolveShell(shell: ShellAdapter = {}): ResolvedShell {
 	return {
 		getStatusBarRect: shell.getStatusBarRect ? shell.getStatusBarRect.bind(shell) : defaultGetStatusBarRect,
 		updateStatusBarColor: shell.updateStatusBarColor ? shell.updateStatusBarColor.bind(shell) : noop,
+		useLayoutGeometry: shell.useLayoutGeometry,
 	}
 }
 

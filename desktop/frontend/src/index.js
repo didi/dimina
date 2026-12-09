@@ -66,6 +66,7 @@ async function launcher() {
 
 async function openMiniProgram(bootstrap) {
 	const appInfo = getAppInfo(bootstrap.app)
+	const dragRegion = document.querySelector('.desktop-window-drag-region')
 	root.replaceChildren()
 	root.classList.add('runtime')
 	document.title = bootstrap.app.name
@@ -80,6 +81,10 @@ async function openMiniProgram(bootstrap) {
 	} : undefined
 	const container = createContainer({
 		mount: root,
+		shell: {
+			getStatusBarRect: () => dragRegion.getBoundingClientRect(),
+			useLayoutGeometry: true,
+		},
 		launchDiagnostics: bootstrap.launchDiagnostics ? { versions: { host: desktopConfig.version }, onEvent: reportEvent } : undefined,
 		appTransitions: false,
 		urlSync: false,

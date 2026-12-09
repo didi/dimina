@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createContainer } from '../src/index.js'
+import { MiniApp } from '../src/pages/miniApp/miniApp.js'
 import { installFetchMock } from './fixtures/mock-fetch.js'
 
 describe('system info viewport coordinates', () => {
@@ -52,4 +53,33 @@ describe('system info viewport coordinates', () => {
 		expect(post.mock.calls[1][0]).toMatchObject({ type: 'pageResize', body: { bridgeId: miniApp.navigator.top!.id, size: { size: { windowWidth: 900, windowHeight: 700 }, deviceOrientation: 'landscape' } } })
 		miniApp.destroy()
 	}, 10000)
+
+	it('reports the current desktop page viewport and the full desktop window separately', () => {
+		const app = Object.create(MiniApp.prototype) as MiniApp
+		app.el = document.createElement('div')
+		app.el.innerHTML = `
+			<div class="dimina-mini-app-navigation__actions"></div>
+			<div><div class="dimina-native-webview__root"></div></div>
+			<div><div class="dimina-native-webview__root"></div></div>`
+		const menu = app.el.firstElementChild!
+		const [custom, normal] = app.el.querySelectorAll('.dimina-native-webview__root')
+		Object.defineProperties(app.el, { clientWidth: { value: 460 }, clientHeight: { value: 780 } })
+		Object.defineProperties(custom, { clientWidth: { value: 460 }, clientHeight: { value: 780 } })
+		Object.defineProperties(normal, { clientWidth: { value: 460 }, clientHeight: { value: 716 }, offsetTop: { value: 64 } })
+		vi.spyOn(menu, 'getBoundingClientRect').mockReturnValue(new DOMRect(372, 25, 80, 36))
+		app.parent = {
+			el: app.el,
+			shell: { useLayoutGeometry: true, getStatusBarRect: () => new DOMRect(0, 0, 460, 20) },
+		} as unknown as MiniApp['parent']
+		app.navigator = { top: { webview: { el: normal.parentElement } } } as MiniApp['navigator']
+
+		expect(app.getHostEnvSnapshot()).toMatchObject({
+			menuRect: { top: 25, bottom: 61, height: 36 },
+			systemInfo: { statusBarHeight: 20, screenHeight: 780, windowHeight: 716, safeArea: { top: 64, bottom: 780, height: 716 } },
+		})
+		app.navigator = { top: { webview: { el: custom.parentElement } } } as MiniApp['navigator']
+		expect(app.getSystemInfoSync()).toMatchObject({
+			statusBarHeight: 20, screenHeight: 780, windowHeight: 780, safeArea: { top: 20, bottom: 780, height: 760 },
+		})
+	})
 })

@@ -275,7 +275,7 @@ export class Bridge {
 				baseUrl: this.parent?.getResourceBaseUrl?.() ?? '/',
 				resourceUrls: this.parent?.appInfo?.resourceUrls,
 				resourceContents: this.parent?.appInfo?.resourceContents,
-				hostEnv: this.parent!.getHostEnvSnapshot(),
+				hostEnv: this.parent!.getHostEnvSnapshot(this),
 			},
 		})
 
@@ -446,10 +446,15 @@ export class Bridge {
 			return
 		}
 
+		// Cached pages can return without loadResource. Deliver their current geometry before onShow.
+		const hostEnv = this.desiredPageVisible && this.parent?.parent?.shell?.useLayoutGeometry
+			? this.parent.getHostEnvSnapshot(this)
+			: undefined
 		this.jscore.postMessage({
 			type: this.desiredPageVisible ? 'pageShow' : 'pageHide',
 			body: {
 				bridgeId: this.id,
+				...(hostEnv && { hostEnv }),
 			},
 		})
 		this.sentPageVisible = this.desiredPageVisible

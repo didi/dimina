@@ -1639,6 +1639,7 @@ export class MiniApp {
 				}),
 			})
 			curBridge.resetStatus()
+			this._setBridgeTabBarInset(curBridge, false)
 			curBridge.start({ visible: this.isPresentedTop() })
 			this.safeSyncUrl()
 
@@ -1649,7 +1650,6 @@ export class MiniApp {
 					this.navigator.setActiveTabPath(null)
 				}
 			}
-			this._setBridgeTabBarInset(curBridge, false)
 			this._setTabBarVisible(false)
 
 			onSuccess?.({ errMsg: 'redirectTo:ok' })
@@ -1843,6 +1843,9 @@ export class MiniApp {
 				// 不会再让这一步整体失败，但登记/start() 提前到配色更新之前依然是对的：
 				// 这样"bridge 是否已创建成功"和"配色是否推送成功"两件事互不阻塞。
 				this.navigator.setTabBridge(targetPath, targetBridge)
+				if (this.parent?.shell?.useLayoutGeometry) {
+					this._setBridgeTabBarInset(targetBridge, true)
+				}
 				// 立刻 start() 让它开始加载资源（避免孤儿），但显式不可见——是否真的可见
 				// 由下面第 5 步统一通过 pageShow() 决定，不能在这里就假设这次切换一定会
 				// 完整提交成功（配色更新等后续步骤仍可能失败）。
@@ -2818,13 +2821,15 @@ export class MiniApp {
 		return 'unknown'
 	}
 
-	getSystemInfoAsync(opts: ApiCallbackOptions): void {
+	getSystemInfoAsync(opts: ApiCallbackOptions, callerBridge?: Bridge): void {
+		const { onSuccess, onComplete } = this._createApiCallbacks(opts)
+		if (this.parent?.shell?.useLayoutGeometry) {
+			onSuccess?.({ ...this.getSystemInfoSync(callerBridge), mode: 'default', wifiEnabled: true })
+			onComplete?.()
+			return
+		}
 		const bar = this._getStatusBarRect()
 		const wb = this.parent!.el.querySelector<HTMLElement>('.dimina-native-webview__root')!.getBoundingClientRect()
-
-		const { success, complete } = opts
-
-		const { onSuccess, onComplete } = this._createApiCallbacks({ success, complete })
 
 		onSuccess?.({
 			statusBarHeight: bar.height,
@@ -2850,10 +2855,10 @@ export class MiniApp {
 		onComplete?.()
 	}
 
-	getSystemInfo(opts: ApiCallbackOptions = {}): void {
+	getSystemInfo(opts: ApiCallbackOptions = {}, callerBridge?: Bridge): void {
 		const { onSuccess, onComplete } = this._createApiCallbacks(opts)
 		onSuccess?.({
-			...this.getSystemInfoSync(),
+			...this.getSystemInfoSync(callerBridge),
 			errMsg: 'getSystemInfo:ok',
 		})
 		onComplete?.()
@@ -2882,9 +2887,7 @@ export class MiniApp {
 		const rect = this.el.querySelector<HTMLElement>('.dimina-mini-app-navigation__actions')!.getBoundingClientRect()
 		const appRect = this.el.getBoundingClientRect()
 		const statusBarHeight = this._getStatusBarRect().height || 0
-		// 对齐到小程序导航栏的几何模型：
-		// navbar 总高约等于 statusBarHeight + 40px，胶囊在内容区内垂直居中
-		const normalizedTop = statusBarHeight + 4
+		const normalizedTop = this.parent?.shell?.useLayoutGeometry ? rect.top - appRect.top : statusBarHeight + 4
 		const normalizedBottom = normalizedTop + rect.height
 		// getBoundingClientRect() 返回的是宿主页面坐标，而小程序 API 约定返回
 		// 当前小程序视口坐标。容器不在页面原点时必须扣除自身偏移，否则
@@ -2903,10 +2906,10 @@ export class MiniApp {
 		}
 	}
 
-	getHostEnvSnapshot() {
+	getHostEnvSnapshot(bridge?: Bridge) {
 		return {
 			menuRect: this.getMenuButtonBoundingClientRect(),
-			systemInfo: this.getSystemInfoSync(),
+			systemInfo: this.getSystemInfoSync(bridge),
 		}
 	}
 
@@ -2987,8 +2990,11 @@ export class MiniApp {
 		this.jscore.postMessage({ type: 'keyboardHeightChange', body: { height } })
 	}
 
-	getSystemInfoSync() {
-		const viewport = this.parent!.el.querySelector<HTMLElement>('.dimina-native-webview__root')
+	getSystemInfoSync(bridge?: Bridge) {
+		const useLayoutGeometry = this.parent?.shell?.useLayoutGeometry
+		const viewport = useLayoutGeometry
+			? (bridge ?? this.navigator.top)?.webview?.el.querySelector<HTMLElement>('.dimina-native-webview__root')
+			: this.parent!.el.querySelector<HTMLElement>('.dimina-native-webview__root')
 		const viewportRect = viewport?.getBoundingClientRect()
 		// getBoundingClientRect() 会包含宿主舞台的 CSS transform。在桌面端按比例
 		// 缩放设备预览时，它返回的是屏幕上的视觉尺寸，而小游戏事件坐标仍属于
@@ -2997,6 +3003,11 @@ export class MiniApp {
 		const width = viewport?.clientWidth || viewportRect?.width || this.el.clientWidth || 375
 		const height = viewport?.clientHeight || viewportRect?.height || this.el.clientHeight || 667
 		const statusBarHeight = this._getStatusBarRect().height || 0
+		const screenWidth = useLayoutGeometry ? this.el.clientWidth || width : width
+		const screenHeight = useLayoutGeometry ? this.el.clientHeight || height : height
+		const safeAreaTop = useLayoutGeometry
+			? Math.min(screenHeight, Math.max(statusBarHeight, viewport?.offsetTop ?? 0))
+			: statusBarHeight
 
 		return {
 			brand: 'devtools',
@@ -3006,18 +3017,18 @@ export class MiniApp {
 			...this.parent?.hostSystemInfo,
 			SDKVersion: '3.0.0', // vant组件库 判断  canIUseModel version 需要大于 2.9.3
 			pixelRatio: globalThis.devicePixelRatio || 1,
-			screenWidth: width,
-			screenHeight: height,
+			screenWidth,
+			screenHeight,
 			windowWidth: width,
 			windowHeight: height,
 			statusBarHeight,
 			safeArea: {
 				left: 0,
-				right: width,
-				top: statusBarHeight,
-				bottom: height,
-				width,
-				height: Math.max(height - statusBarHeight, 0),
+				right: screenWidth,
+				top: safeAreaTop,
+				bottom: screenHeight,
+				width: screenWidth,
+				height: Math.max(screenHeight - safeAreaTop, 0),
 			},
 			enableDebug: false,
 			host: { appId: '' },
