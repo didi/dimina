@@ -246,7 +246,35 @@ body {
 	overflow: auto;
 	padding: 3px var(--space-sm) 3px 3px;
 	margin: -3px 0 -3px -3px;
-	scrollbar-width: thin;
+
+	&::-webkit-scrollbar {
+		width: 4px;
+		height: 4px;
+	}
+
+	&::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	&::-webkit-scrollbar-thumb {
+		border-radius: var(--radius-pill);
+		background: transparent;
+	}
+
+	&:hover::-webkit-scrollbar-thumb,
+	&.is-scrolling::-webkit-scrollbar-thumb {
+		background: var(--color-rule-strong);
+	}
+
+	@supports (-moz-appearance: none) {
+		scrollbar-width: thin;
+		scrollbar-color: transparent transparent;
+
+		&:hover,
+		&.is-scrolling {
+			scrollbar-color: var(--color-rule-strong) transparent;
+		}
+	}
 }
 
 .docs-search {
@@ -855,7 +883,35 @@ body {
 	overflow: auto;
 	padding-inline-start: var(--space-md);
 	border-inline-start: 1px solid var(--color-rule);
-	scrollbar-width: thin;
+
+	&::-webkit-scrollbar {
+		width: 4px;
+		height: 4px;
+	}
+
+	&::-webkit-scrollbar-track {
+		background: transparent;
+	}
+
+	&::-webkit-scrollbar-thumb {
+		border-radius: var(--radius-pill);
+		background: transparent;
+	}
+
+	&:hover::-webkit-scrollbar-thumb,
+	&.is-scrolling::-webkit-scrollbar-thumb {
+		background: var(--color-rule-strong);
+	}
+
+	@supports (-moz-appearance: none) {
+		scrollbar-width: thin;
+		scrollbar-color: transparent transparent;
+
+		&:hover,
+		&.is-scrolling {
+			scrollbar-color: var(--color-rule-strong) transparent;
+		}
+	}
 
 	&__title {
 		margin: 0 0 var(--space-sm);

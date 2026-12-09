@@ -338,6 +338,18 @@ function initDocsPage() {
 
 	bindThemeToggle(root)
 
+	for (const scroller of root.querySelectorAll('.docs-sidebar, .docs-toc')) {
+		let hideTimer = null
+		scroller.addEventListener('scroll', () => {
+			scroller.classList.add('is-scrolling')
+			if (hideTimer) window.clearTimeout(hideTimer)
+			hideTimer = window.setTimeout(() => {
+				scroller.classList.remove('is-scrolling')
+				hideTimer = null
+			}, 750)
+		}, { passive: true })
+	}
+
 	let mermaidThemeRevision = 0
 	const themeObserver = new MutationObserver(() => {
 		const themeRev = ++mermaidThemeRevision
