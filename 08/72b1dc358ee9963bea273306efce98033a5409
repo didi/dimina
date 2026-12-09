@@ -1,0 +1,63 @@
+fe/packages/container/src/docs.js
+  c11b546ad57335d2 4,15-116,288-289,340-351
+docs/Dimina-Architecture-Diagram.svg
+  c11b546ad57335d2 1-341
+fe/packages/container/src/docsRegistry.js
+  c11b546ad57335d2 6-13,34-41,184
+docs/touch-event-architecture.md
+  c11b546ad57335d2 116
+docs/diagrams/compiler-pipeline.svg
+  c11b546ad57335d2 1-141
+fe/packages/container/src/styles/docs.scss
+  c11b546ad57335d2 622-657,981-982,987,992-994,997-1002
+examples/flutter/README.md
+  c11b546ad57335d2 69
+docs/Architecture-Lifecycle.md
+  c11b546ad57335d2 19,66
+docs/diagrams/page-launch-lifecycle.svg
+  c11b546ad57335d2 1-119
+docs/diagrams/container-internals.svg
+  c11b546ad57335d2 1-128
+fe/packages/container/package.json
+  c11b546ad57335d2 23
+docs/Architecture-Diagram.md
+  c11b546ad57335d2 9,11,13,19,25,31,43,52
+docs/websocket-architecture.md
+  c11b546ad57335d2 130
+docs/diagrams/source-to-five-platforms.svg
+  c11b546ad57335d2 1-144
+docs/diagrams/websocket-architecture.svg
+  c11b546ad57335d2 1-102
+fe/packages/container/__tests__/docs-markdown.spec.js
+  c11b546ad57335d2 12,20,28,36,44,52,150-185
+docs/diagrams/touch-event-architecture.svg
+  c11b546ad57335d2 1-115
+docs/diagrams/interaction-data-flow.svg
+  c11b546ad57335d2 1-125
+fe/packages/container/src/markdownRenderer.js
+  c11b546ad57335d2 123-129,156-163,285-288,349-357
+fe/packages/container/src/pages/device/device-stage.scss
+  c11b546ad57335d2 679-681,684-689,760-762,765-770
+docs/diagrams/page-state-machine.svg
+  c11b546ad57335d2 1-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0872b1dc358ee9963bea273306efce98033a5409",
+  "prompts": {
+    "c11b546ad57335d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258b2-0ada-7c82-a4af-c42228604ba2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 10319,
+      "total_deletions": 9169,
+      "accepted_lines": 1713,
+      "overriden_lines": 0
+    }
+  }
+}
