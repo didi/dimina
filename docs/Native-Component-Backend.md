@@ -60,14 +60,14 @@ NativeComponentBackends.resetFactory()
 | 字段 | 值 | 含义 |
 | --- | --- | --- |
 | `name` | `webview-underlay` | 系统 WebView 下方承载原生层 |
-| `requiresTransparentDomAncestors` | true | 原生组件及其 DOM 祖先需要透明背景 |
+| `requiresTransparentDomAncestors` | true | 原生组件可见范围内的 DOM 祖先背景需要透明 |
 | `requiresDomTouchForwarding` | true | 使用现有 DOM 命中与触摸转发 |
 | `embedsIntoDom` | false | 未接入浏览器的 DOM 合成层 |
 | `supportsPageBackground` | true | 接收根页面纯色背景，由原生底层绘制 |
 
 行为与演进边界：
 
-- **页面底色协商**：地图挂载成功时通过 `nativeComponentBackend.supportsPageBackground` 协商页面底色承载；仅明确支持的后端启用根页面纯色转移，注册后端不会自动改变 embed 和触摸协议。
+- **页面底色协商**：地图挂载成功时通过 `nativeComponentBackend.supportsPageBackground` 协商页面底色承载。支持该能力时，Render 将文档根节点的纯色背景交给原生底层绘制，并在地图可见范围内为地图祖先的纯色背景开口。
 - **默认兼容行为**：同步页面滚动和尺寸变化，将 CSS 坐标转为原生像素并用 `clipBounds` 裁剪（保留完整 View 尺寸）；地图位于原生 cover 组件下方；隐藏或卸载时取消手势；最后一个可见组件移除后恢复 WebView 底色；清理仅移除本后端挂载的 View，不清空宿主原生层中的其他子视图。
 - **平台范围与限制**：该抽象仅覆盖 Android，不改变 iOS / Harmony 承载实现；仍受系统 WebView 下方承载限制（不支持任意 CSS stacking context、复杂 mask、旋转/斜切变换等完整 DOM 合成），地图 SDK 仍需提供适合承载的视图（当前高德使用 `TextureMapView`）。
 - **未来内核接入**：后续接入支持原生 embed 的 WebView 内核时可在此边界实现新后端，但还需配合内核能力、Render 节点关联、布局/触摸协议及 SDK 渲染适配，仅替换工厂不会自动获得完整同层渲染。

@@ -1,5 +1,7 @@
-// System WebView underlays cannot show through a CSS page background. Move only
-// the root's solid colors to the native backing layer; descendants remain intact.
+import { nativeMapBackgroundAttribute } from './nativeMapBackground'
+
+// System WebView underlays cannot show through a CSS page background. Move the
+// document roots' solid colors to the native backing layer.
 const pages = new WeakMap()
 const transparentRoots = 'html:root, html:root > body { background-color: transparent !important; }'
 
@@ -23,9 +25,12 @@ function createPageState(document) {
 		state.dirty = true
 		state.listeners.forEach(listener => listener())
 	}
-	const stylesheetNode = node => node.nodeType === 1 && (node.matches('style, link[rel~="stylesheet"]') || node.querySelector('style, link[rel~="stylesheet"]'))
+	const mapStyle = `style[${nativeMapBackgroundAttribute}]`
+	const stylesheet = `style:not([${nativeMapBackgroundAttribute}]), link[rel~="stylesheet"]`
+	const stylesheetNode = node => node.nodeType === 1 && (node.matches(stylesheet) || node.querySelector(stylesheet))
 	const changed = records => records.some(record => {
-		if (record.target === style || style.contains(record.target)) return false
+		const target = record.target
+		if (target === style || style.contains(target) || target.matches?.(mapStyle) || target.parentElement?.closest(mapStyle)) return false
 		if (record.type === 'attributes' && (record.target === document.body || record.target === document.documentElement)) return true
 		if (record.target.parentElement?.closest('style') || record.target.nodeType === 1 && record.target.matches('style, link')) return true
 		return [...record.addedNodes, ...record.removedNodes].some(stylesheetNode)

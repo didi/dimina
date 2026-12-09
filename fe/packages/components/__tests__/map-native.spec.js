@@ -18,6 +18,21 @@ async function mount() {
 	reply(message)
 	return promise
 }
+function styledMapPage() {
+	const page = document.createElement('div')
+	page.className = 'map-page'
+	page.style.backgroundColor = 'rgb(240, 230, 220)'
+	document.body.appendChild(page)
+	page.appendChild(element.parentElement)
+	bounds(page, 0, 0, 480, 360)
+	Object.defineProperties(page, {
+		offsetWidth: { value: 480 },
+		offsetHeight: { value: 360 },
+	})
+	const overlay = page.querySelector('button')
+	overlay.style.backgroundColor = 'rgb(255, 0, 0)'
+	return { page, overlay }
+}
 beforeEach(() => {
 	document.body.innerHTML = '<div class="dd-map"><div id="surface"></div><button>overlay</button></div>'
 	element = document.querySelector('#surface')
@@ -31,6 +46,45 @@ beforeEach(() => {
 afterEach(() => { controller.abort(); vi.unstubAllGlobals(); delete window.DiminaNativeComponentBridge })
 
 describe('Android native map composition', () => {
+	it('makes room for a visible map in an opaque wrapper and retains the DOM overlay', async () => {
+		const { page, overlay } = styledMapPage()
+		const promise = createNativeMap({ element, props: {}, emit: vi.fn(), signal: controller.signal, bridgeId: 'page-a' })
+		expect(getComputedStyle(page).backgroundColor).toBe('rgb(240, 230, 220)')
+		reply(sent.at(-1), true, { nativeComponentBackend: { supportsPageBackground: true } })
+		await Promise.resolve()
+		const update = sent.at(-1)
+		expect(update.body.name).toBe('mapUpdate')
+		reply(update)
+		const adapter = await promise
+
+		expect(getComputedStyle(page).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+		expect(getComputedStyle(page).backgroundImage).toContain('linear-gradient(')
+		expect(getComputedStyle(overlay).backgroundColor).toBe('rgb(255, 0, 0)')
+
+		element.hidden = true
+		await vi.waitFor(() => expect(sent.at(-1).body.params.hidden).toBe(true))
+		expect(getComputedStyle(page).backgroundColor).toBe('rgb(240, 230, 220)')
+
+		element.hidden = false
+		await vi.waitFor(() => expect(sent.at(-1).body.params.hidden).toBe(false))
+		expect(getComputedStyle(page).backgroundColor).toBe('rgba(0, 0, 0, 0)')
+
+		page.style.backgroundColor = 'rgb(30, 40, 50)'
+		await vi.waitFor(() => expect(getComputedStyle(page).backgroundImage).toContain('rgb(30, 40, 50)'))
+
+		adapter.destroy()
+		expect(getComputedStyle(page).backgroundColor).toBe('rgb(30, 40, 50)')
+		expect(getComputedStyle(page).backgroundImage).not.toContain('linear-gradient(')
+	})
+	it('leaves a page wrapper alone when the backend does not advertise background support', async () => {
+		const { page } = styledMapPage()
+		const originalStyle = page.getAttribute('style')
+		const adapter = await mount()
+		expect(getComputedStyle(page).backgroundColor).toBe('rgb(240, 230, 220)')
+		expect(page.getAttribute('style')).toBe(originalStyle)
+		adapter.destroy()
+		expect(page.getAttribute('style')).toBe(originalStyle)
+	})
 	it('only transfers page backgrounds after backend negotiation and restores them on abort', async () => {
 		const style = document.createElement('style')
 		style.textContent = 'body {background-color:#f8f8f8}'

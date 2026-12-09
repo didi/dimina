@@ -1,5 +1,6 @@
 import { isAndroid, isHarmonyOS, uuid } from '@dimina/common'
 import { ensureNativeLayerTouchBridge } from '@/common/nativeLayerTouchBridge'
+import { acquireNativeMapBackground } from '@/common/nativeMapBackground'
 import { acquireNativePageBackground } from '@/common/nativePageBackground'
 import { nativeMapLayout } from './native-layout'
 import { arcPoints } from '../map-command'
@@ -13,6 +14,7 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 	let resizeObserver
 	let mutationObserver
 	let pageBackground
+	let mapBackground
 	const placeholder = element.ownerDocument.createElement(isAndroid || isHarmonyOS ? 'embed' : 'div')
 	placeholder.id = id
 	placeholder.style.cssText = 'display:block;width:100%;height:100%'
@@ -25,7 +27,12 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 		ensureNativeLayerTouchBridge()
 	}
 	element.appendChild(placeholder)
-	const layout = () => ({ ...nativeMapLayout(element), pageBackgroundColors: pageBackground?.snapshot() })
+	const layout = () => {
+		const value = nativeMapLayout(element)
+		const pageBackgroundColors = pageBackground?.snapshot()
+		mapBackground?.update(value)
+		return { ...value, pageBackgroundColors }
+	}
 	const send = (name, data = {}) => window.__message.invoke({ type: 'invokeAPI', target: 'container',
 		body: { name, bridgeId, params: { ...data, id, type: 'native/map' } } })
 	const request = (name, data) => new Promise((resolve, reject) => {
@@ -53,6 +60,10 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 			if (!destroyed) send('mapUpdate', { ...layout(), layoutOnly: true })
 		})
 	}
+	const syncBackground = () => {
+		mapBackground?.invalidate()
+		syncLayout()
+	}
 	const destroy = () => {
 		if (destroyed) return
 		destroyed = true
@@ -68,6 +79,7 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 		pending.clear()
 		try { send('mapUnmount') } catch { /* The container may already be gone. */ }
 		placeholder.remove()
+		mapBackground?.release()
 		pageBackground?.release()
 	}
 	signal.addEventListener('abort', destroy, { once: true })
@@ -75,21 +87,24 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 		const mounted = await request('mapMount', { props, ...layout() })
 		if (destroyed) throw new Error('map destroyed')
 		if (isAndroid && mounted.nativeComponentBackend?.supportsPageBackground === true) {
-			pageBackground = acquireNativePageBackground(element.ownerDocument, syncLayout)
-			await request('mapUpdate', { ...layout(), layoutOnly: true })
+			pageBackground = acquireNativePageBackground(element.ownerDocument, syncBackground)
+			mapBackground = acquireNativeMapBackground(element)
 		}
 		window.addEventListener('resize', syncLayout)
 		window.addEventListener('scroll', syncLayout, true)
 		if (window.ResizeObserver) {
-			resizeObserver = new ResizeObserver(syncLayout)
-			resizeObserver.observe(element)
+			resizeObserver = new ResizeObserver(mapBackground ? syncBackground : syncLayout)
+			for (let ancestor = element; ancestor; ancestor = mapBackground ? ancestor.parentElement : null) {
+				resizeObserver.observe(ancestor)
+			}
 		}
 		if (window.MutationObserver) {
-			mutationObserver = new MutationObserver(syncLayout)
+			mutationObserver = new MutationObserver(syncBackground)
 			for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
 				mutationObserver.observe(ancestor, { attributes: true, attributeFilter: ['hidden', 'style', 'class'] })
 			}
 		}
+		if (mapBackground) await request('mapUpdate', { ...layout(), layoutOnly: true })
 	}
 	catch (error) { destroy(); throw error }
 	return {
