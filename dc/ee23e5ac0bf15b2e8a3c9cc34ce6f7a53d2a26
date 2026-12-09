@@ -1,0 +1,106 @@
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/pages/grid/index.wxss
+  930fa96a27c17b6e 1-13
+desktop/main.go
+  73792ef355f892ca 73-96,304,311,347,354,361,364-365,425-427
+fe/packages/container-sdk/src/types.ts
+  73792ef355f892ca 26-27
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/pages/other/index.js
+  930fa96a27c17b6e 1
+fe/packages/e2e/test/fixtures/desktop-geometry/app.json
+  930fa96a27c17b6e 2
+fe/packages/e2e/test/fixtures/desktop-geometry/pages/detail/index.js
+  930fa96a27c17b6e 3-8,10-11
+  73792ef355f892ca 9
+desktop/sdk/qt/DiminaDesktop.h
+  73792ef355f892ca 13,36-38
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  73792ef355f892ca 2103-2104,2107-2112,2114-2118,2873-2874,2896-2901,2934
+desktop/sdk/tauri/src/runtime.rs
+  73792ef355f892ca 96-109,392-413
+shared/jssdk/config.json
+  930fa96a27c17b6e 2-3
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/pages/other/index.wxml
+  930fa96a27c17b6e 1
+desktop/catalog.go
+  73792ef355f892ca 22-23,28-33,36,40-43,47,50,53,55-60,62,83-84,102-103,107,121,130,209
+desktop/catalog_test.go
+  73792ef355f892ca 7,25-65
+desktop/sdk_control_test.go
+  930fa96a27c17b6e 65-74,82,89-93
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/pages/grid/index.js
+  73792ef355f892ca 16-17,20
+  930fa96a27c17b6e 1-15,18-19,21-29
+desktop/sdk/tauri/src/lib.rs
+  73792ef355f892ca 6,113-114
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/pages/grid/index.wxml
+  930fa96a27c17b6e 1-7
+desktop/sdk/node/types.d.ts
+  73792ef355f892ca 1-4,6,8-9
+  930fa96a27c17b6e 5,7
+desktop/README.md
+  73792ef355f892ca 40-41
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/project.config.json
+  930fa96a27c17b6e 1-3
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/app.js
+  930fa96a27c17b6e 1
+fe/packages/e2e/src/index.js
+  930fa96a27c17b6e 1,87-91,121,134
+desktop/frontend/src/style.css
+  930fa96a27c17b6e 33,60-69,73,75,78,81
+fe/packages/container-sdk/src/config.ts
+  73792ef355f892ca 53
+desktop/sdk/qt/DiminaDesktop.cpp
+  73792ef355f892ca 170-179,181
+desktop/sdk/node/test/types.ts
+  930fa96a27c17b6e 10
+fe/packages/e2e/test/fixtures/desktop-geometry/pages/detail/index.wxml
+  930fa96a27c17b6e 2
+fe/packages/e2e/test/fixtures/desktop-geometry/geometry.js
+  930fa96a27c17b6e 6
+desktop/sdk_control.go
+  73792ef355f892ca 8,25-28,30-34,108-109,111-115,307,313,318-327
+fe/packages/e2e/test/desktop-geometry.test.js
+  73792ef355f892ca 7,28-75,108-110,183-184,188,195-198
+  930fa96a27c17b6e 76-107
+desktop/sdk/dotnet/DiminaDesktop.cs
+  73792ef355f892ca 30-33
+desktop/frontend/src/index.js
+  930fa96a27c17b6e 70,72-86,100-104,106,170-173
+fe/packages/e2e/test/fixtures/desktop-fixed-viewport/app.json
+  930fa96a27c17b6e 1-9
+desktop/sdk/README.md
+  73792ef355f892ca 89-90,116-117,182,190-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "dcee23e5ac0bf15b2e8a3c9cc34ce6f7a53d2a26",
+  "prompts": {
+    "73792ef355f892ca": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-18e3-7a31-a6c7-75c18c6491ca",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1417,
+      "total_deletions": 1430,
+      "accepted_lines": 2768,
+      "overriden_lines": 0
+    },
+    "930fa96a27c17b6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-7d12-7810-af5d-ec1824649a8e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 382,
+      "overriden_lines": 0
+    }
+  }
+}
