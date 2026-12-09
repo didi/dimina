@@ -1,0 +1,41 @@
+fe/packages/container-sdk/__tests__/system-info-viewport.spec.ts
+  c11b546ad57335d2 3,56-84
+fe/packages/container-sdk/src/types.ts
+  c11b546ad57335d2 24-25,29,142
+desktop/frontend/src/style.css
+  c11b546ad57335d2 8,60-70,121,125,145
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  c11b546ad57335d2 1642,1846-1848,2824-2830,2858,2861,2890,2909,2912,2993-2997,3006-3010,3020-3021,3027-3031
+fe/packages/container-sdk/src/core/bridge.ts
+  c11b546ad57335d2 278,449-452,457
+desktop/frontend/index.html
+  c11b546ad57335d2 10
+fe/packages/container-sdk/src/config.ts
+  c11b546ad57335d2 52
+desktop/frontend/src/index.js
+  c11b546ad57335d2 69,84-87
+fe/packages/service/src/index.js
+  c11b546ad57335d2 254
+desktop/frontend/src/app-info.test.js
+  c11b546ad57335d2 38,41,58-60,77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "a4f1b580cb891dad552cbc647b67b11a9dba94c9",
+  "prompts": {
+    "c11b546ad57335d2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a258b2-0ada-7c82-a4af-c42228604ba2",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 4334,
+      "total_deletions": 1,
+      "accepted_lines": 146,
+      "overriden_lines": 0
+    }
+  }
+}
