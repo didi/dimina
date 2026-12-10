@@ -2,7 +2,7 @@
 // 滑块视图容器。其中只可放置swiper-item组件，否则会导致未定义的行为。
 // https://developers.weixin.qq.com/miniprogram/dev/component/swiper.html
 
-import { transformRpx } from '@dimina/common'
+import { subscribeRpxPixelConversion, transformRpx } from '@dimina/common'
 import { triggerComponentEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
@@ -871,6 +871,13 @@ onMounted(() => {
 	wrapperStyle.value.transition = 'none'
 	startAutoplay() // 组件挂载后开始自动播放
 })
+
+onScopeDispose(subscribeRpxPixelConversion(() => {
+	requestMargin()
+	if (props.snapToEdge && !isPointerDown && swiperFrame.value) {
+		applyTransform(currentIndex.value)
+	}
+}))
 
 useTouchEvents(info, swiperRoot)
 

@@ -3,8 +3,9 @@
 // 通过这个节点可以获得类似于调用 wx.setBackgroundTextStyle wx.setBackgroundColor 等接口调用的效果。
 // https://developers.weixin.qq.com/miniprogram/dev/component/page-meta.html
 
-import { isRpxPixelConversionEnabled, transformRpx } from '@dimina/common'
+import { isRpxPixelConversionEnabled } from '@dimina/common'
 import { invokeAPI, invokeAPIWithCallback, triggerEvent, useInfo } from '@/common/events'
+import { useRpxTransform } from '@/common/useRpxTransform'
 
 const props = defineProps({
 	/**
@@ -97,6 +98,14 @@ const props = defineProps({
 })
 
 const info = useInfo()
+const transformRpx = useRpxTransform()
+const pageStyle = computed(() => {
+	const convert = transformRpx.value
+	const style = props.pageStyle || ''
+	return isRpxPixelConversionEnabled() ? convert(style) : style
+})
+const pageFontSize = computed(() => normalizeFontSize(props.pageFontSize))
+const rootFontSize = computed(() => normalizeFontSize(props.rootFontSize))
 let pageElement
 let originalPageStyle
 let originalRootFontSize
@@ -123,18 +132,21 @@ function normalizeFontSize(value) {
 	if (value === 'system') {
 		return `${window.__fontSizeSetting__ || 16}px`
 	}
-	return transformRpx(value)
+	return transformRpx.value(value)
 }
 
 function updatePageStyle() {
 	if (!pageElement) return
-	const pageStyle = props.pageStyle || ''
-	pageElement.style.cssText = isRpxPixelConversionEnabled() ? transformRpx(pageStyle) : pageStyle
-	if (props.pageFontSize) {
-		pageElement.style.fontSize = normalizeFontSize(props.pageFontSize)
+	pageElement.style.cssText = pageStyle.value
+	if (pageFontSize.value) {
+		pageElement.style.fontSize = pageFontSize.value
 	}
+}
+
+function updateRootStyle() {
+	if (!pageElement) return
 	if (props.diminaRpxUnit === 'vw') {
-		document.documentElement.style.fontSize = normalizeFontSize(props.rootFontSize)
+		document.documentElement.style.fontSize = rootFontSize.value
 	}
 	document.documentElement.style.backgroundColor = props.rootBackgroundColor || ''
 }
@@ -176,10 +188,8 @@ watch(
 	() => [props.backgroundTextStyle, props.backgroundColor, props.backgroundColorTop, props.backgroundColorBottom],
 	updateBackground,
 )
-watch(
-	() => [props.diminaRpxUnit, props.pageStyle, props.pageFontSize, props.rootFontSize, props.rootBackgroundColor],
-	updatePageStyle,
-)
+watch([pageStyle, pageFontSize], updatePageStyle)
+watch([() => props.diminaRpxUnit, rootFontSize, () => props.rootBackgroundColor], updateRootStyle)
 watch(() => [props.scrollTop, props.scrollDuration], scrollPage)
 
 onMounted(() => {
@@ -189,6 +199,7 @@ onMounted(() => {
 	originalRootBackgroundColor = document.documentElement.style.backgroundColor
 	updateBackground()
 	updatePageStyle()
+	updateRootStyle()
 	scrollPage()
 	window.addEventListener('resize', handleResize)
 	window.addEventListener('scroll', handleScroll, { passive: true })

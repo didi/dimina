@@ -3,10 +3,11 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/input.html
 // https://github.com/Tencent/weui/blob/master/src/example/input/input.html
 
-import { isDesktop, transformRpx } from '@dimina/common'
+import { isDesktop } from '@dimina/common'
 import { invokeAPI, triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { useLabelActivation } from '@/common/labelActivation'
 import { useKeyboardHeight } from '@/common/useKeyboardHeight'
+import { useRpxTransform } from '@/common/useRpxTransform'
 import { getActualBottom } from '@/common/utils'
 
 const props = defineProps({
@@ -206,6 +207,7 @@ const inputMode = computed(() => {
 	}
 })
 
+const transformRpx = useRpxTransform()
 const computedPlaceholderStyle = computed(() => {
 	// placeholder 的样式，目前仅支持color,font-size和font-weight
 	const placeholderColor = () => {
@@ -236,7 +238,7 @@ const computedPlaceholderStyle = computed(() => {
 				size = props.placeholderStyle['font-size']
 			}
 		}
-		return size ? transformRpx(size) : 'inherit'
+		return size ? transformRpx.value(size) : 'inherit'
 	}
 
 	const placeholderFontWeight = () => {

@@ -3,7 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/icon.html
 // https://github.com/Tencent/weui/blob/master/src/example/icons/icons.html
 
-import { transformRpx } from '@dimina/common'
+import { useRpxTransform } from '@/common/useRpxTransform'
 
 const props = defineProps({
 	/**
@@ -90,9 +90,10 @@ const iTitle = computed(() => {
 })
 
 const unit = /^-?(?:\d+|\d*\.\d+)(?:px|rem|em|vw|vh|%)$/
+const transformRpx = useRpxTransform()
 const iSize = computed(() => {
 	const size = props.size || '23px'
-	const converted = transformRpx(size)
+	const converted = transformRpx.value(size)
 	return converted !== size || unit.test(size) ? converted : `${size}px`
 })
 

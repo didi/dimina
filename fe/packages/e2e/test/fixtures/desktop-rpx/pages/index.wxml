@@ -1,4 +1,4 @@
-<page-meta root-font-size="24rpx" />
+<page-meta root-font-size="24rpx" page-style="border-top-left-radius: 24rpx" />
 <view id="inherited-text" class="copy">{{copy}}</view>
 <view id="integer-text" class="copy" style="font-size: 15px">{{copy}}</view>
 <view id="stylesheet" />
@@ -11,5 +11,34 @@
 <view style="width: 280px">
   <view id="calc" style="width: calc(100% - 20rpx)" />
 </view>
+<input placeholder="Input" placeholder-style="font-size: 28rpx" style="height: 30px" />
+<textarea placeholder="Textarea" placeholder-style="font-size: 20rpx" style="height: 30px" />
+<swiper previous-margin="20rpx" next-margin="24rpx" style="height: 30px">
+  <swiper-item>First</swiper-item>
+  <swiper-item>Second</swiper-item>
+</swiper>
 <button bindtap="updateStyle">Update style</button>
 <view id="window-width">{{windowWidth}}</view>
+<wxs module="rpx">
+  function setMargin(event, owner) {
+    owner.selectComponent('#wxs-probe').setStyle({ margin: '24rpx' });
+  }
+  function setLeftMargin(event, owner) {
+    owner.selectComponent('#wxs-probe').setStyle({ marginLeft: '20px' });
+  }
+  function applyWidths(event, owner) {
+    var target = owner.selectComponent('#wxs-value');
+    for (var width = 101; width !== 165; width++) {
+      target.setStyle({ width: width + 'rpx' });
+    }
+  }
+  module.exports = { setMargin: setMargin, setLeftMargin: setLeftMargin, applyWidths: applyWidths };
+</wxs>
+<view id="wxs-probe" style="{{wxsStyle}}">WXS probe</view>
+<view id="wxs-step">{{wxsStep}}</view>
+<button bindtap="{{rpx.setMargin}}">Set WXS margin</button>
+<button bindtap="overrideWxsMargin">Override left margin</button>
+<button bindtap="clearWxsOverride">Clear left margin</button>
+<button bindtap="{{rpx.setLeftMargin}}">Set WXS left margin</button>
+<view id="wxs-value">WXS widths</view>
+<button bindtap="{{rpx.applyWidths}}">Apply WXS widths</button>

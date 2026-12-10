@@ -1,5 +1,5 @@
-import { transformRpx, APP_RPX_VALUES_PROPERTY, rpxReference } from '@dimina/common'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { isRpxPixelConversionEnabled, transformRpx, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference, rpxVariableName } from '@dimina/common'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
 
@@ -9,6 +9,22 @@ vi.mock('../src/core/message', () => ({
 
 import loader from '../src/core/loader'
 
+function inlineResources(page, appCss, pageCss) {
+	return {
+		bridgeId: 'reused-bridge',
+		resourceLoadId: `load-${page}`,
+		appId: 'app',
+		pagePath: `pages/${page}`,
+		root: 'main',
+		baseUrl: '/',
+		resourceContents: {
+			'main/app.css': appCss,
+			[`main/pages_${page}.css`]: pageCss,
+			[`main/pages_${page}.js`]: '',
+		},
+	}
+}
+
 describe('render resource loader', () => {
 	beforeEach(() => {
 		invoke.mockReset()
@@ -16,6 +32,7 @@ describe('render resource loader', () => {
 		loader.staticModules = {}
 		vi.restoreAllMocks()
 	})
+	afterEach(() => loader.loadResource({ runtimeType: 'game' }))
 
 	it('loads a declared placeholder when the target component module is unavailable', () => {
 		window.modRequire.mockImplementation((modulePath) => {
@@ -111,6 +128,77 @@ describe('render resource loader', () => {
 				if (!existingStyles.has(style)) style.remove()
 			}
 		}
+	})
+
+	it('replaces managed styles and resets conversion when redirect CSS uses a mixed format', async () => {
+		const appCss = `:root{${APP_RPX_VALUES_PROPERTY}:enabled 28}`
+		const currentPageCss = `:root{${PAGE_RPX_VALUES_PROPERTY}:enabled 24}.current-page{color:blue}`
+		const legacyPageCss = '.legacy-page{font-size:3.733333vw}'
+		const runtimeStyle = document.createElement('style')
+		runtimeStyle.textContent = 'body{margin:0}'
+		document.head.append(runtimeStyle)
+
+		try {
+			await expect(loader.loadResource(inlineResources('current', appCss, currentPageCss))).resolves.toBe(true)
+			expect(isRpxPixelConversionEnabled()).toBe(true)
+			await expect(loader.loadResource(inlineResources('legacy', appCss, legacyPageCss))).resolves.toBe(true)
+			expect(transformRpx('28rpx')).toBe('3.733333vw')
+			expect([...document.head.querySelectorAll('style')].map(style => style.textContent)).toEqual([
+				runtimeStyle.textContent, appCss, legacyPageCss,
+			])
+		}
+		finally {
+			runtimeStyle.remove()
+		}
+	})
+
+	it('discards a failed stylesheet pair before retrying the page with legacy CSS', async () => {
+		const appCss = `:root{${APP_RPX_VALUES_PROPERTY}:enabled 28}`
+		const pageCss = `:root{${PAGE_RPX_VALUES_PROPERTY}:enabled 24}`
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		window.modRequire.mockImplementationOnce(() => { throw new Error('retry needed') })
+
+		await expect(loader.loadResource(inlineResources('retry', appCss, pageCss))).resolves.toBe(false)
+		expect(document.head.querySelectorAll('style')).toHaveLength(0)
+		await expect(loader.loadResource(inlineResources('retry', '', ''))).resolves.toBe(true)
+		expect(transformRpx('28rpx')).toBe('3.733333vw')
+	})
+
+	it('restores the committed stylesheet pair and static lengths after a failed replacement', async () => {
+		const appCss = `:root{${APP_RPX_VALUES_PROPERTY}:enabled 28}`
+		const currentCss = `:root{${PAGE_RPX_VALUES_PROPERTY}:enabled 24}`
+		const replacementCss = `:root{${PAGE_RPX_VALUES_PROPERTY}:enabled 16}`
+		const rootStyle = document.documentElement.style
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+
+		await expect(loader.loadResource(inlineResources('current', appCss, currentCss))).resolves.toBe(true)
+		const previousValue = rootStyle.getPropertyValue(rpxVariableName(24))
+		expect(previousValue).toMatch(/px$/)
+		window.modRequire.mockImplementationOnce(() => { throw new Error('replacement failed') })
+
+		await expect(loader.loadResource(inlineResources('replacement', appCss, replacementCss))).resolves.toBe(false)
+		expect([...document.head.querySelectorAll('style')].map(style => style.textContent)).toEqual([appCss, currentCss])
+		expect(rootStyle.getPropertyValue(rpxVariableName(24))).toBe(previousValue)
+		expect(rootStyle.getPropertyValue(rpxVariableName(16))).toBe('')
+	})
+
+	it('drops nodes and ignores events from a superseded load', async () => {
+		const pending = loader.loadResource({ ...inlineResources('pending', '', ''), resourceContents: undefined })
+		const elements = [...document.head.querySelectorAll('link, script')]
+		expect(elements).toHaveLength(3)
+		const [appStyle, pageStyle, script] = elements
+		appStyle.dispatchEvent(new Event('load'))
+
+		await expect(loader.loadResource(inlineResources('current', '', ''))).resolves.toBe(true)
+		await expect(pending).resolves.toBe(false)
+		expect(elements.every(element => !element.isConnected)).toBe(true)
+		pageStyle.dispatchEvent(new Event('load'))
+		script.dispatchEvent(new Event('error'))
+		expect(window.modRequire.mock.calls).toEqual([['pages/current']])
+		expect(invoke.mock.calls).toEqual([[expect.objectContaining({
+			type: 'renderResourceLoaded',
+			body: { bridgeId: 'reused-bridge', resourceLoadId: 'load-current' },
+		})]])
 	})
 
 	it('reports a failure and never evaluates or acknowledges an incomplete page', async () => {

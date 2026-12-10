@@ -1,5 +1,6 @@
-import { animationToStyle, getDataAttributes, toCamelCase, transformRpx } from '@dimina/common'
+import { animationToStyle, getDataAttributes, toCamelCase } from '@dimina/common'
 import { hasInteractionEvent, triggerEvent, useInfo } from '@/common/events'
+import { inlineStyleDirective } from '@/common/inlineStyle'
 import { attachTouchEvents } from '@/common/touchGestures'
 import { deepToRaw, install, replaceExternalClassTokens } from '@/common/utils'
 import { createComponentDescriptor } from '@/common/wxsDescriptor'
@@ -40,53 +41,6 @@ function transformAnimation(el, propertyValue) {
 	}
 	// 开始执行动画序列
 	executeAnimation()
-}
-
-const directiveStyleState = new WeakMap()
-
-function snapshotStyle(style) {
-	return new Map(Array.from(style, name => [name, {
-		priority: style.getPropertyPriority(name),
-		value: style.getPropertyValue(name),
-	}]))
-}
-
-function restoreDirectiveStyle(el) {
-	const originalDeclarations = directiveStyleState.get(el)
-	if (!originalDeclarations) return
-
-	for (const name of originalDeclarations.keys()) {
-		el.style.removeProperty(name)
-	}
-	for (const [name, declaration] of originalDeclarations) {
-		if (declaration) {
-			el.style.setProperty(name, declaration.value, declaration.priority)
-		}
-	}
-	directiveStyleState.delete(el)
-}
-
-function transformCss(el, val) {
-	const convertedStyle = transformRpx(val)
-	if (typeof convertedStyle !== 'string' || !convertedStyle.trim()) return
-
-	const before = snapshotStyle(el.style)
-	el.style.cssText += convertedStyle
-	const after = snapshotStyle(el.style)
-	const originalDeclarations = new Map()
-	const declarationNames = new Set([...before.keys(), ...after.keys()])
-
-	for (const name of declarationNames) {
-		const previous = before.get(name)
-		const current = after.get(name)
-		if (previous?.value !== current?.value || previous?.priority !== current?.priority) {
-			originalDeclarations.set(name, previous || null)
-		}
-	}
-
-	if (originalDeclarations.size) {
-		directiveStyleState.set(el, originalDeclarations)
-	}
 }
 
 function parseDataset(el, vnode) {
@@ -303,19 +257,7 @@ function unmountCanvasGestures(el) {
 }
 
 function Components(app) {
-	app.directive('c-style', {
-		mounted(el, binding) {
-			transformCss(el, binding.value)
-		},
-		beforeUpdate(el) {
-			// Remove only declarations owned by the previous WXML style value.
-			// Vue can then patch the component's own inline style independently.
-			restoreDirectiveStyle(el)
-		},
-		updated(el, binding) {
-			transformCss(el, binding.value)
-		},
-	})
+	app.directive('c-style', inlineStyleDirective)
 
 	app.directive('c-animation', {
 		mounted(el, binding) {

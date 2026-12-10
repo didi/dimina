@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 
+import { disableRpxPixelConversion, enableRpxPixelConversion } from '@dimina/common'
 import { createApp, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
 import { Components } from '../index.js'
+import { createComponentDescriptor } from '../src/common/wxsDescriptor.js'
 
 describe('WXML style directive', () => {
 	it('registers ComponentHost and keeps the legacy compiled tag as an alias', () => {
@@ -53,5 +55,76 @@ describe('WXML style directive', () => {
 
 		app.unmount()
 		host.remove()
+	})
+
+	it('restores the current scripted shorthand after clearing a responsive WXML override', async () => {
+		const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(414)
+		const host = document.body.appendChild(document.createElement('div'))
+		const externalStyle = ref('')
+		const app = createApp({
+			setup: () => () => withDirectives(h('div'), [[resolveDirective('c-style'), externalStyle.value]]),
+		})
+		Components(app)
+		enableRpxPixelConversion()
+		app.mount(host)
+
+		try {
+			const element = host.firstElementChild
+			const script = createComponentDescriptor(element)
+			script.setStyle('margin:24rpx; padding:20rpx')
+			expect(element.style.margin).toBe('13px')
+
+			externalStyle.value = 'margin:16rpx'
+			await nextTick()
+			expect(element.style.margin).toBe('8px')
+
+			viewport.mockReturnValue(500)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.margin).toBe('10px')
+			expect(element.style.padding).toBe('13px')
+
+			externalStyle.value = ''
+			await nextTick()
+			expect(element.style.margin).toBe('16px')
+
+			script.setStyle({ margin: '7px' })
+			viewport.mockReturnValue(375)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.margin).toBe('7px')
+			expect(element.style.padding).toBe('10px')
+
+			externalStyle.value = 'width:20rpx'
+			await nextTick()
+			script.setStyle({ width: '30rpx' })
+			expect(element.style.width).toBe('15px')
+
+			viewport.mockReturnValue(500)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.width).toBe('20px')
+			viewport.mockReturnValue(600)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.width).toBe('24px')
+
+			externalStyle.value = 'width:10rpx'
+			await nextTick()
+			expect(element.style.width).toBe('8px')
+			externalStyle.value = ''
+			await nextTick()
+			expect(element.style.width).toBe('24px')
+
+			externalStyle.value = 'width:20rpx'
+			await nextTick()
+			script.setStyle({ width: '21rpx' })
+			expect(element.style.width).toBe('16px')
+			viewport.mockReturnValue(750)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.width).toBe('21px')
+		}
+		finally {
+			app.unmount()
+			host.remove()
+			disableRpxPixelConversion()
+			viewport.mockRestore()
+		}
 	})
 })

@@ -31,7 +31,9 @@ async function withResizableMiniProgram(run) {
 function inspectStyles(frame) {
 	return frame.locator('#inherited-text').evaluate((text) => {
 		const styles = id => getComputedStyle(document.getElementById(id))
+		const classStyles = className => getComputedStyle(document.querySelector(`.${className}`))
 		const sheet = styles('stylesheet')
+		const slides = classStyles('dd-swiper-slides')
 		return {
 			windowWidth: window.innerWidth,
 			fontSize: getComputedStyle(text).fontSize,
@@ -44,7 +46,11 @@ function inspectStyles(frame) {
 			staticWidth: styles('static-inline').width,
 			dynamicWidth: styles('dynamic-inline').width,
 			iconSize: styles('sized-icon').fontSize,
+			inputPlaceholderSize: classStyles('dd-input-placeholder').fontSize,
+			textareaPlaceholderSize: classStyles('dd-textarea-placeholder').fontSize,
+			swiperMargins: [slides.left, slides.right],
 			calcWidth: styles('calc').width,
+			pageRadius: classStyles('dd-page').borderTopLeftRadius,
 			rootFontSize: getComputedStyle(document.documentElement).fontSize,
 			literal: getComputedStyle(document.getElementById('literal'), '::before').content,
 		}
@@ -66,7 +72,11 @@ test('converts rpx to px by default in a fixed desktop mini program', async () =
 			staticWidth: '11px',
 			dynamicWidth: '13px',
 			iconSize: '15px',
+			inputPlaceholderSize: '15px',
+			textareaPlaceholderSize: '11px',
+			swiperMargins: ['11px', '13px'],
 			calcWidth: '269px',
+			pageRadius: '13px',
 			rootFontSize: '13px',
 			literal: '"1rpx"',
 		})
@@ -100,7 +110,57 @@ test('updates rpx styles when a resizable desktop mini program grows', async () 
 		assert.equal(resized.staticWidth, '13px')
 		assert.equal(resized.dynamicWidth, '16px')
 		assert.equal(resized.iconSize, '18px')
+		assert.equal(resized.inputPlaceholderSize, '18px')
+		assert.equal(resized.textareaPlaceholderSize, '13px')
+		assert.deepEqual(resized.swiperMargins, ['13px', '16px'])
 		assert.equal(resized.calcWidth, '267px')
+		assert.equal(resized.pageRadius, '16px')
 		assert.equal(resized.rootFontSize, '16px')
+	})
+})
+
+test('restores a WXS shorthand after the bound inline override is removed', async () => {
+	await withResizableMiniProgram(async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const probe = frame.locator('#wxs-probe')
+		const readMargins = () => probe.evaluate((element) => {
+			const style = getComputedStyle(element)
+			return [style.marginTop, style.marginRight, style.marginBottom, style.marginLeft]
+		})
+
+		await frame.getByRole('button', { name: 'Set WXS margin' }).click()
+		const allMargins = ['13px', '13px', '13px', '13px']
+		assert.deepEqual(await readMargins(), allMargins)
+		await frame.getByRole('button', { name: 'Override left margin' }).click()
+		await frame.locator('#wxs-step').filter({ hasText: /^override$/ }).waitFor()
+		assert.deepEqual(await readMargins(), ['13px', '13px', '13px', '20px'])
+		await frame.getByRole('button', { name: 'Clear left margin' }).click()
+		await frame.locator('#wxs-step').filter({ hasText: /^clear$/ }).waitFor()
+		assert.deepEqual(await readMargins(), allMargins)
+		assert.equal(await probe.evaluate(element => getComputedStyle(element).width), '20px')
+
+		await page.setViewportSize({ width: 500, height: 900 })
+		await frame.locator('#window-width').filter({ hasText: /^500$/ }).waitFor()
+		assert.deepEqual(await readMargins(), ['16px', '16px', '16px', '16px'])
+
+		await frame.getByRole('button', { name: 'Set WXS left margin' }).click()
+		assert.deepEqual(await readMargins(), ['16px', '16px', '16px', '20px'])
+		await page.setViewportSize({ width: 414, height: 736 })
+		await frame.locator('#window-width').filter({ hasText: /^414$/ }).waitFor()
+		assert.deepEqual(await readMargins(), ['13px', '13px', '13px', '20px'])
+	})
+})
+
+test('applies distinct WXS dimension values without retaining them on the root', async () => {
+	await withMiniProgram(desktopOptions, async ({ currentPage }) => {
+		const frame = currentPage()
+		const readValue = () => frame.locator('#wxs-value').evaluate(element => ({
+			width: getComputedStyle(element).width,
+			rootValues: Array.from(document.documentElement.style).filter(name => name.startsWith('--dimina-rpx-value-')).length,
+		}))
+
+		const initial = await readValue()
+		await frame.getByRole('button', { name: 'Apply WXS widths' }).click()
+		assert.deepEqual(await readValue(), { width: '90px', rootValues: initial.rootValues })
 	})
 })

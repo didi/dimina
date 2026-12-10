@@ -1,26 +1,7 @@
-import { transformRpx } from '@dimina/common'
+import { applyWxsStyle } from './inlineStyle'
 
 function toKebabCase(str) {
 	return String(str).replace(/([A-Z])/g, '-$1').toLowerCase()
-}
-
-function applyWxsStyle(el, style) {
-	if (!el || !el.style) return
-	if (typeof style === 'string') {
-		const converted = transformRpx(style)
-		if (typeof converted === 'string' && converted.trim()) {
-			el.style.cssText += (el.style.cssText && !el.style.cssText.trim().endsWith(';') ? ';' : '') + converted
-		}
-		return
-	}
-	if (style && typeof style === 'object') {
-		for (const [key, rawValue] of Object.entries(style)) {
-			if (rawValue === undefined || rawValue === null) continue
-			const prop = key.startsWith('--') ? key : toKebabCase(key)
-			const val = typeof rawValue === 'string' ? transformRpx(rawValue) : String(rawValue)
-			el.style.setProperty(prop, val)
-		}
-	}
 }
 
 function normalizeClassTokens(args) {

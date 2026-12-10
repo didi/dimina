@@ -38,6 +38,7 @@ export {
 } from './core/properties'
 
 export {
+	disableRpxPixelConversion,
 	enableRpxPixelConversion,
 	getRpxReferenceValues,
 	isRpxPixelConversionEnabled,
@@ -46,6 +47,7 @@ export {
 	PAGE_RPX_VALUES_PROPERTY,
 	rpxReference,
 	rpxVariableName,
+	subscribeRpxPixelConversion,
 } from './core/rpx.js'
 
 // 从 core/utils 导入

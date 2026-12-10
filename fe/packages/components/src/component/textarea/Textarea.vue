@@ -2,9 +2,10 @@
 // 多行输入框。该组件是原生组件，使用时请注意相关限制。
 // https://developers.weixin.qq.com/miniprogram/dev/component/textarea.html
 
-import { isDesktop, transformRpx } from '@dimina/common'
+import { isDesktop } from '@dimina/common'
 import { invokeAPI, triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { useKeyboardHeight } from '@/common/useKeyboardHeight'
+import { useRpxTransform } from '@/common/useRpxTransform'
 import { getActualBottom } from '@/common/utils'
 
 const props = defineProps({
@@ -196,6 +197,7 @@ const props = defineProps({
 
 const emit = defineEmits(['update:value'])
 
+const transformRpx = useRpxTransform()
 const computedPlaceholderStyle = computed(() => {
 	// placeholder 的样式，目前仅支持color,font-size和font-weight
 	const placeholderColor = () => {
@@ -226,7 +228,7 @@ const computedPlaceholderStyle = computed(() => {
 				size = props.placeholderStyle['font-size']
 			}
 		}
-		return size ? transformRpx(size) : 'inherit'
+		return size ? transformRpx.value(size) : 'inherit'
 	}
 
 	const placeholderFontWeight = () => {
