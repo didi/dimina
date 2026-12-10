@@ -1,0 +1,40 @@
+fe/packages/components/src/component/map/providers/native.js
+  930fa96a27c17b6e 2,32-35,84
+shared/jssdk/config.json
+  930fa96a27c17b6e 2-3
+fe/packages/components/__tests__/map-native.spec.js
+  930fa96a27c17b6e 21-43,165,167-179,181,183-252
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "32c5aa88ee3ea922f87bd0e9aa267689fe3d4117",
+  "prompts": {
+    "509df86ed75fa247": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25dec-acc7-7852-8370-7984a8e984f9",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 88,
+      "total_deletions": 1,
+      "accepted_lines": 87,
+      "overriden_lines": 0
+    },
+    "930fa96a27c17b6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-7d12-7810-af5d-ec1824649a8e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 881,
+      "total_deletions": 66,
+      "accepted_lines": 1047,
+      "overriden_lines": 0
+    }
+  }
+}
