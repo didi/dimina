@@ -1,0 +1,47 @@
+harmony/dimina/oh-package.json5
+  930fa96a27c17b6e 3
+harmony/dimina/CHANGELOG.md
+  930fa96a27c17b6e 3-7
+fe/packages/container-sdk/package.json
+  930fa96a27c17b6e 3
+CHANGELOG.md
+  930fa96a27c17b6e 3-22
+desktop/sdk/tauri/Cargo.toml
+  930fa96a27c17b6e 3
+desktop/mygo.json
+  930fa96a27c17b6e 5
+harmony/dimina/BuildProfile.ets
+  930fa96a27c17b6e 4,17
+iOS/dimina/DiminaKit/Common/DiminaVersion.swift
+  930fa96a27c17b6e 12
+desktop/sdk/dotnet/Dimina.Desktop.csproj
+  930fa96a27c17b6e 7
+harmony/map_amap/oh-package.json5
+  930fa96a27c17b6e 3,12
+android/gradle.properties
+  930fa96a27c17b6e 25
+desktop/sdk/node/package.json
+  930fa96a27c17b6e 3
+harmony/map_amap/CHANGELOG.md
+  930fa96a27c17b6e 3-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "849f8aba05d0ccdfa151fafc27ee595b45d0dc20",
+  "prompts": {
+    "930fa96a27c17b6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-7d12-7810-af5d-ec1824649a8e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 46,
+      "total_deletions": 17,
+      "accepted_lines": 976,
+      "overriden_lines": 0
+    }
+  }
+}
