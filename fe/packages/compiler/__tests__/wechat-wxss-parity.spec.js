@@ -40,7 +40,9 @@ describe('WeChat WXSS compiler parity', () => {
 			'pages/shared.wxss': '.box { width: 2px; }',
 		}, { sourcemap })
 		const declarations = new Map()
-		postcss.parse(css).walkDecls(node => declarations.set(node.prop, node.value))
+		postcss.parse(css).walkRules(/\.box\b/, (rule) => {
+			rule.walkDecls(node => declarations.set(node.prop, node.value))
+		})
 		expect(Object.fromEntries(declarations)).toEqual({ width: '2px', height: '3px' })
 		expect(css).not.toContain('dimina-style-import')
 	})

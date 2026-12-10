@@ -1,0 +1,15 @@
+<page-meta root-font-size="24rpx" />
+<view id="inherited-text" class="copy">{{copy}}</view>
+<view id="integer-text" class="copy" style="font-size: 15px">{{copy}}</view>
+<view id="stylesheet" />
+<view id="static-inline" style="width: 20rpx" />
+<view id="dynamic-inline" style="{{style}}">{{label}}</view>
+<view id="literal" />
+<view style="font-size: 9px">
+  <icon id="sized-icon" type="success" size="28rpx" />
+</view>
+<view style="width: 280px">
+  <view id="calc" style="width: calc(100% - 20rpx)" />
+</view>
+<button bindtap="updateStyle">Update style</button>
+<view id="window-width">{{windowWidth}}</view>

@@ -91,17 +91,9 @@ const iTitle = computed(() => {
 
 const unit = /^-?(?:\d+|\d*\.\d+)(?:px|rem|em|vw|vh|%)$/
 const iSize = computed(() => {
-	let size
-	if (!props.size) {
-		size = '23px'
-	}
-	else {
-		size = transformRpx(props.size)
-	}
-	if (!unit.test(size)) {
-		size += 'px'
-	}
-	return size
+	const size = props.size || '23px'
+	const converted = transformRpx(size)
+	return converted !== size || unit.test(size) ? converted : `${size}px`
 })
 
 const iColor = computed(() => {

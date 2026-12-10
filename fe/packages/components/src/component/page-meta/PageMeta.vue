@@ -3,7 +3,7 @@
 // 通过这个节点可以获得类似于调用 wx.setBackgroundTextStyle wx.setBackgroundColor 等接口调用的效果。
 // https://developers.weixin.qq.com/miniprogram/dev/component/page-meta.html
 
-import { transformRpx } from '@dimina/common'
+import { isRpxPixelConversionEnabled, transformRpx } from '@dimina/common'
 import { invokeAPI, invokeAPIWithCallback, triggerEvent, useInfo } from '@/common/events'
 
 const props = defineProps({
@@ -128,7 +128,8 @@ function normalizeFontSize(value) {
 
 function updatePageStyle() {
 	if (!pageElement) return
-	pageElement.style.cssText = props.pageStyle || ''
+	const pageStyle = props.pageStyle || ''
+	pageElement.style.cssText = isRpxPixelConversionEnabled() ? transformRpx(pageStyle) : pageStyle
 	if (props.pageFontSize) {
 		pageElement.style.fontSize = normalizeFontSize(props.pageFontSize)
 	}

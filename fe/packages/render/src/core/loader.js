@@ -1,3 +1,4 @@
+import { enableRpxPixelConversion, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY } from '@dimina/common'
 import message from './message'
 import { Module } from './module'
 
@@ -33,6 +34,13 @@ class Loader {
 		}
 
 		try {
+			const rootStyle = window.getComputedStyle(document.documentElement)
+			// App and page styles can be served from different versions of the Web cache.
+			const [appFormat, ...appValues] = rootStyle.getPropertyValue(APP_RPX_VALUES_PROPERTY).trim().split(/\s+/)
+			const [pageFormat, ...pageValues] = rootStyle.getPropertyValue(PAGE_RPX_VALUES_PROPERTY).trim().split(/\s+/)
+			if (appFormat === 'enabled' && pageFormat === appFormat) {
+				enableRpxPixelConversion(appValues.concat(pageValues).map(Number))
+			}
 			window.modRequire(pagePath)
 		}
 		catch (error) {

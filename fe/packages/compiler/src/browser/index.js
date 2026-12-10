@@ -1,13 +1,12 @@
-import { resetFiles, outputFiles } from './fs.js'
+import fs, { resetFiles, outputFiles } from './fs.js'
 import { initializeParser } from './parser.js'
 import { initializeTransform } from './transform.js'
-import { storeInfo, getPages } from '../env.js'
+import { getAppStyleScopeId, getPages, storeInfo } from '../env.js'
 import { resetAssetCache } from '../common/utils.js'
 import { compileML } from '../core/view-compiler.js'
 import { compileSS } from '../core/style-compiler.js'
 import { compileJS } from '../core/logic-compiler.js'
 import compileConfig from '../core/config-compiler.js'
-import fs from './fs.js'
 
 let initialization
 let consumed = false
@@ -24,8 +23,8 @@ export async function compile(files, { appId = 'generated-app', name = '我的�
 	storeInfo('/project')
 	const pages = getPages()
 	await compileML(pages.mainPages, null, { completedTasks: 0 })
-	await compileSS(pages.mainPages, null, { completedTasks: 0 })
-	if (!fs.existsSync('/output/main/app.css')) fs.writeFileSync('/output/main/app.css', '')
+	const stylePages = [{ path: 'app', id: getAppStyleScopeId() }, ...pages.mainPages]
+	await compileSS(stylePages, null, { completedTasks: 0 })
 	const logic = await compileJS(pages.mainPages, null, null, { completedTasks: 0 })
 	fs.writeFileSync('/output/main/logic.js', logic.map(module => `modDefine(${JSON.stringify(module.path)}, function(require, module, exports) {\n${module.code}\n});`).join('\n'))
 	compileConfig()

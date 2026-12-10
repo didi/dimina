@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference } from '../../common/src/core/rpx.js'
 import { boostExternalClassSelectors, ensureImportSemicolons, normalizeCssUrlValue, normalizeRootStyleImports, resolveStyleImportPath } from '../src/core/style-compiler'
 import { getAppStyleScopeId, getComponent, getPages, storeInfo } from '../src/env.js'
 import { compileSS } from '../src/core/style-compiler.js'
@@ -206,10 +207,45 @@ describe('style compiler regressions', () => {
 		await compileSS(getPages().mainPages, null, { completedTasks: 0 })
 
 		const outputCss = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf-8')
-		expect(outputCss).toContain('width:100vw')
-		expect(outputCss).toContain('margin-left:-1vw')
+		expect(outputCss).toContain(`width:${rpxReference(750)}`)
+		expect(outputCss).toContain(`margin-left:${rpxReference(-7.5)}`)
 		expect(outputCss).toContain('font-size:1rem')
 		expect(outputCss).not.toContain('750rem')
+		expect(outputCss).toContain(`:root{${PAGE_RPX_VALUES_PROPERTY}:enabled 750 -7.5}`)
+	})
+
+	it.each([false, true])('emits rpx values from app, imported, and page styles (sourcemap=%s)', async (sourcemap) => {
+		prepareBaseProject()
+		writeProjectFile('app.wxss', 'page { font-size: 28rpx }')
+		writeProjectFile('pages/home/size.wxss', '.size { margin-left: -16rpx }')
+		writeProjectFile('pages/home/index.wxss', [
+			'@import "./size.wxss";',
+			'.box { width: calc(100% - 20rpx); padding: 20rpx; content: "20rpx"; font-size: 1rem }',
+		].join('\n'))
+
+		storeInfo(tempDir)
+		await compileSS([{ path: 'app', id: getAppStyleScopeId() }, ...getPages().mainPages], null, { completedTasks: 0 }, { sourcemap })
+
+		const appCss = fs.readFileSync(path.join(outputDir, 'main/app.css'), 'utf-8')
+		const pageCss = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf-8')
+		expect(appCss).toContain(`font-size:${rpxReference(28).split(',')[0]},`)
+		expect(appCss).toContain(`:root{${APP_RPX_VALUES_PROPERTY}:enabled 28}`)
+		expect(pageCss).toContain(`margin-left:${rpxReference(-16).split(',')[0]},`)
+		expect(pageCss).toContain(`width:calc(100% - ${rpxReference(20).split(',')[0]},`)
+		expect(pageCss).toContain('content:"20rpx"')
+		expect(pageCss).toContain('font-size:1rem')
+		expect(pageCss).toMatch(new RegExp(`:root\\{${PAGE_RPX_VALUES_PROPERTY}:enabled (?:-16 20|20 -16)\\}`))
+	})
+
+	it('emits app and page rpx markers even without stylesheet content', async () => {
+		prepareBaseProject()
+		storeInfo(tempDir)
+
+		await compileSS([{ path: 'app', id: getAppStyleScopeId() }, ...getPages().mainPages], null, { completedTasks: 0 })
+		const appCss = fs.readFileSync(path.join(outputDir, 'main/app.css'), 'utf-8')
+		const pageCss = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf-8')
+		expect(appCss.trim()).toBe(`:root{${APP_RPX_VALUES_PROPERTY}:enabled}`)
+		expect(pageCss.trim()).toBe(`:root{${PAGE_RPX_VALUES_PROPERTY}:enabled}`)
 	})
 
 	it('preserves caller-before-child style order while emitting external-class override selectors', async () => {

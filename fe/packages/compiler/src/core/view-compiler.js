@@ -10,7 +10,7 @@ import { transform } from 'esbuild'
 import * as htmlparser2 from 'htmlparser2'
 import { checkTemplateDomCompatibility, collectCompatibilityReferences, getTemplateDirectiveName, resetCompatibilityDiagnostics, takeCompatibilityReferences, takeCompatibilityWarnings } from '../common/compatibility.js'
 import { toMiniProgramModuleId } from '../common/path-utils.js'
-import { collectAssets, getAbsolutePath, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList, transformRpx, uuid } from '../common/utils.js'
+import { collectAssets, getAbsolutePath, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList, uuid } from '../common/utils.js'
 import { getAppConfigInfo, getAppId, getComponent, getContentByPath, getDependencyGraph, getPageConfigInfo, getTargetPath, getTemplateDirectivePrefixSet, getTemplateExts, getTemplateExtStripRegex, getViewScriptExts, getViewScriptExtStripRegex, getViewScriptTags, getViewScriptTagSet, getWorkPath, resetStoreInfo } from '../env.js'
 import { extractDependencies, parseBindings } from '../common/expression-parser.js'
 import { concatSourcemap, createLineSourcemap, mergeSourcemap, remapSourcemap } from './sourcemap.js'
@@ -1476,8 +1476,7 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 	const directivePrefixSet = getTemplateDirectivePrefixSet()
 	const hasEventBindings = Object.keys(attrs).some(name => EVENT_BINDING_ATTR_PATTERN.test(name))
 
-	// New packages use vw as the rpx transport unit. Keep that contract on the
-	// compiled node so PageMeta can distinguish them from legacy rem packages.
+	// PageMeta can update rem once rpx no longer depends on the root font size.
 	if (tag === 'page-meta') {
 		attrsList.push({
 			name: 'dimina-rpx-unit',
@@ -1561,10 +1560,10 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 		}
 		else if (name === 'style') {
 			const parsedStyle = parseSafeBraceExp(value)
-			// 内联样式
+			// 静态和动态内联样式都由 Render 按逻辑视口宽度换算 rpx。
 			attrsList.push({
 				name: 'v-c-style',
-				value: transformRpx(parsedStyle),
+				value: parsedStyle,
 			})
 			// style 是小程序自定义组件可声明的 property，同时也会作用于
 			// 组件宿主。Vue 会把 style 规范化为 DOM 样式对象，因此通过内部

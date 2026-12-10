@@ -37,6 +37,17 @@ export {
 	resolvePropertyValue,
 } from './core/properties'
 
+export {
+	enableRpxPixelConversion,
+	getRpxReferenceValues,
+	isRpxPixelConversionEnabled,
+	replaceRpxLengths,
+	APP_RPX_VALUES_PROPERTY,
+	PAGE_RPX_VALUES_PROPERTY,
+	rpxReference,
+	rpxVariableName,
+} from './core/rpx.js'
+
 // 从 core/utils 导入
 export {
 	animationToStyle,

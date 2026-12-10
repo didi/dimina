@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { SourceMapConsumer } from 'source-map-js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { rpxReference } from '../../common/src/core/rpx.js'
 import build from '../src/index.js'
 
 describe('style sourcemap', () => {
@@ -87,9 +88,9 @@ describe('style sourcemap', () => {
 
 		const consumer = new SourceMapConsumer(map)
 		for (const [token, source, line] of [
-			['margin:10vw', importedSource, 2],
+			[`margin:${rpxReference(75)}`, importedSource, 2],
 			['color:#010203', pageSource, 3],
-			['padding:20vw', componentSource, 2],
+			[`padding:${rpxReference(150)}`, componentSource, 2],
 		]) {
 			const offset = css.indexOf(token)
 			expect(offset, `missing generated CSS token: ${token}\n${css}`).toBeGreaterThanOrEqual(0)
@@ -133,7 +134,7 @@ describe('style sourcemap', () => {
 		expect(map.sources).toContain(sourcePath)
 		expect(map.sourcesContent[map.sources.indexOf(sourcePath)]).toBe(source)
 
-		const offset = css.indexOf('padding:10vw')
+		const offset = css.indexOf(`padding:${rpxReference(75)}`)
 		expect(offset).toBeGreaterThanOrEqual(0)
 		const before = css.slice(0, offset)
 		const original = new SourceMapConsumer(map).originalPositionFor({

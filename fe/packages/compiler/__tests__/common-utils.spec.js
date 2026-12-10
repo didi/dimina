@@ -2,24 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { collectAssets, resetAssetCache, transformRpx } from '../src/common/utils.js'
-
-describe('transformRpx', () => {
-	it('does not reuse rem as the rpx transport unit', () => {
-		expect(transformRpx('width:750rpx;margin-left:-7.5rpx;font-size:1rem'))
-			.toBe('width:100vw;margin-left:-1vw;font-size:1rem')
-	})
-
-	it('converts rpx values without a leading zero', () => {
-		expect(transformRpx('border-width:.5rpx;margin:-.5rpx +.5rpx'))
-			.toBe('border-width:0.066667vw;margin:-0.066667vw 0.066667vw')
-	})
-
-	it('does not corrupt identifier tokens containing rpx', () => {
-		expect(transformRpx('font-family:font10rpx;width:10rpx_foo;--size-10rpx:15rpx;padding:calc(100% - 15rpx)'))
-			.toBe('font-family:font10rpx;width:10rpx_foo;--size-10rpx:2vw;padding:calc(100% - 2vw)')
-	})
-})
+import { collectAssets, resetAssetCache } from '../src/common/utils.js'
 
 describe('collectAssets', () => {
 	let tempDir

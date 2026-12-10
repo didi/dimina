@@ -7,7 +7,8 @@ import autoprefixer from 'autoprefixer'
 import { transform } from 'esbuild'
 import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
-import { collectAssets, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList, transformRpx } from '../common/utils.js'
+import { getRpxReferenceValues, replaceRpxLengths, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference } from '../../../common/src/core/rpx.js'
+import { collectAssets, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList } from '../common/utils.js'
 import { getAppId, getComponent, getContentByPath, getDependencyGraph, getStyleExts, getTargetPath, getWorkPath, resetStoreInfo } from '../env.js'
 import { concatSourcemap, createLineSourcemap, remapSourcemap } from './sourcemap.js'
 
@@ -141,7 +142,9 @@ async function compileSS(pages, root, progress, options = {}) {
 
 		for (const { page, promise } of pageCompileJobs) {
 			const result = await promise
-			let code = result.code
+			const property = !root && page.path === 'app' ? APP_RPX_VALUES_PROPERTY : PAGE_RPX_VALUES_PROPERTY
+			const values = ['enabled', ...getRpxReferenceValues(result.code)].join(' ')
+			let code = `${result.code}\n:root{${property}:${values}}`
 			const filename = `${page.path.replace(/\//g, '_')}`
 
 			if (options.sourcemap) {
@@ -496,7 +499,7 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 				)
 			}
 			if (declaration.value.includes('rpx')) {
-				declaration.value = transformRpx(declaration.value)
+				declaration.value = replaceRpxLengths(declaration.value, rpxReference)
 			}
 		},
 	}

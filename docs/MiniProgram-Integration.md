@@ -18,6 +18,8 @@ DMCC 从源码目录下的 `project.config.json` 读取 `appid`。同目录的 `
 
 编译成功后，`dist/<appId>/` 下有 `main/app-config.json`、`main/logic.js`、页面视图、样式、静态资源，以及项目使用的分包。`main/app-config.json` 是 DMCC 生成的运行时配置。移动端内置包需要的 `config.json` 和 ZIP 在第 2 步制作。命令选项见 [DMCC 使用说明](../fe/packages/compiler/README.md)。
 
+新版 DMCC 和运行时按页面逻辑宽度将 WXSS 声明和内联样式中的 `rpx` 换算为 `px`。桌面固定视口在窗口缩放时保持逻辑宽度，可调整视口随宽度变化重新换算。已有小程序包重新编译后即可采用这套换算。
+
 - **Web** 将 `dist/` 部署到 `resourceBaseUrl`，按 [Web 容器 SDK](../fe/packages/container-sdk/README.md) 提供 `pageFrame.html`，再调用 `openApp({ appId })`。资源部署在站点子路径时，编译时设置 `ASSETS_PATH_PREFIX=1`，让静态资源使用相对路径。
 - **桌面** 将 `dist/` 用作 `packagesDir`，按[桌面客户端接入](./Desktop-Integration.md)调用 `openApp`。
 - **Android、iOS、Harmony** 继续制作下面的宿主内置包。

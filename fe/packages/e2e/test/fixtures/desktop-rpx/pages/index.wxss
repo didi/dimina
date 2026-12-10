@@ -1,0 +1,21 @@
+page {
+  font-size: 28rpx;
+}
+
+.copy {
+  width: 666rpx;
+  font-family: 'PingFang SC', 'Noto Sans CJK SC', 'Microsoft YaHei', Unifont, sans-serif;
+  line-height: 24px;
+  word-break: break-all;
+}
+
+#stylesheet {
+  width: 250rpx;
+  margin-left: -16rpx;
+  padding-left: 1rpx;
+  padding-right: 0rpx;
+}
+
+#literal::before {
+  content: "1rpx";
+}

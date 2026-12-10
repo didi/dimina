@@ -1,3 +1,4 @@
+import { transformRpx, APP_RPX_VALUES_PROPERTY, rpxReference } from '@dimina/common'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
@@ -80,6 +81,36 @@ describe('render resource loader', () => {
 			type: 'renderResourceLoaded',
 			body: { bridgeId: 'bridge-game', resourceLoadId: 'load-game' },
 		}))
+	})
+
+	it.each([
+		['legacy', '.dd-page{font-size:3.733333vw}'],
+		['current', `:root{${APP_RPX_VALUES_PROPERTY}:enabled 28}.dd-page{font-size:${rpxReference(28)}}`],
+	])('keeps dynamic styles in vw with %s app CSS and legacy page CSS', async (_, appCss) => {
+		window.modRequire.mockImplementation(() => {
+			expect(transformRpx('font-size:28rpx')).toBe('font-size:3.733333vw')
+		})
+		const existingStyles = new Set(document.head.querySelectorAll('style'))
+		try {
+			await expect(loader.loadResource({
+				bridgeId: 'bridge-legacy-style',
+				appId: 'app',
+				pagePath: 'pages/index/index',
+				root: 'main',
+				baseUrl: '/',
+				resourceContents: {
+					'main/app.css': appCss,
+					'main/pages_index_index.css': '.copy{width:88.8vw}',
+					'main/pages_index_index.js': '',
+				},
+			})).resolves.toBe(true)
+			expect(window.modRequire).toHaveBeenCalledWith('pages/index/index')
+		}
+		finally {
+			for (const style of document.head.querySelectorAll('style')) {
+				if (!existingStyles.has(style)) style.remove()
+			}
+		}
 	})
 
 	it('reports a failure and never evaluates or acknowledges an incomplete page', async () => {

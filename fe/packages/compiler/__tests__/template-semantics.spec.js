@@ -136,6 +136,13 @@ describe('mini-program template semantics', () => {
 		expect(output).toMatch(/style:\{expression:"'height: '\+cardHeight\+'rpx'"/)
 	})
 
+	it('keeps rpx inline styles available to the render runtime', async () => {
+		const output = await compilePage('<page-meta/><view style="font-size: 28rpx; width: {{size}}rpx" />')
+
+		expect(output).toContain('font-size: 28rpx; width: ')
+		expect(output).toContain('"dimina-rpx-unit":"vw"')
+	})
+
 	it('compiles a custom component that declares and renders itself', async () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		const output = await compilePage('<tree-node depth="3" />', {

@@ -1,3 +1,5 @@
+import { isRpxPixelConversionEnabled, transformRpxToPixels } from './rpx.js'
+
 export function isFunction(value) {
 	return typeof value === 'function'
 }
@@ -414,6 +416,7 @@ export function transformRpx(styleText) {
 	if (!isString(styleText)) {
 		return styleText
 	}
+	if (isRpxPixelConversionEnabled()) return transformRpxToPixels(styleText)
 	return styleText.replace(rpxRegex, (match, pixel) => {
 		const viewportWidth = Number((Number(pixel) / 7.5).toFixed(6))
 		return `${Object.is(viewportWidth, -0) ? 0 : viewportWidth}vw`

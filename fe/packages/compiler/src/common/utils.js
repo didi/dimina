@@ -185,21 +185,6 @@ function isObjectEmpty(objectName) {
 	)
 }
 
-function isString(o) {
-	return Object.prototype.toString.call(o) === '[object String]'
-}
-
-function transformRpx(styleText) {
-	if (!isString(styleText)) {
-		return styleText
-	}
-
-	return styleText.replace(/(?<![a-zA-Z0-9_.-])([+-]?(?:\d+(?:\.\d+)?|\.\d+))rpx(?![a-zA-Z0-9_-])/g, (_, pixel) => {
-		const viewportWidth = Number((Number(pixel) / 7.5).toFixed(6))
-		return `${Object.is(viewportWidth, -0) ? 0 : viewportWidth}vw`
-	})
-}
-
 // Deterministic per-path id: the first 64 bits of sha256(path) as a base36
 // token. Determinism is load-bearing — the view/style/render stages each hash
 // the path independently in separate worker realms, so a random id would
@@ -288,6 +273,5 @@ export {
 	resolveAssetSourcePath,
 	resetAssetCache,
 	tagWhiteList,
-	transformRpx,
 	uuid,
 }

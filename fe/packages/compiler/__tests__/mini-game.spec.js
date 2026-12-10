@@ -46,6 +46,7 @@ describe('mini game compiler entry', () => {
 		expect(logic).toContain('modDefine("/score"')
 		expect(fs.existsSync(path.join(outputDir, 'main/game.js'))).toBe(false)
 		expect(fs.existsSync(path.join(outputDir, 'main/game.css'))).toBe(false)
+		expect(fs.existsSync(path.join(outputDir, 'main/app.css'))).toBe(false)
 	})
 
 	it('falls back to the game entry when project.config.json omits compileType', () => {
