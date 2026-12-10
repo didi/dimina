@@ -1,0 +1,25 @@
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  edc741d872a0c40d 14,2825-2836,2851-2852
+android/dimina/src/androidTest/java/com/didi/dimina/ui/container/MiniProgramIntentClassLoaderTest.kt
+  edc741d872a0c40d 4-6,9,11,37-41,57-60,64-68,76-95,127-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "3e509984630d75bb4723354926882da574ff1c23",
+  "prompts": {
+    "edc741d872a0c40d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f23-7744-71c3-be1f-187f69423abc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 72,
+      "total_deletions": 16,
+      "accepted_lines": 76,
+      "overriden_lines": 0
+    }
+  }
+}
