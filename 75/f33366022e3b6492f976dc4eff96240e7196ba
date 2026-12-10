@@ -1,0 +1,35 @@
+fe/packages/container-sdk/package.json
+  edc741d872a0c40d 3
+shared/jssdk/config.json
+  edc741d872a0c40d 2-3
+android/gradle.properties
+  edc741d872a0c40d 25
+harmony/dimina/oh-package.json5
+  edc741d872a0c40d 3
+harmony/map_amap/oh-package.json5
+  edc741d872a0c40d 3,12
+desktop/mygo.json
+  edc741d872a0c40d 5
+desktop/sdk/node/package.json
+  edc741d872a0c40d 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "75f33366022e3b6492f976dc4eff96240e7196ba",
+  "prompts": {
+    "edc741d872a0c40d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f23-7744-71c3-be1f-187f69423abc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 13,
+      "total_deletions": 13,
+      "accepted_lines": 13,
+      "overriden_lines": 0
+    }
+  }
+}
