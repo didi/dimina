@@ -71,7 +71,7 @@ class EntryQueryResumeTest {
                 })});
                 modDefine("pages/index/index",function(){globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};Page({onLoad(){__entryProbe.loads++}})});
             """.trimIndent(),
-            "main/pages_index_index.js" to """modDefine("pages/index/index",function(){Module({path:"pages/index/index",id:"entry-test",render:()=>_createBlock(_resolveComponent("dd-view"),{},{default:_withCtx(()=>[_createTextVNode("$title")]),_:1})})});""",
+            "main/pages_index_index.js" to """modDefine("pages/index/index",function(){Module({path:"pages/index/index",id:"entry-test",usingComponents:{},render:()=>_createBlock(_resolveComponent("dd-view"),{},{default:_withCtx(()=>[_createTextVNode("$title")]),_:1})})});""",
             "main/app.css" to "", "main/pages_index_index.css" to "",
         )
         ZipOutputStream(zip.outputStream()).use { out -> files.forEach { (name, content) ->

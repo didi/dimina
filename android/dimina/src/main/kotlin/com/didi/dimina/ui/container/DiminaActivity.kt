@@ -535,7 +535,8 @@ class DiminaActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (isObsoleteHostLaunch(intent)) {
+        val program = readCurrentMiniProgram(intent)
+        if (program == null) {
             destroyedByHost = true
             preserveMiniAppOnDestroy = true
             finish()
@@ -561,14 +562,6 @@ class DiminaActivity : ComponentActivity() {
                     webView.translationY = 0f
                 }
             }
-        }
-
-        // 接收 MiniProgram 对象
-        val program = getMiniProgramFromIntent(intent)
-
-        if (program == null) {
-            finish()
-            return
         }
 
         // Get MiniApp instance and JsCore for this MiniProgram
@@ -628,14 +621,14 @@ class DiminaActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (destroyedByHost || isObsoleteHostLaunch(intent)) return
-        setIntent(intent)
+        if (destroyedByHost) return
 
-        val program = getMiniProgramFromIntent(intent) ?: return
+        val program = readCurrentMiniProgram(intent) ?: return
         if (isMiniProgramInitialized && program.appId != miniProgram.appId) {
             return
         }
 
+        setIntent(intent)
         miniProgram = program
         if (isMiniProgramInitialized && program.root) {
             miniApp.setPendingAppShowOptions(
@@ -2822,15 +2815,27 @@ class DiminaActivity : ComponentActivity() {
             }
         }
 
+        private fun readCurrentMiniProgram(intent: Intent): MiniProgram? {
+            return try {
+                if (isObsoleteHostLaunch(intent)) null else getMiniProgramFromIntent(intent)
+            } catch (error: BadParcelableException) {
+                LogUtils.w("DiminaActivity", "Skipping unreadable mini program launch: ${error.message}")
+                null
+            }
+        }
+
         private fun retainedMiniProgramAppId(intent: Intent): String? {
             return try {
                 if (isObsoleteHostLaunch(intent)) return null
-                MiniProgramTaskIdentity.appId(intent, hostSession, hostGeneration)
-                    ?: runCatching { getMiniProgramFromIntent(intent)?.appId }.getOrNull()
+                val uriAppId = MiniProgramTaskIdentity.appId(intent, hostSession, hostGeneration)
+                // Android may strip the extras from task metadata. Validate any payload it retains.
+                if (!intent.hasExtra(MINI_PROGRAM_KEY)) return uriAppId
+                val program = runCatching { getMiniProgramFromIntent(intent) }.getOrNull() ?: return null
+                program.appId.takeIf { uriAppId == null || uriAppId == it }
             } catch (error: BadParcelableException) {
                 // Reading even the session string can decode an older task's Parcelable extras.
                 LogUtils.w("DiminaActivity", "Skipping unreadable retained mini program task: ${error.message}")
-				null
+                null
             }
         }
 
