@@ -1,0 +1,84 @@
+fe/packages/components/src/common/useRpxTransform.js
+  b7f4b0336718e9a2 1-7
+fe/packages/components/src/common/wxsDescriptor.js
+  b7f4b0336718e9a2 1
+fe/packages/e2e/test/fixtures/desktop-rpx/pages/index.wxml
+  69e9ff10b237a6cf 1,14-19,22-44
+fe/packages/render/__tests__/loader.spec.js
+  bea23aa168a4cabe 1,141-152,165-182,186
+  69e9ff10b237a6cf 2,12-27,35,133-140,153-164,183-185,187-201
+fe/packages/common/src/index.js
+  b7f4b0336718e9a2 41,50
+fe/packages/components/src/component/icon/Icon.vue
+  b7f4b0336718e9a2 6,93,96
+fe/packages/components/src/component/input/Input.vue
+  b7f4b0336718e9a2 6,10,210,241
+fe/packages/components/src/component/page-meta/PageMeta.vue
+  b7f4b0336718e9a2 6,8,101-108,135,140-142,144-147,149,191-192,202
+fe/packages/e2e/test/fixtures/desktop-rpx/pages/index.js
+  b7f4b0336718e9a2 6-7,13-17
+fe/packages/components/src/common/inlineStyle.js
+  b7f4b0336718e9a2 1-201
+fe/packages/e2e/test/desktop-rpx.test.js
+  69e9ff10b237a6cf 34,36,49-51,53,75-77,79,113-115,117,121-164
+fe/packages/common/src/core/rpx.js
+  b7f4b0336718e9a2 27,29-33,49-57,60-76,80,87-95,97-101,103-141,145,149-151
+fe/packages/render/src/core/loader.js
+  bea23aa168a4cabe 1,5-41,45-47,52-58,60-63,68-69,76-78,80-82,88,93-96,98-99,103-105,115-117,147-152,155,157-159,162,165-166,168-171
+fe/packages/components/__tests__/style-directive.spec.js
+  b7f4b0336718e9a2 3,6,59-128
+fe/packages/common/__tests__/rpx.spec.js
+  b7f4b0336718e9a2 3,10,16-22,31,49-74,76-77,80-82,84-85,90-116
+fe/packages/components/src/component/textarea/Textarea.vue
+  b7f4b0336718e9a2 5,8,200,231
+fe/packages/components/index.js
+  69e9ff10b237a6cf 1,3,260
+fe/packages/components/src/component/swiper/Swiper.vue
+  b7f4b0336718e9a2 5,875-880
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "a8b73e28de1a903a81b9986f960778228870874c",
+  "prompts": {
+    "69e9ff10b237a6cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ed7-0549-7241-9b78-fadfb3dce058",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 489,
+      "overriden_lines": 0
+    },
+    "b7f4b0336718e9a2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ee1-1a9e-77e2-8ca4-470bbfe97b3b",
+        "model": "unknown"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 493,
+      "overriden_lines": 0
+    },
+    "bea23aa168a4cabe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e86-5760-7b73-8a58-79d85c9aa54a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 537,
+      "overriden_lines": 0
+    }
+  }
+}
