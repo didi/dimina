@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.res.Resources
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -2821,6 +2822,18 @@ class DiminaActivity : ComponentActivity() {
             }
         }
 
+        private fun retainedMiniProgramAppId(intent: Intent): String? {
+            return try {
+                if (isObsoleteHostLaunch(intent)) return null
+                MiniProgramTaskIdentity.appId(intent, hostSession, hostGeneration)
+                    ?: runCatching { getMiniProgramFromIntent(intent)?.appId }.getOrNull()
+            } catch (error: BadParcelableException) {
+                // Reading even the session string can decode an older task's Parcelable extras.
+                LogUtils.w("DiminaActivity", "Skipping unreadable retained mini program task: ${error.message}")
+				null
+            }
+        }
+
         /** Move the entire task to the front; CLEAR_TOP would discard the retained page stack. */
         internal fun resumeRetainedMiniProgram(context: Context, appId: String): Boolean {
             val activity = findLiveActivity(appId)
@@ -2835,10 +2848,8 @@ class DiminaActivity : ComponentActivity() {
                 taskId = { it.taskInfo.taskId },
                 rootAppId = { task ->
                     val intent = task.taskInfo.baseIntent
-                    if (intent.component?.className == DiminaActivity::class.java.name &&
-                        !isObsoleteHostLaunch(intent)) {
-                        MiniProgramTaskIdentity.appId(intent, hostSession, hostGeneration)
-                            ?: runCatching { getMiniProgramFromIntent(intent)?.appId }.getOrNull()
+                    if (intent.component?.className == DiminaActivity::class.java.name) {
+                        retainedMiniProgramAppId(intent)
                     } else null
                 },
             ) ?: return false
