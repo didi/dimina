@@ -1,5 +1,3 @@
-const path = require('node:path')
-
 function collectEntryAssets(manifest, entry, visited = new Set()) {
 	if (visited.has(entry)) return new Set()
 	visited.add(entry)
@@ -12,15 +10,13 @@ function collectEntryAssets(manifest, entry, visited = new Set()) {
 	return assets
 }
 
-// Exclude the workspace's Web dependency graph, including shared demo chunks.
-// Dependencies of the native render entry and service.js must stay packaged.
-function getWebOnlySdkAssets(manifest) {
-	const generated = collectEntryAssets(manifest, 'src/generator.js')
-	const native = collectEntryAssets(manifest, 'pageFrame.html')
-	// This fixed file is the service runtime contract used by native loaders.
-	native.add('assets/service.js')
-	for (const asset of native) generated.delete(asset)
-	return new Set([...generated].map(asset => path.posix.relative('assets', asset)))
+function getNativeSdkFiles(manifest) {
+	const pageFrame = 'pageFrame.html'
+	const files = collectEntryAssets(manifest, pageFrame)
+	files.add(pageFrame)
+	// The native loaders evaluate this standalone IIFE outside the render graph.
+	files.add('assets/service.js')
+	return files
 }
 
-module.exports = { getWebOnlySdkAssets }
+module.exports = { getNativeSdkFiles }

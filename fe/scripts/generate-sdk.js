@@ -4,15 +4,13 @@ const os = require('node:os')
 const path = require('node:path')
 const process = require('node:process')
 const fsExtra = require('fs-extra')
-const { getWebOnlySdkAssets } = require('./sdk-assets')
+const { getNativeSdkFiles } = require('./sdk-assets')
 
 // Define paths relative to the script location
-const rootDir = path.resolve(__dirname, '..')
-const sourceDir = path.join(rootDir, 'packages/container/dist/assets/')
+const distDir = path.resolve(__dirname, '../packages/container/dist')
 const tempDir = path.join(os.tmpdir(), `dimina-jssdk-${Date.now()}`)
 const jsSdkDir = tempDir
 const mainDir = path.join(jsSdkDir, 'main/')
-const targetDir = path.join(mainDir, 'assets/')
 const sharedJssdkDir = path.resolve(__dirname, '../../shared/jssdk/')
 
 async function zipDirectory(sourceDir, outputFile) {
@@ -85,23 +83,18 @@ async function generateSdk() {
 		await fsExtra.remove(mainDir)
 
 		// 确保dist目录存在
-		const distDir = path.join(rootDir, 'packages/container/dist')
 		if (!await fsExtra.pathExists(distDir)) {
 			console.error('错误: dist目录不存在，请先运行构建命令')
 			process.exit(1)
 		}
 
-		// 复制 assets 目录
+		// 按构建清单复制原生运行时所需的文件，保留它们相对于 dist 的路径。
 		const manifest = await fsExtra.readJson(path.join(distDir, '.vite/manifest.json'))
-		const webOnlyAssets = getWebOnlySdkAssets(manifest)
-		await fsExtra.copy(sourceDir, targetDir, {
-			filter: src => !src.includes('index.') && !webOnlyAssets.has(path.relative(sourceDir, src).split(path.sep).join('/')),
-		})
-
-		// 复制 pageFrame.html
-		const pageFramePath = path.join(rootDir, 'packages/container/dist/pageFrame.html')
-		const targetPageFramePath = path.join(mainDir, 'pageFrame.html')
-		await fsExtra.copyFile(pageFramePath, targetPageFramePath)
+		for (const file of getNativeSdkFiles(manifest)) {
+			const target = path.join(mainDir, file)
+			await fsExtra.ensureDir(path.dirname(target))
+			await fsExtra.copyFile(path.join(distDir, file), target)
+		}
 
 		// 压缩目录
 		const zipPath = path.join(jsSdkDir, 'main.zip')
