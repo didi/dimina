@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.toColorInt
 import com.didi.dimina.bean.TabBarConfig
@@ -140,6 +141,7 @@ private fun DiminaTabBarItem(
                 text = item.text,
                 color = textColor,
                 fontSize = 10.sp,
+                lineHeight = 1.2.em,
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
