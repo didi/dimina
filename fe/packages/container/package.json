@@ -16,8 +16,8 @@
 		"coverage": "vitest run --coverage"
 	},
 	"dependencies": {
-		"@dimina/container-ui": "workspace:^",
 		"@dimina/common": "workspace:^",
+		"@dimina/container-ui": "workspace:^",
 		"@dimina/fe-container-sdk": "workspace:^",
 		"@dimina/generator": "workspace:^",
 		"mermaid": "^12.4.1",
@@ -26,7 +26,7 @@
 	"devDependencies": {
 		"http-server": "^14.1.1",
 		"qrcode": "^1.5.4",
-		"sass": "^1.108.2",
+		"sass": "^1.109.0",
 		"vite-plugin-html-minifier": "^1.0.5"
 	}
 }

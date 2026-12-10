@@ -5,3 +5,6 @@ allowBuilds:
   '@parcel/watcher': true
   core-js: true
   esbuild: true
+overrides:
+  # Match OXC's tested WASM runtime while its published binding pins emnapi 2.0.0-alpha.6.
+  '@oxc-parser/binding-wasm32-wasip1@0.161.0>@napi-rs/wasm-runtime': 1.2.5

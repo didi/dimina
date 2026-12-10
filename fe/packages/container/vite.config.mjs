@@ -3,6 +3,7 @@ import process from 'node:process'
 import { defineConfig } from 'vite'
 import htmlMinifier from 'vite-plugin-html-minifier'
 import { onVConsoleBuildWarning } from '../../scripts/vconsole-build-warning.mjs'
+import { copyPublicAssets } from './public-assets-build.mjs'
 
 export default defineConfig(({ command, mode }) => {
 	// CI 不预构建 container-sdk；测试 mock 也需要先解析到存在的源码入口。
@@ -86,6 +87,7 @@ export default defineConfig(({ command, mode }) => {
 			},
 		},
 		plugins: [
+			copyPublicAssets(),
 			htmlMinifier({
 				minify: mode === 'production',
 			}),
