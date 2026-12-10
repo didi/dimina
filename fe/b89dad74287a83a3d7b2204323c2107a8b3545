@@ -1,0 +1,25 @@
+android/dimina/src/androidTest/java/com/didi/dimina/ui/view/nativecomponent/NativeComponentBackendTest.kt
+  930fa96a27c17b6e 7,20,139-205
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/nativecomponent/WebViewUnderlayBackend.kt
+  930fa96a27c17b6e 211-212,224-225,231,247-251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "feb89dad74287a83a3d7b2204323c2107a8b3545",
+  "prompts": {
+    "930fa96a27c17b6e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25ade-7d12-7810-af5d-ec1824649a8e",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 712,
+      "total_deletions": 632,
+      "accepted_lines": 290,
+      "overriden_lines": 0
+    }
+  }
+}
