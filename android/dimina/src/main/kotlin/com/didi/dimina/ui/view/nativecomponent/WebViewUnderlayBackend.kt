@@ -208,6 +208,8 @@ class WebViewUnderlayBackend(
         val viewport = viewport()
         val scaleX = viewport.scaleX(viewportWidth)
         val scaleY = viewport.scaleY(viewportWidth, viewportHeight)
+        val location = IntArray(2)
+        webView.getLocationOnScreen(location)
 
         val pointerProperties = Array(pointers.length()) { index ->
             val pointer = pointers.getJSONObject(index)
@@ -219,13 +221,14 @@ class WebViewUnderlayBackend(
         val pointerCoords = Array(pointers.length()) { index ->
             val pointer = pointers.getJSONObject(index)
             MotionEvent.PointerCoords().apply {
-                x = (pointer.optDouble("clientX") * scaleX - targetView.left).toFloat()
-                y = (pointer.optDouble("clientY") * scaleY - targetView.top).toFloat()
+                x = (pointer.optDouble("clientX") * scaleX + location[0]).toFloat()
+                y = (pointer.optDouble("clientY") * scaleY + location[1]).toFloat()
                 pressure = 1f
                 size = 1f
             }
         }
 
+        targetView.getLocationOnScreen(location)
         return MotionEvent.obtain(
             downTime,
             eventTime,
@@ -241,7 +244,11 @@ class WebViewUnderlayBackend(
             0,
             InputDevice.SOURCE_TOUCHSCREEN,
             0,
-        )
+        ).apply {
+            // Android dispatch adjusts local coordinates while retaining raw screen coordinates.
+            // Pinch detectors use the raw position to reject touches near the screen edges.
+            offsetLocation(-location[0].toFloat(), -location[1].toFloat())
+        }
     }
 
     private fun findPointerIndex(pointers: JSONArray, pointerId: Int): Int {

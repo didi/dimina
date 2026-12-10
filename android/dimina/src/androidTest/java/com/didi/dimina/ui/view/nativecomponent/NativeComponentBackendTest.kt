@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +17,7 @@ import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -130,6 +132,77 @@ class NativeComponentBackendTest {
                 backend.destroy(); backend.destroy()
                 assertSame(activity.layer, foreign.parent)
                 assertNull(view.parent)
+            }
+        }
+    }
+
+    @Test fun mapGesturesPreserveScreenAndViewCoordinatesForEveryPointer() {
+        launch().use { scenario ->
+            lateinit var backend: WebViewUnderlayBackend
+            lateinit var view: View
+            val events = mutableListOf<MotionEvent>()
+            try {
+                scenario.onActivity { activity ->
+                    activity.layer.translationX = 11f
+                    activity.layer.translationY = 13f
+                    view = View(activity).apply {
+                        setOnTouchListener { _, event -> events.add(MotionEvent.obtain(event)); true }
+                    }
+                    backend = WebViewUnderlayBackend(activity.web, activity.layer)
+                    backend.attach("shared", "native/map", view) {}
+                    backend.updateLayout("shared", layout(activity))
+                }
+                awaitFrame(scenario)
+                scenario.onActivity { activity ->
+                    val viewport = layout(activity)
+                    val source = IntArray(2)
+                    val target = IntArray(2)
+                    activity.web.getLocationOnScreen(source)
+                    view.getLocationOnScreen(target)
+
+                    fun forward(action: String, actionId: Int, vararg points: Pair<Int, Int>) {
+                        val pointers = JSONArray()
+                        points.forEachIndexed { id, (x, y) ->
+                            pointers.put(JSONObject().put("id", id).put("clientX", x).put("clientY", y))
+                        }
+                        assertTrue(backend.dispatchTouch(JSONObject().put("targetId", "shared")
+                            .put("targetType", "native/map").put("action", action).put("actionPointerId", actionId)
+                            .put("viewportWidth", viewport.viewportWidth).put("viewportHeight", viewport.viewportHeight)
+                            .put("pointers", pointers)))
+                        val event = events.last()
+                        assertEquals(points.size, event.pointerCount)
+                        points.forEachIndexed { index, (x, y) ->
+                            val rawX = source[0] + x * activity.web.width / viewport.viewportWidth
+                            val rawY = source[1] + y * activity.web.height / viewport.viewportHeight
+                            assertEquals(index, event.getPointerId(index))
+                            if (Build.VERSION.SDK_INT >= 29) {
+                                assertEquals("screen X", rawX, event.getRawX(index).toDouble(), 0.01)
+                                assertEquals("screen Y", rawY, event.getRawY(index).toDouble(), 0.01)
+                            } else if (index == 0) {
+                                assertEquals("screen X", rawX, event.rawX.toDouble(), 0.01)
+                                assertEquals("screen Y", rawY, event.rawY.toDouble(), 0.01)
+                            }
+                            assertEquals("view-local X", rawX - target[0], event.getX(index).toDouble(), 0.01)
+                            assertEquals("view-local Y", rawY - target[1], event.getY(index).toDouble(), 0.01)
+                        }
+                    }
+
+                    forward("down", 0, 40 to 125)
+                    forward("move", -1, 80 to 125)
+                    forward("move", -1, 80 to 145)
+                    forward("pointerDown", 1, 80 to 145, 120 to 165)
+                    forward("move", -1, 25 to 105, 145 to 190)
+                    forward("pointerUp", 1, 25 to 105, 145 to 190)
+                    forward("up", 0, 25 to 105)
+                    assertEquals(listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_MOVE,
+                        MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP,
+                        MotionEvent.ACTION_UP), events.map { it.actionMasked })
+                    assertEquals(1, events[3].actionIndex)
+                    assertEquals(1, events[5].actionIndex)
+                }
+            } finally {
+                scenario.onActivity { backend.destroy() }
+                events.forEach { it.recycle() }
             }
         }
     }
