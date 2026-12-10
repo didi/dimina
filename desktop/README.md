@@ -6,7 +6,7 @@
 
 ## 构建与运行
 
-需要 Go **1.27.3+**、Node.js **22.22.3+**、pnpm **12.2.0+**、Rust stable（含 Cargo）。MyGo 固定为 `v0.9.0`。
+需要 Go **1.27.3+**、Node.js **22.22.3+**、pnpm **12.28.0+**、Rust stable（含 Cargo）。MyGo 固定为 `v0.9.0`。
 
 首次准备前端依赖和示例产物：
 

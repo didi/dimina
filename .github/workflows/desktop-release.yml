@@ -156,7 +156,6 @@ jobs:
           node-version-file: fe/.nvmrc
       - uses: pnpm/setup@v2
         with:
-          version: 12.2.0
           package-json-file: fe/package.json
           install: false
       - uses: actions/setup-go@v7

@@ -73,7 +73,6 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/setup@v2
         with:
-          version: 12.2.0
           package-json-file: fe/package.json
           install: false
 
