@@ -12,12 +12,15 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Bundle
+import android.view.MotionEvent
 import android.view.View
 import com.amap.api.maps.AMap
+import com.amap.api.maps.CameraUpdate
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.CoordinateConverter
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.MapsInitializer
+import com.amap.api.maps.model.AMapGestureListener
 import com.amap.api.maps.model.CameraPosition
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
@@ -84,8 +87,49 @@ class AMapProvider(private val apiKey: String, private val hasPrivacyConsent: ()
 }
 
 private class AMapInstance(private val activity: Activity, private val events: MapEvents) : MapInstance {
+    private val regionChanges = AMapRegionChanges()
     // TextureView participates in the host/WebView composition and ancestor clipping.
-    private val mapView = TextureMapView(activity)
+    private val mapView = object : TextureMapView(activity) {
+        private var lastX = 0f
+        private var lastY = 0f
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            // AMap's OnMapTouchListener posts only the latest event to its handler.
+            // Observe touch boundaries before the SDK handles them.
+            val sdkMap = this@AMapInstance.map
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.x
+                    lastY = event.y
+                    regionChanges.touchStarted(sdkMap.cameraPosition?.zoom)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (event.pointerCount == 1) {
+                        // Native map movement can start before the platform onScroll callback.
+                        if ((lastX != event.x || lastY != event.y) && sdkMap.uiSettings.isScrollGesturesEnabled) {
+                            regionChanges.gestureRecognized()
+                        }
+                        lastX = event.x
+                        lastY = event.y
+                    }
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    val settings = sdkMap.uiSettings
+                    if (settings.isZoomGesturesEnabled || settings.isRotateGesturesEnabled || settings.isTiltGesturesEnabled) {
+                        regionChanges.gestureRecognized()
+                    }
+                }
+            }
+            try {
+                return super.dispatchTouchEvent(event)
+            } finally {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_UP -> regionChanges.touchEnded()
+                    MotionEvent.ACTION_CANCEL -> regionChanges.touchEnded(cancelled = true)
+                }
+            }
+        }
+    }
     private val map: AMap
     private val images: AMapMapImages
     private var previous = JSONObject()
@@ -120,31 +164,60 @@ private class AMapInstance(private val activity: Activity, private val events: M
         map.setOnMapLoadedListener { if (!destroyed) events.ready() }
         map.setOnMapClickListener { events.event("tap", coordinate(it)) }
         map.setOnMarkerClickListener { marker ->
+            // The SDK may center the selected marker after the click listener returns.
+            markCameraUpdate()
             markerEvent("markertap", marker)
             false
         }
         map.setOnInfoWindowClickListener { marker ->
             markerEvent("callouttap", marker)
         }
+        map.setAMapGestureListener(object : AMapGestureListener {
+            override fun onDoubleTap(x: Float, y: Float) {
+                if (map.uiSettings.isZoomGesturesEnabled) regionChanges.gestureRecognized()
+            }
+            override fun onSingleTap(x: Float, y: Float) = Unit
+            override fun onFling(velocityX: Float, velocityY: Float) {
+                if (map.uiSettings.isScrollGesturesEnabled) regionChanges.gestureRecognized()
+            }
+            override fun onScroll(distanceX: Float, distanceY: Float) {
+                if (map.uiSettings.isScrollGesturesEnabled) regionChanges.gestureRecognized()
+            }
+            override fun onLongPress(x: Float, y: Float) = Unit
+            override fun onDown(x: Float, y: Float) = Unit
+            override fun onUp(x: Float, y: Float) = Unit
+            override fun onMapStable() = Unit
+        })
         map.setOnCameraChangeListener(object : AMap.OnCameraChangeListener {
-            private var changing = false
             override fun onCameraChange(position: CameraPosition) {
-                if (!changing) { changing = true; region("begin", position) }
+                regionChanges.change(position.zoom)?.let { region("begin", position, it) }
             }
             override fun onCameraChangeFinish(position: CameraPosition) {
-                changing = false; region("end", position)
+                region("end", position, regionChanges.end(position.zoom))
             }
         })
     }
-    private fun region(type: String, position: CameraPosition) {
-        events.event("regionchange", JSONObject().put("type", type).put("causedBy", "update")
+    private fun region(type: String, position: CameraPosition, cause: String) {
+        if (destroyed) return
+        events.event("regionchange", JSONObject().put("type", type).put("causedBy", cause)
             .put("centerLocation", coordinate(position.target)).put("scale", position.zoom))
     }
+    private fun markCameraUpdate(position: CameraPosition? = map.cameraPosition) {
+        regionChanges.cameraUpdate(position?.zoom)
+    }
+    private fun moveCamera(update: CameraUpdate) {
+        markCameraUpdate()
+        map.moveCamera(update)
+    }
+
     override fun update(props: JSONObject) {
         check(!destroyed) { "Map destroyed" }
         fun changed(key: String) = props.opt(key)?.toString() != previous.opt(key)?.toString()
-        if (changed("minScale")) map.minZoomLevel = props.optDouble("minScale", 3.0).toFloat()
-        if (changed("maxScale")) map.maxZoomLevel = props.optDouble("maxScale", 22.0).toFloat()
+        if (applyZoomBounds(previous, props, { map.maxZoomLevel }, map::setMinZoomLevel, map::setMaxZoomLevel)) {
+            map.cameraPosition?.let { position ->
+                if (position.zoom !in map.minZoomLevel..map.maxZoomLevel) markCameraUpdate(position)
+            }
+        }
         map.uiSettings.isScrollGesturesEnabled = props.optBoolean("enableScroll", true)
         map.uiSettings.isZoomGesturesEnabled = props.optBoolean("enableZoom", true)
         map.uiSettings.isRotateGesturesEnabled = props.optBoolean("enableRotate", false)
@@ -156,7 +229,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
         resolveCameraState(previous, props, AMapCameraState(currentCamera.target.latitude,
             currentCamera.target.longitude, currentCamera.zoom, currentCamera.tilt, currentCamera.bearing))?.let { camera ->
             val center = point(JSONObject().put("latitude", camera.latitude).put("longitude", camera.longitude))
-            map.moveCamera(CameraUpdateFactory.newCameraPosition(
+            moveCamera(CameraUpdateFactory.newCameraPosition(
                 CameraPosition(center, camera.scale, camera.skew, camera.rotate)))
         }
         if (changed("markers")) addMarkers(props.optJSONArray("markers") ?: JSONArray(), true)
@@ -203,7 +276,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
                 if (destroyed) return@ensureLocationPermission
                 if (!allowed) { result(Result.failure(IllegalStateException("Location permission denied"))); return@ensureLocationPermission }
                 pendingLocations.add { target ->
-                    map.moveCamera(CameraUpdateFactory.changeLatLng(target))
+                    moveCamera(CameraUpdateFactory.changeLatLng(target))
                     result(Result.success(JSONObject()))
                 }
                 map.isMyLocationEnabled = resumed
@@ -222,6 +295,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
                     val values = DoubleArray(2) { offset.getDouble(it) }
                     require(values.all { it.isFinite() && it in 0.25..0.75 }) { "Invalid offset" }
                     centerOffset = values
+                    markCameraUpdate()
                     map.setPointToCenter((mapView.width * values[0]).toInt(), (mapView.height * values[1]).toInt()); JSONObject()
                 }
                 "toScreenLocation" -> {
@@ -238,7 +312,12 @@ private class AMapInstance(private val activity: Activity, private val events: M
                         (args.getDouble("x") * mapView.width / viewport.getDouble("width")).toInt(),
                         (args.getDouble("y") * mapView.height / viewport.getDouble("height")).toInt())))
                 }
-                "setBoundary" -> { map.setMapStatusLimits(LatLngBounds(point(args.getJSONObject("southwest")), point(args.getJSONObject("northeast")))); JSONObject() }
+                "setBoundary" -> {
+                    val bounds = LatLngBounds(point(args.getJSONObject("southwest")), point(args.getJSONObject("northeast")))
+                    markCameraUpdate()
+                    map.setMapStatusLimits(bounds)
+                    JSONObject()
+                }
                 "addArc" -> {
                     val id = args.getInt("id")
                     val overlay = map.addPolyline(PolylineOptions().addAll(points(args.getJSONArray("arcPoints")))
@@ -263,7 +342,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
                         val location = map.myLocation ?: error("Location is not ready; enable show-location first")
                         LatLng(location.latitude, location.longitude)
                     }
-                    map.moveCamera(CameraUpdateFactory.changeLatLng(target)); JSONObject()
+                    moveCamera(CameraUpdateFactory.changeLatLng(target)); JSONObject()
                 }
                 else -> error("AMap Android provider does not support $command")
             }
@@ -376,7 +455,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
         val density = activity.resources.displayMetrics.density
         val bounds = LatLngBounds.builder().also { builder -> points.forEach { builder.include(it) } }.build()
         // Android camera API uses a symmetric inset; retain the largest requested edge.
-        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (inset * density).toInt()))
+        moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, (inset * density).toInt()))
     }
     override fun resume() {
         if (destroyed) return
@@ -387,6 +466,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
     override fun pause() {
         if (destroyed) return
         resumed = false
+        regionChanges.reset()
         animations.values.toList().forEach { it.cancel() }
         map.isMyLocationEnabled = false
         mapView.onPause()
@@ -394,6 +474,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
     override fun destroy() {
         if (destroyed) return
         destroyed = true
+        regionChanges.reset()
         map.isMyLocationEnabled = false
         images.destroy()
         animations.values.toList().forEach { it.cancel() }

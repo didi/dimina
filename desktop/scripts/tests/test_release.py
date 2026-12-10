@@ -2,6 +2,8 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -63,15 +65,26 @@ class ReleaseTests(unittest.TestCase):
         self.write(runtime / "unwanted-duplicate.tar.gz", "not installed")
         return runtime, executable
 
-    def test_unix_bundle_preserves_app_structure_executable_permissions_and_symlinks(self):
-        runtime, executable = self.fixture_bundle("darwin/arm64")
-        (runtime / "Dimina Desktop.app/Contents/Resources/helper-link").symlink_to("dimina-device-bridge")
-        archive = release.bundle(self.root, "v1.9.0", "darwin/arm64", self.root / "out")
-        with tarfile.open(archive) as tar:
-            prefix = "dimina-desktop-sdk-1.9.0-darwin-arm64/runtime/darwin-arm64/"
-            self.assertEqual(tar.getmember(prefix + str(executable.relative_to(runtime))).mode & 0o111, 0o111)
-            self.assertTrue(tar.getmember(prefix + "Dimina Desktop.app/Contents/Resources/helper-link").issym())
-            self.assertFalse(any("unwanted" in name for name in tar.getnames()))
+    def test_macos_bundle_preserves_app_structure_executable_permissions_and_symlinks(self):
+        for arch in ("arm64", "amd64"):
+            with self.subTest(arch=arch):
+                platform = f"darwin/{arch}"
+                runtime, executable = self.fixture_bundle(platform)
+                resources = "Dimina Desktop.app/Contents/Resources/"
+                (runtime / resources / "helper-link").symlink_to("dimina-device-bridge")
+                result = subprocess.run(
+                    [sys.executable, "-B", SPEC.origin, "bundle", "--root", str(self.root),
+                     "--tag", "v1.9.0", "--platform", platform, "--output", str(self.root / "out")],
+                    check=True, stdout=subprocess.PIPE, text=True,
+                )
+                archive = Path(result.stdout.strip())
+                self.assertEqual(archive.name, f"dimina-desktop-sdk-1.9.0-darwin-{arch}.tar.gz")
+                with tarfile.open(archive) as tar:
+                    prefix = f"dimina-desktop-sdk-1.9.0-darwin-{arch}/runtime/darwin-{arch}/"
+                    self.assertEqual(tar.getmember(prefix + str(executable.relative_to(runtime))).mode & 0o111, 0o111)
+                    self.assertEqual(tar.getmember(prefix + resources + "dimina-device-bridge").mode & 0o111, 0o111)
+                    self.assertTrue(tar.getmember(prefix + resources + "helper-link").issym())
+                    self.assertFalse(any("unwanted" in name for name in tar.getnames()))
 
     def test_windows_bundle_uses_installed_files_and_does_not_nest_archives(self):
         self.fixture_bundle("windows/amd64")
@@ -105,10 +118,15 @@ class ReleaseTests(unittest.TestCase):
             self.write(directory / f"dimina-desktop-sdk-1.9.0-{platform.replace('/', '-')}{extension}", "runtime")
         for name in ("tauri-plugin-dimina-1.9.0.crate", "tauri-plugin-dimina-1.9.0.metadata.json", "Dimina.Desktop.1.9.0.nupkg"):
             self.write(directory / name, "package")
+        intel_archive = "dimina-desktop-sdk-1.9.0-darwin-amd64.tar.gz"
+        with self.assertRaises(ValueError) as error:
+            release.checksums("v1.9.0", directory)
+        self.assertIn(f"missing=['{intel_archive}']", str(error.exception))
+        self.write(directory / intel_archive, "intel runtime")
         sums = release.checksums("v1.9.0", directory).read_text()
         self.assertIn(f"{hashlib.sha256(b'npm').hexdigest()}  dimina-desktop-sdk-1.9.0.tgz", sums)
-        self.assertEqual(len(sums.splitlines()), 9)
-        self.assertNotIn("darwin-amd64", sums)
+        self.assertIn(f"{hashlib.sha256(b'intel runtime').hexdigest()}  {intel_archive}", sums.splitlines())
+        self.assertEqual(len(sums.splitlines()), 10)
         self.write(directory / "wrong-version.zip", "unrelated")
         with self.assertRaisesRegex(ValueError, "extra="):
             release.checksums("v1.9.0", directory)

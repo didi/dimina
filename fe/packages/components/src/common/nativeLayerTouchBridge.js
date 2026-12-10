@@ -24,7 +24,7 @@ function findNativeTarget(touch) {
 	if (!id || !type) {
 		return null
 	}
-	return { id, type }
+	return { id, type, element: nativeElement }
 }
 
 function acquirePointerId(touchIdentifier) {
@@ -57,15 +57,20 @@ function normalizeTouch(touch) {
 }
 
 function updateActivePointers(touches) {
+	let moved = false
 	for (const touch of touches) {
 		const touchIdentifier = String(touch.identifier)
-		if (activePointers.has(touchIdentifier)) {
-			activePointers.set(touchIdentifier, normalizeTouch(touch))
-		}
+		const previous = activePointers.get(touchIdentifier)
+		if (!previous) continue
+		if (previous.clientX === touch.clientX && previous.clientY === touch.clientY
+			&& previous.pageX === touch.pageX && previous.pageY === touch.pageY) continue
+		activePointers.set(touchIdentifier, normalizeTouch(touch))
+		moved = true
 	}
+	return moved
 }
 
-function sendTouch(action, actionPointerId) {
+function sendTouch(action, actionPointerId, eventTime, dispatchTime = performance.now()) {
 	const bridge = getBridge()
 	if (!bridge?.dispatchTouch || !activeTarget || !activePointers.size) {
 		return
@@ -73,6 +78,10 @@ function sendTouch(action, actionPointerId) {
 	bridge.dispatchTouch(JSON.stringify({
 		action,
 		actionPointerId,
+		eventTime,
+		dispatchTime,
+		dispatchWallTime: Date.now(),
+		timeOrigin: performance.timeOrigin,
 		targetId: activeTarget.id,
 		targetType: activeTarget.type,
 		viewportWidth: window.innerWidth,
@@ -92,23 +101,54 @@ function consume(event) {
 	event.stopImmediatePropagation()
 }
 
+function cancelActiveGesture(eventTime, dispatchTime) {
+	try {
+		sendTouch('cancel', -1, eventTime, dispatchTime)
+	}
+	finally {
+		for (const touchIdentifier of activePointers.keys()) releasePointerId(touchIdentifier)
+		activePointers.clear()
+		activeTarget = null
+	}
+}
+
+export function cancelNativeLayerTouchGesture(element) {
+	if (activeTarget?.element !== element) return
+	const now = performance.now()
+	try { cancelActiveGesture(now, now) }
+	catch { /* The native component may already be gone. */ }
+}
+
+function hasActiveGesture() {
+	// Touches keep their original DOM target. Removing it can prevent touchend
+	// from reaching the document, even when the user has lifted every finger.
+	if (activeTarget && !activeTarget.element.isConnected) cancelNativeLayerTouchGesture(activeTarget.element)
+	return activeTarget !== null
+}
+
+function hasChangedActivePointer(event) {
+	return [...event.changedTouches].some(touch => activePointers.has(String(touch.identifier)))
+}
+
 function onTouchStart(event) {
 	if (!getBridge()?.dispatchTouch) {
 		return
 	}
+	if (!hasActiveGesture()) {
+		// A held contact already belongs to the page. Claiming a later contact
+		// would prevent Chromium from scrolling for the original gesture.
+		if (!event.cancelable || event.touches.length !== event.changedTouches.length || !event.changedTouches.length) return
+		activeTarget = findNativeTarget(event.changedTouches[0])
+		if (!activeTarget) return
+	}
 
 	let consumed = false
+	updateActivePointers(event.touches)
 	for (const touch of event.changedTouches) {
-		const target = activeTarget || findNativeTarget(touch)
-		if (!target || (activeTarget && target.id !== activeTarget.id)) {
-			continue
-		}
-
-		activeTarget = target
-		updateActivePointers(event.touches)
+		if (activePointers.has(String(touch.identifier))) continue
 		const pointer = normalizeTouch(touch)
 		activePointers.set(pointer.touchIdentifier, pointer)
-		sendTouch(activePointers.size === 1 ? 'down' : 'pointerDown', pointer.id)
+		sendTouch(activePointers.size === 1 ? 'down' : 'pointerDown', pointer.id, event.timeStamp)
 		consumed = true
 	}
 
@@ -118,16 +158,16 @@ function onTouchStart(event) {
 }
 
 function onTouchMove(event) {
-	if (!activeTarget || !activePointers.size) {
+	if (!hasActiveGesture() || !hasChangedActivePointer(event)) {
 		return
 	}
-	updateActivePointers(event.touches)
-	sendTouch('move', -1)
+	// Chromium may deliver the same sample to multiple original touch targets.
+	if (updateActivePointers(event.touches)) sendTouch('move', -1, event.timeStamp)
 	consume(event)
 }
 
 function onTouchEnd(event) {
-	if (!activeTarget || !activePointers.size) {
+	if (!hasActiveGesture()) {
 		return
 	}
 
@@ -140,7 +180,7 @@ function onTouchEnd(event) {
 		}
 		const pointer = normalizeTouch(touch)
 		activePointers.set(touchIdentifier, pointer)
-		sendTouch(activePointers.size === 1 ? 'up' : 'pointerUp', pointer.id)
+		sendTouch(activePointers.size === 1 ? 'up' : 'pointerUp', pointer.id, event.timeStamp)
 		activePointers.delete(touchIdentifier)
 		releasePointerId(touchIdentifier)
 		consumed = true
@@ -155,16 +195,11 @@ function onTouchEnd(event) {
 }
 
 function onTouchCancel(event) {
-	if (!activeTarget || !activePointers.size) {
+	if (!hasActiveGesture() || !hasChangedActivePointer(event)) {
 		return
 	}
 	updateActivePointers(event.touches)
-	sendTouch('cancel', -1)
-	for (const touchIdentifier of activePointers.keys()) {
-		releasePointerId(touchIdentifier)
-	}
-	activePointers.clear()
-	activeTarget = null
+	cancelActiveGesture(event.timeStamp)
 	consume(event)
 }
 

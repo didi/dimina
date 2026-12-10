@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-PLATFORMS = ("darwin/arm64", "windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64")
+PLATFORMS = ("darwin/arm64", "darwin/amd64", "windows/amd64", "windows/arm64", "linux/amd64", "linux/arm64")
 NUMBER = r"(?:0|[1-9][0-9]*)"
 IDENTIFIER = rf"(?:{NUMBER}|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)"
 TAG = re.compile(rf"v({NUMBER}\.{NUMBER}\.{NUMBER}(?:-{IDENTIFIER}(?:\.{IDENTIFIER})*)?)")
@@ -146,10 +146,13 @@ def main():
     parser.add_argument("command", choices=("prepare", "bundle", "cargo-metadata", "checksums"))
     parser.add_argument("--tag", required=True)
     parser.add_argument("--platform", choices=PLATFORMS)
+    parser.add_argument("--root", type=Path, help="Source checkout for bundle (defaults to this script's checkout)")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
+    if args.root is not None and args.command != "bundle":
+        parser.error("--root is only supported by bundle")
     version = version_from_tag(args.tag)
     if args.command == "prepare":
         def revision(ref):
@@ -164,7 +167,7 @@ def main():
     elif args.command == "bundle":
         if not args.output or not args.platform:
             parser.error("bundle requires --platform and --output")
-        print(bundle(ROOT, args.tag, args.platform, args.output.resolve()))
+        print(bundle((args.root or ROOT).resolve(), args.tag, args.platform, args.output.resolve()))
     elif args.command == "cargo-metadata":
         if not args.output:
             parser.error("cargo-metadata requires --output")

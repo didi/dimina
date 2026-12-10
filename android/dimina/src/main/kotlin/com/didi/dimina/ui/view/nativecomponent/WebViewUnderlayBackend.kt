@@ -14,6 +14,7 @@ import androidx.annotation.MainThread
 import androidx.core.graphics.ColorUtils
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.math.roundToLong
 
 /** System WebView compatibility backend; this does not embed native content into the DOM compositor. */
 @MainThread
@@ -26,10 +27,12 @@ class WebViewUnderlayBackend(
     private class Entry(val type: String, val view: View, val visibilityChanged: (Boolean) -> Unit) {
         var layout: NativeComponentLayout? = null
         var visible = false
-        var downTime: Long? = null
         var lastTouch: MotionEvent? = null
     }
+    private data class TouchClock(val origin: Double, val uptimeOffset: Double)
+
     private val entries = mutableMapOf<String, Entry>()
+    private var touchClock: TouchClock? = null
     private val originalBackground = webView.background
     private val originalLayerBackground = layer.background
     private var appliedBackgroundColors: List<Int>? = null
@@ -141,26 +144,63 @@ class WebViewUnderlayBackend(
         if (!entry.visible) return false
         if (message.has("targetType") && message.optString("targetType") != entry.type) return false
         val action = message.optString("action")
-        val now = SystemClock.uptimeMillis()
-        if (action == TOUCH_ACTION_DOWN) cancelGesture(entry)
-        val downTime = if (action == TOUCH_ACTION_DOWN) now else entry.downTime ?: return false
-        val event = createMotionEvent(message, entry.view, downTime, now) ?: return false
-        entry.downTime = downTime
+        val eventTime = touchEventTime(message, SystemClock.uptimeMillis())
+            .coerceAtLeast(entry.lastTouch?.eventTime ?: 0L)
+        val downTime = if (action == TOUCH_ACTION_DOWN) eventTime else entry.lastTouch?.downTime ?: return false
+        val event = createMotionEvent(message, entry.view, downTime, eventTime) ?: return false
         try {
-            entry.view.dispatchTouchEvent(event)
+            if (action == TOUCH_ACTION_DOWN) cancelGesture(entry, eventTime)
             entry.lastTouch?.recycle()
-            entry.lastTouch = if (action == TOUCH_ACTION_UP || action == TOUCH_ACTION_CANCEL) null else MotionEvent.obtain(event)
-            if (entry.lastTouch == null) entry.downTime = null
+            entry.lastTouch = if (action == TOUCH_ACTION_UP || action == TOUCH_ACTION_CANCEL) null
+                else MotionEvent.obtainNoHistory(event)
+            entry.view.dispatchTouchEvent(event)
         } finally { event.recycle() }
         return true
     }
 
-    private fun cancelGesture(entry: Entry) {
-        val event = entry.lastTouch ?: return
+    private fun touchEventTime(message: JSONObject, uptime: Long): Long {
+        val eventTime = message.optDouble("eventTime")
+        val dispatchTime = message.optDouble("dispatchTime")
+        val dispatchWallTime = message.optDouble("dispatchWallTime")
+        val origin = message.optDouble("timeOrigin")
+        if (!eventTime.isFinite() || eventTime < 0 || !dispatchTime.isFinite() || dispatchTime < eventTime ||
+            !dispatchWallTime.isFinite() || dispatchWallTime <= 0 || !origin.isFinite() || origin <= 0) return uptime
+
+        // Estimate the transport delay once per document using the shared device wall clock.
+        // Keeping the offset between gestures preserves the interval Android uses for double taps.
+        val clock = touchClock?.takeIf { it.origin == origin } ?: run {
+            val transportDelay = (System.currentTimeMillis() - dispatchWallTime).coerceAtLeast(0.0)
+            if (transportDelay > uptime) return uptime
+            TouchClock(origin, uptime - transportDelay - dispatchTime).also { touchClock = it }
+        }
+        return (clock.uptimeOffset + eventTime).roundToLong().coerceIn(0L, uptime)
+    }
+
+    private fun cancelGesture(entry: Entry, eventTime: Long = SystemClock.uptimeMillis()) {
+        val last = entry.lastTouch ?: return
         entry.lastTouch = null
-        entry.downTime = null
-        try { event.action = MotionEvent.ACTION_CANCEL; entry.view.dispatchTouchEvent(event) }
-        finally { event.recycle() }
+        try {
+            // POINTER_UP includes the lifted finger. Only contacts still down belong in CANCEL.
+            val liftedIndex = if (last.actionMasked == MotionEvent.ACTION_POINTER_UP) last.actionIndex else -1
+            val remaining = (0 until last.pointerCount).filter { it != liftedIndex }
+            if (remaining.isEmpty()) return
+            val originX = last.rawX - last.x
+            val originY = last.rawY - last.y
+            val properties = remaining.map { index ->
+                MotionEvent.PointerProperties().also { last.getPointerProperties(index, it) }
+            }.toTypedArray()
+            val coords = remaining.map { index ->
+                MotionEvent.PointerCoords().apply {
+                    last.getPointerCoords(index, this)
+                    x += originX
+                    y += originY
+                }
+            }.toTypedArray()
+            val cancel = obtainTouchEvent(last.downTime, eventTime.coerceAtLeast(last.eventTime),
+                MotionEvent.ACTION_CANCEL, properties, coords, originX, originY)
+            try { entry.view.dispatchTouchEvent(cancel) }
+            finally { cancel.recycle() }
+        } finally { last.recycle() }
     }
 
     override fun detach(id: String) {
@@ -189,15 +229,16 @@ class WebViewUnderlayBackend(
             return null
         }
 
-        val actionPointerId = params.optInt("actionPointerId", -1)
-        val actionPointerIndex = findPointerIndex(pointers, actionPointerId)
         val action = when (params.optString("action")) {
             TOUCH_ACTION_DOWN -> MotionEvent.ACTION_DOWN
-            TOUCH_ACTION_POINTER_DOWN -> MotionEvent.ACTION_POINTER_DOWN or
-                (actionPointerIndex.coerceAtLeast(0) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            TOUCH_ACTION_POINTER_DOWN, TOUCH_ACTION_POINTER_UP -> {
+                val index = findPointerIndex(pointers, params.optInt("actionPointerId", -1))
+                if (index < 0 || pointers.length() < 2) return null
+                val masked = if (params.optString("action") == TOUCH_ACTION_POINTER_DOWN)
+                    MotionEvent.ACTION_POINTER_DOWN else MotionEvent.ACTION_POINTER_UP
+                masked or (index shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
+            }
             TOUCH_ACTION_MOVE -> MotionEvent.ACTION_MOVE
-            TOUCH_ACTION_POINTER_UP -> MotionEvent.ACTION_POINTER_UP or
-                (actionPointerIndex.coerceAtLeast(0) shl MotionEvent.ACTION_POINTER_INDEX_SHIFT)
             TOUCH_ACTION_UP -> MotionEvent.ACTION_UP
             TOUCH_ACTION_CANCEL -> MotionEvent.ACTION_CANCEL
             else -> return null
@@ -229,13 +270,26 @@ class WebViewUnderlayBackend(
         }
 
         targetView.getLocationOnScreen(location)
+        return obtainTouchEvent(downTime, eventTime, action, pointerProperties, pointerCoords,
+            location[0].toFloat(), location[1].toFloat())
+    }
+
+    private fun obtainTouchEvent(
+        downTime: Long,
+        eventTime: Long,
+        action: Int,
+        properties: Array<MotionEvent.PointerProperties>,
+        coords: Array<MotionEvent.PointerCoords>,
+        originX: Float,
+        originY: Float,
+    ): MotionEvent {
         return MotionEvent.obtain(
             downTime,
             eventTime,
             action,
-            pointers.length(),
-            pointerProperties,
-            pointerCoords,
+            properties.size,
+            properties,
+            coords,
             0,
             0,
             1f,
@@ -247,7 +301,7 @@ class WebViewUnderlayBackend(
         ).apply {
             // Android dispatch adjusts local coordinates while retaining raw screen coordinates.
             // Pinch detectors use the raw position to reject touches near the screen edges.
-            offsetLocation(-location[0].toFloat(), -location[1].toFloat())
+            offsetLocation(-originX, -originY)
         }
     }
 
@@ -257,7 +311,7 @@ class WebViewUnderlayBackend(
                 return index
             }
         }
-        return 0
+        return -1
     }
 
     private companion object {

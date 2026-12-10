@@ -10,6 +10,8 @@
 
 已有发布版本时，从对应 [GitHub Release](https://github.com/didi/dimina/releases) 下载目标平台的 `dimina-desktop-sdk-{version}-{os}-{arch}` 压缩包，解压后使用下述目录结构。Node/Electron、Tauri 和 .NET 调用库也可分别从 npm、crates.io、NuGet 安装；版本需与运行时配套，调用库不会自动下载运行时。Qt 调用库随 SDK 包提供 CMake 源码。
 
+在提供对应制品的版本中，Intel Mac 选择 `darwin-amd64.tar.gz`，Apple Silicon 选择 `darwin-arm64.tar.gz`。
+
 从源码构建：
 
 准备 [桌面构建环境](https://didi.github.io/dimina/docs.html?doc=desktop-host#构建与运行)，从仓库的 `fe/` 目录构建 SDK：

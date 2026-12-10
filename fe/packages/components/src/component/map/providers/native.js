@@ -1,5 +1,5 @@
 import { isAndroid, isHarmonyOS, uuid } from '@dimina/common'
-import { ensureNativeLayerTouchBridge } from '@/common/nativeLayerTouchBridge'
+import { cancelNativeLayerTouchGesture, ensureNativeLayerTouchBridge } from '@/common/nativeLayerTouchBridge'
 import { acquireNativeMapBackground } from '@/common/nativeMapBackground'
 import { acquireNativePageBackground } from '@/common/nativePageBackground'
 import { nativeMapLayout } from './native-layout'
@@ -29,6 +29,10 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 	element.appendChild(placeholder)
 	const layout = () => {
 		const value = nativeMapLayout(element)
+		if (isAndroid) {
+			placeholder.style.pointerEvents = value.hidden ? 'none' : ''
+			if (value.hidden) cancelNativeLayerTouchGesture(placeholder)
+		}
 		const pageBackgroundColors = pageBackground?.snapshot()
 		mapBackground?.update(value)
 		return { ...value, pageBackgroundColors }
@@ -77,6 +81,7 @@ export async function createNativeMap({ element, props, emit, signal, bridgeId }
 		signal.removeEventListener('abort', destroy)
 		pending.forEach(call => call.reject(new Error('map destroyed')))
 		pending.clear()
+		if (isAndroid) cancelNativeLayerTouchGesture(placeholder)
 		try { send('mapUnmount') } catch { /* The container may already be gone. */ }
 		placeholder.remove()
 		mapBackground?.release()

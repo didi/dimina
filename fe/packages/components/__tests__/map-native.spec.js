@@ -18,6 +18,29 @@ async function mount() {
 	reply(message)
 	return promise
 }
+function touchInput() {
+	const dispatchTouch = vi.fn()
+	window.DiminaNativeComponentBridge = { dispatchTouch }
+	let hitTarget
+	document.elementFromPoint = () => hitTarget
+	return {
+		fire(target, type, changedTouches, touches, timeStamp = 12) {
+			hitTarget = target
+			const event = new Event(type, { bubbles: true, cancelable: true })
+			Object.defineProperties(event, {
+				changedTouches: { value: changedTouches },
+				touches: { value: touches },
+				timeStamp: { value: timeStamp },
+			})
+			target.dispatchEvent(event)
+			return event
+		},
+		events: () => dispatchTouch.mock.calls.map(([value]) => JSON.parse(value)),
+	}
+}
+function point(identifier, clientX = 30, clientY = 50) {
+	return { identifier, clientX, clientY, pageX: clientX, pageY: clientY }
+}
 function styledMapPage() {
 	const page = document.createElement('div')
 	page.className = 'map-page'
@@ -139,31 +162,94 @@ describe('Android native map composition', () => {
 		expect(await result).toEqual({ scale: 15 })
 		expect(message.body.bridgeId).toBe('page-a')
 	})
-	it('forwards a multi-touch gesture but leaves an overlaid DOM button to the page', async () => {
+	it('forwards a map gesture across element boundaries with original timing and no duplicate moves', async () => {
 		await mount()
-		const dispatchTouch = vi.fn()
-		window.DiminaNativeComponentBridge = { dispatchTouch }
-		let target = document.querySelector('button')
-		document.elementFromPoint = () => target
-		const touch = id => ({ identifier: id, clientX: 30, clientY: 50, pageX: 30, pageY: 50 })
-		const fire = (name, changed, touches) => {
-			const event = new Event(name, { bubbles: true, cancelable: true })
-			Object.defineProperties(event, { changedTouches: { value: changed }, touches: { value: touches } })
-			target.dispatchEvent(event)
-			return event
-		}
-		expect(fire('touchstart', [touch(10)], [touch(10)]).defaultPrevented).toBe(false)
-		expect(dispatchTouch).not.toHaveBeenCalled()
-		target = element.querySelector('embed')
-		expect(fire('touchstart', [touch(10)], [touch(10)]).defaultPrevented).toBe(true)
-		fire('touchstart', [touch(20)], [touch(10), touch(20)])
-		fire('touchmove', [touch(10), touch(20)], [touch(10), touch(20)])
-		fire('touchend', [touch(20)], [touch(10)])
-		fire('touchend', [touch(10)], [])
-		const events = dispatchTouch.mock.calls.map(([value]) => JSON.parse(value))
+		const input = touchInput()
+		const page = document.querySelector('button')
+		const map = element.querySelector('embed')
+		const first = point(10), second = point(20)
+		const moved = [point(10, 20), point(20, 40)]
+		expect(input.fire(map, 'touchstart', [first], [first], 10).defaultPrevented).toBe(true)
+		input.fire(page, 'touchstart', [second], [first, second], 20)
+		input.fire(map, 'touchmove', moved, moved, 30)
+		input.fire(page, 'touchmove', moved, moved, 30)
+		expect(input.fire(page, 'touchcancel', [point(30)], moved, 35).defaultPrevented).toBe(false)
+		input.fire(page, 'touchend', [moved[1]], [moved[0]], 40)
+		input.fire(map, 'touchend', [moved[0]], [], 50)
+		const events = input.events()
 		expect(events.map(event => event.action)).toEqual(['down', 'pointerDown', 'move', 'pointerUp', 'up'])
+		expect(events.map(event => event.eventTime)).toEqual([10, 20, 30, 40, 50])
 		expect(events[2].pointers.map(pointer => pointer.id)).toEqual([0, 1])
-		expect(events.every(event => event.targetType === 'native/map')).toBe(true)
+		for (const event of events) {
+			expect(event).toMatchObject({
+				targetType: 'native/map', dispatchTime: expect.any(Number),
+				dispatchWallTime: expect.any(Number), timeOrigin: performance.timeOrigin,
+			})
+		}
+	})
+	it('leaves a gesture started outside the map with the page when a second finger lands on the map', async () => {
+		await mount()
+		const input = touchInput()
+		const page = document.querySelector('button')
+		const map = element.querySelector('embed')
+		const first = point(10), second = point(20)
+		expect(input.fire(page, 'touchstart', [first], [first]).defaultPrevented).toBe(false)
+		expect(input.fire(map, 'touchstart', [second], [first, second]).defaultPrevented).toBe(false)
+		expect(input.fire(page, 'touchmove', [first], [first, second]).defaultPrevented).toBe(false)
+		input.fire(page, 'touchend', [first], [second])
+		input.fire(map, 'touchend', [second], [])
+		expect(input.events()).toEqual([])
+	})
+	it('recovers when a native placeholder is detached before the browser reports touchend', async () => {
+		await mount()
+		const input = touchInput()
+		const map = element.querySelector('embed')
+		const first = point(10), second = point(20)
+		input.fire(map, 'touchstart', [first], [first])
+		map.remove()
+
+		const page = document.querySelector('button')
+		expect(input.fire(page, 'touchstart', [second], [second]).defaultPrevented).toBe(false)
+		input.fire(page, 'touchend', [second], [])
+		const replacement = map.cloneNode()
+		replacement.dataset.diminaNativeId = 'replacement'
+		element.append(replacement)
+		input.fire(replacement, 'touchstart', [first], [first])
+		input.fire(replacement, 'touchend', [first], [])
+		expect(input.events().map(event => [event.targetId, event.action])).toEqual([
+			[map.dataset.diminaNativeId, 'down'], [map.dataset.diminaNativeId, 'cancel'],
+			['replacement', 'down'], ['replacement', 'up'],
+		])
+	})
+	it('releases active touches when layout hides the map or the adapter is destroyed', async () => {
+		const adapter = await mount()
+		const input = touchInput()
+		const map = element.querySelector('embed')
+		const page = document.querySelector('button')
+		const first = point(10), second = point(20)
+		input.fire(map, 'touchstart', [first], [first])
+		element.parentElement.hidden = true
+		const hide = adapter.update({})
+		reply(sent.at(-1))
+		await hide
+		expect(input.fire(page, 'touchstart', [second], [first, second]).defaultPrevented).toBe(false)
+		input.fire(page, 'touchend', [second], [first])
+		input.fire(map, 'touchend', [first], [])
+
+		element.parentElement.hidden = false
+		const show = adapter.update({})
+		reply(sent.at(-1))
+		await show
+		input.fire(map, 'touchstart', [first], [first])
+		adapter.destroy()
+		expect(input.fire(page, 'touchstart', [second], [second]).defaultPrevented).toBe(false)
+		input.fire(page, 'touchend', [second], [])
+		const events = input.events()
+		expect(events.map(event => event.action)).toEqual(['down', 'cancel', 'down', 'cancel'])
+		for (const event of events.filter(event => event.action === 'cancel')) {
+			expect(event.eventTime).toEqual(expect.any(Number))
+			expect(event.eventTime).toBe(event.dispatchTime)
+		}
 	})
 	it('rejects inflight work and removes subscriptions and the placeholder on disposal', async () => {
 		const adapter = await mount()

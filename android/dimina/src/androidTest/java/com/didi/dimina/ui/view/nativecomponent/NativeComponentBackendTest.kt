@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.PixelCopy
 import android.view.View
@@ -204,6 +205,96 @@ class NativeComponentBackendTest {
                 scenario.onActivity { backend.destroy() }
                 events.forEach { it.recycle() }
             }
+        }
+    }
+
+    private fun withCapturedMapTouches(
+        check: (BackendTestActivity, WebViewUnderlayBackend, List<MotionEvent>) -> Unit,
+    ) {
+        launch().use { scenario ->
+            lateinit var backend: WebViewUnderlayBackend
+            val events = mutableListOf<MotionEvent>()
+            try {
+                scenario.onActivity { activity ->
+                    backend = WebViewUnderlayBackend(activity.web, activity.layer)
+                    val view = View(activity).apply {
+                        setOnTouchListener { _, event ->
+                            events.add(MotionEvent.obtain(event))
+                            true
+                        }
+                    }
+                    backend.attach("shared", "native/map", view) {}
+                    backend.updateLayout("shared", layout(activity))
+                }
+                awaitFrame(scenario)
+                scenario.onActivity { check(it, backend, events) }
+            } finally {
+                scenario.onActivity { backend.destroy() }
+                events.forEach { it.recycle() }
+            }
+        }
+    }
+
+    @Test fun hidingMapAfterPointerUpCancelsOnlyTheRemainingPointer() {
+        withCapturedMapTouches { activity, backend, events ->
+            val mapLayout = layout(activity)
+            assertTrue(backend.dispatchTouch(touch("down")))
+
+            val pointers = JSONArray().put(JSONObject().put("id", 0).put("clientX", 60).put("clientY", 125))
+                .put(JSONObject().put("id", 5).put("clientX", 175).put("clientY", 142))
+            assertTrue(backend.dispatchTouch(touch("pointerDown").put("actionPointerId", 5).put("pointers", pointers)))
+            pointers.getJSONObject(0).put("clientX", 75).put("clientY", 132)
+            assertTrue(backend.dispatchTouch(touch("pointerUp").put("actionPointerId", 5).put("pointers", pointers)))
+            val pointerUp = events.last()
+            assertEquals(2, pointerUp.pointerCount)
+            assertEquals(1, pointerUp.actionIndex)
+
+            activity.layer.translationX = 11f
+            activity.layer.translationY = 13f
+            backend.updateLayout("shared", mapLayout.copy(hidden = true))
+            val cancel = events.last()
+            assertEquals(MotionEvent.ACTION_CANCEL, cancel.actionMasked)
+            assertEquals("Only the still-active finger is canceled", 1, cancel.pointerCount)
+            assertEquals(pointerUp.getPointerId(0), cancel.getPointerId(0))
+            assertEquals(pointerUp.x, cancel.x, 0.01f)
+            assertEquals(pointerUp.y, cancel.y, 0.01f)
+            assertEquals(pointerUp.rawX, cancel.rawX, 0.01f)
+            assertEquals(pointerUp.rawY, cancel.rawY, 0.01f)
+            assertEquals(pointerUp.downTime, cancel.downTime)
+        }
+    }
+
+    @Test fun deferredMapTouchesKeepTheSourceTimingAcrossGestures() {
+        withCapturedMapTouches { _, backend, events ->
+            val sourceWallAtZero = System.currentTimeMillis() - 1_000L
+            fun forward(action: String, eventTime: Long, dispatchTime: Long) {
+                assertTrue(backend.dispatchTouch(touch(action)
+                    .put("eventTime", eventTime)
+                    .put("dispatchTime", dispatchTime)
+                    .put("dispatchWallTime", sourceWallAtZero + dispatchTime)
+                    .put("timeOrigin", sourceWallAtZero)))
+            }
+
+            // All four messages reach the same UI turn after their original dispatch times.
+            forward("down", 120L, 150L)
+            forward("up", 160L, 190L)
+            forward("down", 680L, 710L)
+            forward("up", 740L, 770L)
+
+            val (firstDown, firstUp, secondDown, secondUp) = events
+            assertEquals(40L, firstUp.eventTime - firstDown.eventTime)
+            assertEquals(560L, secondDown.eventTime - firstDown.eventTime)
+            assertEquals(60L, secondUp.eventTime - secondDown.eventTime)
+            assertEquals(firstDown.eventTime, firstDown.downTime)
+            assertEquals(firstDown.downTime, firstUp.downTime)
+            assertEquals(secondDown.eventTime, secondDown.downTime)
+            assertEquals(secondDown.downTime, secondUp.downTime)
+
+            val beforeLegacyDown = SystemClock.uptimeMillis()
+            assertTrue(backend.dispatchTouch(touch("down")))
+            assertTrue("Legacy messages use Android receipt time",
+                events.last().eventTime in beforeLegacyDown..SystemClock.uptimeMillis())
+            assertTrue(backend.dispatchTouch(touch("up")))
         }
     }
 
