@@ -1,5 +1,25 @@
 # Changelog
 
+## [v1.9.3-beta.9] 2026-12-10
+
+### 新增
+
+- Desktop SDK 增加 Intel macOS（x64）运行时构建和发布支持。
+
+### 修复
+
+- 修正 Android 原生地图的触点坐标和事件时间，改善双指及双击缩放。地图隐藏或卸载时取消进行中的手势（#422）。
+- Android 高德地图应用 `minScale` 和 `maxScale` 限制。`regionchange` 开始时区分手势与程序更新，结束时区分拖动、缩放和程序更新。
+
+### 构建工具
+
+- pnpm 更新到 `12.28.0`。Desktop Tests 的安装步骤支持在 registry 请求暂时失败时重试。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.3-beta.9`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 编译器为 `1.4.1`，移动端内置 JSSDK 为 `1.0.98`（`versionCode 99`）。
+
 ## [v1.9.3-beta.8] 2026-12-09
 
 ### 新增
