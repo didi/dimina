@@ -3,6 +3,7 @@ name: Android Tests
 on:
   push:
     paths:
+      - '.github/workflows/android-tests.yml'
       - 'android/**'
       - 'native/media/**'
       - 'examples/miniprogram/base/miniprogram_npm/libpag-miniprogram/index.js'
@@ -10,6 +11,7 @@ on:
       - 'examples/miniprogram/base/pages/libpag/assets/video.pag'
   pull_request:
     paths:
+      - '.github/workflows/android-tests.yml'
       - 'android/**'
       - 'native/media/**'
       - 'examples/miniprogram/base/miniprogram_npm/libpag-miniprogram/index.js'
@@ -32,7 +34,6 @@ jobs:
         with:
           distribution: 'zulu'
           java-version: '17'
-          cache: gradle
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
