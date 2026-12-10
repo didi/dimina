@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import vm from 'node:vm'
 import { SourceMapConsumer } from 'source-map-js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hasModule, modDefine, modRequire } from '../../common/src/core/amd.js'
@@ -59,7 +60,7 @@ describe('mini-program dynamic imports', () => {
 		await build(outputDir, projectDir, false, { sourcemap })
 		const logic = fs.readFileSync(path.join(outputDir, 'main/logic.js'), 'utf8')
 		const state = { executions: 0 }
-		new Function('modDefine', 'state', logic)(modDefine, state)
+		vm.runInNewContext(logic, { modDefine, state })
 		expect(hasModule(`/${root}/lazy/index`)).toBe(true)
 		const page = modRequire(`${root}/home`)
 		expect(page.business).toBe('business require, business binding')
