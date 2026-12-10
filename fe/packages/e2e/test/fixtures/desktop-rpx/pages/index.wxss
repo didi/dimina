@@ -19,3 +19,11 @@ page {
 #literal::before {
   content: "1rpx";
 }
+
+.wxs-variable {
+  --gap: 7px;
+}
+
+.wxs-ltr {
+  direction: ltr;
+}

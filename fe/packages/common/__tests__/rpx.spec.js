@@ -98,6 +98,68 @@ background:URL(")28rpx") url(16rpx); /* 20rpx */ color:#28rpx`)
 		expect(lengths).toEqual(['15px', '14px', '3.733333vw'])
 	})
 
+	it('refreshes rpx when a scrollbar changes the root width without a window resize', () => {
+		const { getPixels, root, view } = createRenderDocument(414, 'Desktop')
+		view.innerWidth = 414
+		const observe = vi.fn()
+		const disconnect = vi.fn()
+		let notify
+		view.ResizeObserver = class {
+			constructor(callback) {
+				notify = callback
+			}
+
+			observe = observe
+			disconnect = disconnect
+		}
+		const frames = new Map()
+		let nextFrame = 0
+		view.requestAnimationFrame = (callback) => {
+			frames.set(++nextFrame, callback)
+			return nextFrame
+		}
+		view.cancelAnimationFrame = id => frames.delete(id)
+		const runFrames = () => {
+			const callbacks = [...frames.values()]
+			frames.clear()
+			for (const callback of callbacks) callback()
+		}
+		const lengths = []
+		const unsubscribe = subscribeRpxPixelConversion(() => lengths.push(transformRpx('250rpx')))
+		enableRpxPixelConversion([250])
+		expect(getPixels(250)).toBe('138px')
+
+		root.clientWidth = 394
+		notify?.()
+		notify?.()
+		expect(frames.size).toBe(1)
+		runFrames()
+		expect(getPixels(250)).toBe('131px')
+		expect(transformRpx('250rpx')).toBe('131px')
+		expect(lengths).toEqual(['138px', '131px'])
+		expect(observe).toHaveBeenCalledExactlyOnceWith(root)
+
+		notify()
+		runFrames()
+		expect(lengths).toEqual(['138px', '131px'])
+		notify()
+		disableRpxPixelConversion()
+		expect(disconnect).toHaveBeenCalledTimes(1)
+		notify()
+		expect(frames.size).toBe(0)
+		expect(getPixels(250)).toBeUndefined()
+
+		enableRpxPixelConversion([250])
+		expect(observe).toHaveBeenCalledTimes(2)
+		root.clientWidth = 414
+		notify()
+		runFrames()
+		expect(getPixels(250)).toBe('138px')
+		expect(lengths).toEqual(['138px', '131px', '33.333333vw', '131px', '138px'])
+		disableRpxPixelConversion()
+		unsubscribe()
+	})
+
 	it('resolves viewport fallbacks and updates the minimum when a hidden frame becomes visible', () => {
 		const { getPixels, root, view } = createRenderDocument(0, 'iPhone')
 		view.innerWidth = 0

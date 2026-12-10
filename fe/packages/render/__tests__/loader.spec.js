@@ -109,7 +109,7 @@ describe('render resource loader', () => {
 		})
 		const existingStyles = new Set(document.head.querySelectorAll('style'))
 		try {
-			await expect(loader.loadResource({
+			const opts = {
 				bridgeId: 'bridge-legacy-style',
 				appId: 'app',
 				pagePath: 'pages/index/index',
@@ -120,7 +120,10 @@ describe('render resource loader', () => {
 					'main/pages_index_index.css': '.copy{width:88.8vw}',
 					'main/pages_index_index.js': '',
 				},
-			})).resolves.toBe(true)
+			}
+			await expect(loader.loadResource(opts)).resolves.toBe(true)
+			expect(loader.activatePageStyles(loader.getReadyPage(opts))).toBe(true)
+			expect(transformRpx('28rpx')).toBe('3.733333vw')
 			expect(window.modRequire).toHaveBeenCalledWith('pages/index/index')
 		}
 		finally {
@@ -130,7 +133,7 @@ describe('render resource loader', () => {
 		}
 	})
 
-	it('replaces managed styles and resets conversion when redirect CSS uses a mixed format', async () => {
+	it('keeps the outgoing styles and conversion until a mixed-format page renders', async () => {
 		const appCss = `:root{${APP_RPX_VALUES_PROPERTY}:enabled 28}`
 		const currentPageCss = `:root{${PAGE_RPX_VALUES_PROPERTY}:enabled 24}.current-page{color:blue}`
 		const legacyPageCss = '.legacy-page{font-size:3.733333vw}'
@@ -139,9 +142,15 @@ describe('render resource loader', () => {
 		document.head.append(runtimeStyle)
 
 		try {
-			await expect(loader.loadResource(inlineResources('current', appCss, currentPageCss))).resolves.toBe(true)
+			const current = inlineResources('current', appCss, currentPageCss)
+			await expect(loader.loadResource(current)).resolves.toBe(true)
+			expect(loader.activatePageStyles(loader.getReadyPage(current))).toBe(true)
 			expect(isRpxPixelConversionEnabled()).toBe(true)
-			await expect(loader.loadResource(inlineResources('legacy', appCss, legacyPageCss))).resolves.toBe(true)
+			const legacy = inlineResources('legacy', appCss, legacyPageCss)
+			await expect(loader.loadResource(legacy)).resolves.toBe(true)
+			expect(isRpxPixelConversionEnabled()).toBe(true)
+			expect(window.getComputedStyle(document.documentElement).getPropertyValue(PAGE_RPX_VALUES_PROPERTY)).toBe('enabled 24')
+			expect(loader.activatePageStyles(loader.getReadyPage(legacy))).toBe(true)
 			expect(transformRpx('28rpx')).toBe('3.733333vw')
 			expect([...document.head.querySelectorAll('style')].map(style => style.textContent)).toEqual([
 				runtimeStyle.textContent, appCss, legacyPageCss,
@@ -160,7 +169,9 @@ describe('render resource loader', () => {
 
 		await expect(loader.loadResource(inlineResources('retry', appCss, pageCss))).resolves.toBe(false)
 		expect(document.head.querySelectorAll('style')).toHaveLength(0)
-		await expect(loader.loadResource(inlineResources('retry', '', ''))).resolves.toBe(true)
+		const retry = inlineResources('retry', '', '')
+		await expect(loader.loadResource(retry)).resolves.toBe(true)
+		expect(loader.activatePageStyles(loader.getReadyPage(retry))).toBe(true)
 		expect(transformRpx('28rpx')).toBe('3.733333vw')
 	})
 
@@ -171,7 +182,9 @@ describe('render resource loader', () => {
 		const rootStyle = document.documentElement.style
 		vi.spyOn(console, 'error').mockImplementation(() => {})
 
-		await expect(loader.loadResource(inlineResources('current', appCss, currentCss))).resolves.toBe(true)
+		const current = inlineResources('current', appCss, currentCss)
+		await expect(loader.loadResource(current)).resolves.toBe(true)
+		expect(loader.activatePageStyles(loader.getReadyPage(current))).toBe(true)
 		const previousValue = rootStyle.getPropertyValue(rpxVariableName(24))
 		expect(previousValue).toMatch(/px$/)
 		window.modRequire.mockImplementationOnce(() => { throw new Error('replacement failed') })
@@ -180,6 +193,20 @@ describe('render resource loader', () => {
 		expect([...document.head.querySelectorAll('style')].map(style => style.textContent)).toEqual([appCss, currentCss])
 		expect(rootStyle.getPropertyValue(rpxVariableName(24))).toBe(previousValue)
 		expect(rootStyle.getPropertyValue(rpxVariableName(16))).toBe('')
+	})
+
+	it('discards a ready page superseded before first render', async () => {
+		const previousLoad = inlineResources('same', '.previous{color:blue}', '')
+		await expect(loader.loadResource(previousLoad)).resolves.toBe(true)
+		const previousPage = loader.getReadyPage(previousLoad)
+		const currentLoad = { ...inlineResources('same', '.current{color:green}', ''), resourceLoadId: 'new-load-id' }
+		await expect(loader.loadResource(currentLoad)).resolves.toBe(true)
+		expect(loader.getReadyPage(previousLoad)).toBeUndefined()
+		expect(loader.activatePageStyles(previousPage)).toBe(false)
+		expect(loader.activatePageStyles(loader.getReadyPage(currentLoad))).toBe(true)
+		expect([...document.head.querySelectorAll('style')].map(style => style.textContent)).toEqual([
+			'.current{color:green}', '',
+		])
 	})
 
 	it('drops nodes and ignores events from a superseded load', async () => {

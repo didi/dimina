@@ -1,6 +1,6 @@
-import { CANVAS_CONTRACT_CHANGE_EVENT, CANVAS_OWNER_PROP } from '@dimina/common'
+import { CANVAS_CONTRACT_CHANGE_EVENT, CANVAS_OWNER_PROP, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxVariableName } from '@dimina/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, provide, resolveComponent, resolveDirective, Suspense, withDirectives } from 'vue'
+import { createApp, h, nextTick, onBeforeUnmount, onMounted, provide, resolveComponent, resolveDirective, Suspense, withDirectives } from 'vue'
 import Canvas from '../../components/src/component/canvas/Canvas.vue'
 import { createMiniProgramSlots } from '../src/core/slots'
 
@@ -144,6 +144,67 @@ describe('runtime template components', () => {
 		})
 
 		runtime.app.unmount()
+	})
+
+	it('switches page styles and rpx values after outgoing Vue unmount and before incoming mount', async () => {
+		const loader = (await import('../src/core/loader.js')).default
+		const message = (await import('../src/core/message.js')).default
+		window.DiminaRenderBridge = { publish: vi.fn(), invoke: vi.fn() }
+		message.init()
+		window.modRequire = vi.fn()
+		const page = (path, value) => ({
+			bridgeId: 'reused-bridge',
+			resourceLoadId: `load-${path}`,
+			pagePath: path,
+			appId: 'app',
+			root: 'main',
+			baseUrl: '/',
+			resourceContents: {
+				'main/app.css': `:root{${APP_RPX_VALUES_PROPERTY}:enabled}`,
+				[`main/${path}.css`]: `:root{${PAGE_RPX_VALUES_PROPERTY}:enabled ${value}}`,
+				[`main/${path}.js`]: '',
+			},
+		})
+		const outgoing = page('old', 24)
+		const incoming = page('new', 16)
+		const state = () => [
+			window.getComputedStyle(document.documentElement).getPropertyValue(PAGE_RPX_VALUES_PROPERTY),
+			!!document.documentElement.style.getPropertyValue(rpxVariableName(24)),
+			!!document.documentElement.style.getPropertyValue(rpxVariableName(16)),
+		]
+		const states = []
+		try {
+			await expect(loader.loadResource(outgoing)).resolves.toBe(true)
+			expect(loader.activatePageStyles(loader.getReadyPage(outgoing))).toBe(true)
+			runtime.app = createApp({
+				setup() {
+					onBeforeUnmount(() => states.push(['unmount', ...state()]))
+					return () => h('main', 'outgoing')
+				},
+			})
+			runtime.app.mount(document.body)
+			await expect(loader.loadResource(incoming)).resolves.toBe(true)
+			expect(state()).toEqual(['enabled 24', true, false])
+			vi.spyOn(runtime, 'makeOptions').mockReturnValue({
+				app: {
+					setup() {
+						onMounted(() => states.push(['mount', ...state()]))
+						return () => h('main', 'incoming')
+					},
+				},
+			})
+			runtime.firstRender({ ...incoming, pageLoad: loader.getReadyPage(incoming) })
+			expect(states).toEqual([
+				['unmount', 'enabled 24', true, false],
+				['mount', 'enabled 16', false, true],
+			])
+		}
+		finally {
+			runtime.app?.unmount()
+			runtime.app = null
+			await loader.loadResource({ runtimeType: 'game' })
+			delete window.modRequire
+		}
 	})
 
 	it('reconstructs collapsed component roots in exparser bubble order', () => {

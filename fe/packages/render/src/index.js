@@ -52,7 +52,9 @@ class Render {
 
 		// 数据初始化消息
 		this.message.on('firstRender', (msg) => {
-			const { bridgeId, pageId, pagePath, initialProps, query } = msg
+			const { bridgeId, pageId, pagePath, initialProps, query, resourceLoadId } = msg
+			const pageLoad = loader.getReadyPage(msg)
+			if (!pageLoad) return
 
 			const componentStyleIsolations = loader.setInitialData(initialProps)
 			runtime.firstRender({
@@ -60,6 +62,8 @@ class Render {
 				pageId,
 				bridgeId,
 				query,
+				resourceLoadId,
+				pageLoad,
 				componentStyleIsolations,
 			})
 		})

@@ -5,6 +5,7 @@ Page({
 		style: 'width: 24rpx',
 		wxsStyle: '',
 		wxsStep: '',
+		laterPhysicalMargin: '',
 		windowWidth: 0,
 	},
 	updateStyle() {
@@ -15,6 +16,9 @@ Page({
 	},
 	clearWxsOverride() {
 		this.setData({ wxsStyle: 'width: 20px', wxsStep: 'clear' })
+	},
+	setLaterPhysicalMargin() {
+		this.setData({ laterPhysicalMargin: 'margin-left: 20rpx', wxsStep: 'physical' })
 	},
 	onResize({ size }) {
 		this.setData({ windowWidth: size.windowWidth })

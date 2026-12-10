@@ -32,7 +32,29 @@
       target.setStyle({ width: width + 'rpx' });
     }
   }
-  module.exports = { setMargin: setMargin, setLeftMargin: setLeftMargin, applyWidths: applyWidths };
+  function setVariableMargins(event, owner) {
+    owner.selectComponent('#wxs-variable-string').setStyle('margin:var(--gap);width:24rpx');
+    owner.selectComponent('#wxs-variable-object').setStyle({ margin: 'calc(var(--gap) + 10rpx)' });
+  }
+  function setVariableLeftMargin(event, owner) {
+    owner.selectComponent('#wxs-variable-object').setStyle({ marginLeft: '20px' });
+  }
+  function setEarlyLogicalMargin(event, owner) {
+    owner.selectComponent('#wxs-logical-first').setStyle({ 'margin-inline-start': '30rpx' });
+  }
+  function setLaterLogicalMargins(event, owner) {
+    owner.selectComponent('#wxs-logical-later').setStyle({ 'margin-inline-start': '30rpx' });
+    owner.selectComponent('#wxs-logical-important').setStyle({ 'margin-inline-start': '30rpx' });
+  }
+  module.exports = {
+    setMargin: setMargin,
+    setLeftMargin: setLeftMargin,
+    applyWidths: applyWidths,
+    setVariableMargins: setVariableMargins,
+    setVariableLeftMargin: setVariableLeftMargin,
+    setEarlyLogicalMargin: setEarlyLogicalMargin,
+    setLaterLogicalMargins: setLaterLogicalMargins
+  };
 </wxs>
 <view id="wxs-probe" style="{{wxsStyle}}">WXS probe</view>
 <view id="wxs-step">{{wxsStep}}</view>
@@ -42,3 +64,15 @@
 <button bindtap="{{rpx.setLeftMargin}}">Set WXS left margin</button>
 <view id="wxs-value">WXS widths</view>
 <button bindtap="{{rpx.applyWidths}}">Apply WXS widths</button>
+<view id="wxs-variable-string" class="wxs-variable">String style</view>
+<view id="wxs-variable-object" class="wxs-variable" style="{{wxsStyle}}">Object style</view>
+<button bindtap="{{rpx.setVariableMargins}}">Set variable margins</button>
+<button bindtap="{{rpx.setVariableLeftMargin}}">Set variable left margin</button>
+<view class="wxs-ltr">
+  <view id="wxs-logical-later" style="margin-left: 20rpx">Later logical margin</view>
+  <view id="wxs-logical-first" style="{{laterPhysicalMargin}}">Earlier logical margin</view>
+  <view id="wxs-logical-important" style="margin-left: 20rpx !important">Important physical margin</view>
+</view>
+<button bindtap="{{rpx.setEarlyLogicalMargin}}">Set early logical margin</button>
+<button bindtap="setLaterPhysicalMargin">Set later physical margin</button>
+<button bindtap="{{rpx.setLaterLogicalMargins}}">Set later logical margins</button>

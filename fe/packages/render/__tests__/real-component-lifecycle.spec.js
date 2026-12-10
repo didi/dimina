@@ -47,7 +47,7 @@ describe('compiled page lifecycle with repeated real components', () => {
 		vi.spyOn(console, 'log').mockImplementation(() => {})
 	})
 
-	afterEach(() => {
+	afterEach(async () => {
 		renderRuntime?.app?.unmount()
 		if (serviceRuntime) {
 			serviceRuntime.instances = {}
@@ -57,6 +57,7 @@ describe('compiled page lifecycle with repeated real components', () => {
 			serviceLoader.staticModules = {}
 		}
 		if (renderLoader) {
+			await renderLoader.loadResource({ runtimeType: 'game' })
 			renderLoader.staticModules = {}
 		}
 		delete globalThis.__realComponentLifecycleLogs
@@ -267,9 +268,12 @@ describe('compiled page lifecycle with repeated real components', () => {
 			expect(module, `missing compiled logic module ${modulePath}`).toBeDefined()
 			evaluateLogicModule(module)
 		}
-		modRequire(pagePath)
-
 		const bridgeId = 'bridge-real-lifecycle'
+		const filename = pagePath.replaceAll('/', '_')
+		await expect(renderLoader.loadResource({
+			bridgeId, appId: bridgeId, pagePath, root: 'main', baseUrl: '/',
+			resourceContents: { 'main/app.css': '', [`main/${filename}.css`]: '', [`main/${filename}.js`]: '' },
+		})).resolves.toBe(true)
 		globalThis.DiminaServiceBridge.onMessage({ type: 'pageShow', body: { bridgeId } })
 		globalThis.DiminaServiceBridge.onMessage({
 			type: 'resourceLoaded',

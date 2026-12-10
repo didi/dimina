@@ -77,6 +77,27 @@ function updateStaticStyles(state) {
 	}
 }
 
+function refreshViewport(state) {
+	if (!state.enabled || !readViewport(state)) return
+	updateStaticStyles(state)
+	state.events.dispatchEvent(new Event('change'))
+}
+
+function observeRootSize(state) {
+	const { view } = state
+	if (typeof view.ResizeObserver !== 'function') return
+	state.rootObserver ??= new view.ResizeObserver(() => {
+		if (!state.enabled || state.viewportFrame !== undefined) return
+		// Perform style writes outside ResizeObserver delivery to avoid a resize loop.
+		state.viewportFrame = view.requestAnimationFrame(() => {
+			state.viewportFrame = undefined
+			refreshViewport(state)
+		})
+	})
+	// Scrollbars can change the root's layout width without firing window.resize.
+	state.rootObserver.observe(view.document.documentElement)
+}
+
 function getOrCreateRpxPixelState() {
 	const doc = globalThis.document
 	const view = doc?.defaultView
@@ -94,11 +115,7 @@ function getOrCreateRpxPixelState() {
 			width: 0,
 		}
 		doc[rpxPixelState] = state
-		view.addEventListener('resize', () => {
-			if (!state.enabled || !readViewport(state)) return
-			updateStaticStyles(state)
-			state.events.dispatchEvent(new Event('change'))
-		})
+		view.addEventListener('resize', () => refreshViewport(state))
 	}
 	return state
 }
@@ -113,11 +130,12 @@ export function enableRpxPixelConversion(values = []) {
 		if (!staticValues.has(value)) style.removeProperty(rpxVariableName(value))
 	}
 	const viewportChanged = readViewport(state)
-	const changed = !state.enabled || viewportChanged
+	const wasEnabled = state.enabled
 	state.enabled = true
 	state.staticValues = staticValues
 	updateStaticStyles(state)
-	if (changed) state.events.dispatchEvent(new Event('change'))
+	if (!wasEnabled) observeRootSize(state)
+	if (!wasEnabled || viewportChanged) state.events.dispatchEvent(new Event('change'))
 }
 
 export function disableRpxPixelConversion() {
@@ -130,6 +148,11 @@ export function disableRpxPixelConversion() {
 	}
 	state.staticValues.clear()
 	state.enabled = false
+	state.rootObserver?.disconnect()
+	if (state.viewportFrame !== undefined) {
+		state.view.cancelAnimationFrame(state.viewportFrame)
+		state.viewportFrame = undefined
+	}
 	state.events.dispatchEvent(new Event('change'))
 }
 

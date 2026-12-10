@@ -834,7 +834,7 @@ class Runtime {
 	 * @param {*} opts
 	 */
 	firstRender(opts) {
-		const { bridgeId, pagePath, pageId, query, resourceLoadId, componentStyleIsolations } = opts
+		const { bridgeId, pagePath, pageId, query, resourceLoadId, componentStyleIsolations, pageLoad } = opts
 		this.bridgeId = bridgeId
 		this.templateComponentRegistries = new Map()
 
@@ -850,6 +850,7 @@ class Runtime {
 		if (this.app != null) {
 			this.app.unmount()
 		}
+		if (pageLoad && !loader.activatePageStyles(pageLoad)) return
 		this.app = createApp(options.app)
 		const runtimeRef = this
 		this.app.config.globalProperties.$syncModel = function (path, value) {

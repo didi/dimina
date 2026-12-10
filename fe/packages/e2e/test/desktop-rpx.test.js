@@ -164,3 +164,63 @@ test('applies distinct WXS dimension values without retaining them on the root',
 		assert.deepEqual(await readValue(), { width: '90px', rootValues: initial.rootValues })
 	})
 })
+
+test('preserves WXS shorthand margins with CSS variables on resize', async () => {
+	await withResizableMiniProgram(async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const readStyles = () => frame.locator('#wxs-variable-string').evaluate((element) => {
+			const stringStyle = getComputedStyle(element)
+			const objectStyle = getComputedStyle(document.getElementById('wxs-variable-object'))
+			return {
+				stringMargin: stringStyle.marginTop,
+				stringWidth: stringStyle.width,
+				objectMargin: objectStyle.marginTop,
+				objectLeft: objectStyle.marginLeft,
+			}
+		})
+
+		await frame.getByRole('button', { name: 'Set variable margins' }).click()
+		const initial = { stringMargin: '7px', stringWidth: '13px', objectMargin: '12px', objectLeft: '12px' }
+		assert.deepEqual(await readStyles(), initial)
+		await frame.getByRole('button', { name: 'Override left margin' }).click()
+		await frame.locator('#wxs-step').filter({ hasText: /^override$/ }).waitFor()
+		assert.deepEqual(await readStyles(), { ...initial, objectLeft: '20px' })
+		await page.setViewportSize({ width: 500, height: 900 })
+		await frame.locator('#window-width').filter({ hasText: /^500$/ }).waitFor()
+		const resized = { stringMargin: '7px', stringWidth: '16px', objectMargin: '13px', objectLeft: '20px' }
+		assert.deepEqual(await readStyles(), resized)
+
+		await frame.getByRole('button', { name: 'Clear left margin' }).click()
+		await frame.locator('#wxs-step').filter({ hasText: /^clear$/ }).waitFor()
+		assert.deepEqual(await readStyles(), { ...resized, objectLeft: '13px' })
+
+		await frame.getByRole('button', { name: 'Set variable left margin' }).click()
+		await page.setViewportSize({ width: 414, height: 736 })
+		await frame.locator('#window-width').filter({ hasText: /^414$/ }).waitFor()
+		assert.deepEqual(await readStyles(), { ...initial, objectLeft: '20px' })
+	})
+})
+
+test('preserves logical and physical inline margin cascade on resize', async () => {
+	await withResizableMiniProgram(async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const readMargins = () => frame.locator('#wxs-logical-later').evaluate((element) => {
+			const marginLeft = id => getComputedStyle(document.getElementById(id)).marginLeft
+			return {
+				laterLogical: getComputedStyle(element).marginLeft,
+				laterPhysical: marginLeft('wxs-logical-first'),
+				importantPhysical: marginLeft('wxs-logical-important'),
+			}
+		})
+
+		await frame.getByRole('button', { name: 'Set early logical margin' }).click()
+		assert.deepEqual(await readMargins(), { laterLogical: '11px', laterPhysical: '16px', importantPhysical: '11px' })
+		await frame.getByRole('button', { name: 'Set later physical margin' }).click()
+		await frame.locator('#wxs-step').filter({ hasText: /^physical$/ }).waitFor()
+		await frame.getByRole('button', { name: 'Set later logical margins' }).click()
+		assert.deepEqual(await readMargins(), { laterLogical: '16px', laterPhysical: '11px', importantPhysical: '11px' })
+		await page.setViewportSize({ width: 500, height: 900 })
+		await frame.locator('#window-width').filter({ hasText: /^500$/ }).waitFor()
+		assert.deepEqual(await readMargins(), { laterLogical: '20px', laterPhysical: '13px', importantPhysical: '13px' })
+	})
+})

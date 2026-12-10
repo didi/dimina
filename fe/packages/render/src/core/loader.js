@@ -2,8 +2,13 @@ import { disableRpxPixelConversion, enableRpxPixelConversion, APP_RPX_VALUES_PRO
 import message from './message'
 import { Module } from './module'
 
-function setStylesActive(styles, active) {
-	for (const style of styles) style.media = active ? '' : 'not all'
+function activateStyles(styles) {
+	for (const style of styles) {
+		const media = style.sheet?.media
+		// In WebKit, changing only the link attribute takes effect after this task.
+		if (media) media.mediaText = ''
+		else style.media = ''
+	}
 }
 
 function readRpxValues() {
@@ -11,11 +16,6 @@ function readRpxValues() {
 	const [appFormat, ...appValues] = rootStyle.getPropertyValue(APP_RPX_VALUES_PROPERTY).trim().split(/\s+/)
 	const [pageFormat, ...pageValues] = rootStyle.getPropertyValue(PAGE_RPX_VALUES_PROPERTY).trim().split(/\s+/)
 	return appFormat === 'enabled' && pageFormat === appFormat ? appValues.concat(pageValues).map(Number) : null
-}
-
-function setRpxValues(values) {
-	if (values === null) disableRpxPixelConversion()
-	else enableRpxPixelConversion(values)
 }
 
 function appendExternalResource(element, signal, failureMessage) {
@@ -43,8 +43,8 @@ class Loader {
 	constructor() {
 		this.staticModules = {}
 		this.pendingLoad = null
+		this.readyPage = null
 		this.activeStyles = []
-		this.activeRpxValues = null
 	}
 
 	async loadResource(opts) {
@@ -56,10 +56,13 @@ class Loader {
 			for (const style of styles) style.remove()
 			script?.remove()
 		}
+		if (this.readyPage) {
+			for (const style of this.readyPage.styles) style.remove()
+			this.readyPage = null
+		}
 		if (runtimeType === 'game') {
 			for (const style of this.activeStyles) style.remove()
 			this.activeStyles = []
-			this.activeRpxValues = null
 			disableRpxPixelConversion()
 			this.reportResourceLoaded({ bridgeId, resourceLoadId })
 			return true
@@ -78,31 +81,25 @@ class Loader {
 			this.loadScriptFile(viewResourcePath, resourceContents?.[`${root}/${filename}.js`], load),
 		])
 		if (this.pendingLoad !== load) return false
-		this.pendingLoad = null
 		load.script?.remove()
 
 		const errors = results
 			.filter(result => result.status === 'rejected')
 			.map(result => result.reason instanceof Error ? result.reason.message : String(result.reason))
 		if (errors.length) {
+			this.pendingLoad = null
 			for (const style of load.styles) style.remove()
 			this.reportResourceLoadFailed({ bridgeId, pagePath, errors, resourceLoadId })
 			return false
 		}
 
-		// Redirects can reuse the document. Only the incoming pair can contribute its format markers.
-		setStylesActive(this.activeStyles, false)
-		setStylesActive(load.styles, true)
-		let rpxValues
 		try {
-			rpxValues = readRpxValues()
-			setRpxValues(rpxValues)
 			window.modRequire(pagePath)
 		}
 		catch (error) {
+			if (this.pendingLoad !== load) return false
+			this.pendingLoad = null
 			for (const style of load.styles) style.remove()
-			setStylesActive(this.activeStyles, true)
-			setRpxValues(this.activeRpxValues)
 			this.reportResourceLoadFailed({
 				bridgeId,
 				pagePath,
@@ -112,10 +109,29 @@ class Loader {
 			return false
 		}
 
-		for (const style of this.activeStyles) style.remove()
-		this.activeStyles = load.styles
-		this.activeRpxValues = rpxValues
+		if (this.pendingLoad !== load) return false
+		this.pendingLoad = null
+		this.readyPage = { bridgeId, pagePath, resourceLoadId, styles: load.styles }
 		this.reportResourceLoaded({ bridgeId, resourceLoadId })
+		return true
+	}
+
+	getReadyPage({ bridgeId, pagePath, resourceLoadId }) {
+		const page = this.readyPage
+		if (page && page.bridgeId === bridgeId && page.pagePath === pagePath
+			&& (page.resourceLoadId ?? null) === (resourceLoadId ?? null)) return page
+	}
+
+	activatePageStyles(page) {
+		if (!page || this.readyPage !== page) return false
+		this.readyPage = null
+		// The outgoing view has unmounted, so only the incoming pair can contribute format markers.
+		for (const style of this.activeStyles) style.remove()
+		this.activeStyles = page.styles
+		activateStyles(this.activeStyles)
+		const values = readRpxValues()
+		if (values === null) disableRpxPixelConversion()
+		else enableRpxPixelConversion(values)
 		return true
 	}
 

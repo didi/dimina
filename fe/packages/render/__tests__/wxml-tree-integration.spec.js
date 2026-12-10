@@ -42,11 +42,14 @@ beforeEach(() => {
 	vi.spyOn(console, 'log').mockImplementation(() => {})
 })
 
-afterEach(() => {
+afterEach(async () => {
 	render?.app?.unmount()
 	if (service) { service.instances = {}; service.pageStates.clear(); service.wxmlTrees.clear() }
 	if (serviceLoader) serviceLoader.staticModules = {}
-	if (renderLoader) renderLoader.staticModules = {}
+	if (renderLoader) {
+		await renderLoader.loadResource({ runtimeType: 'game' })
+		renderLoader.staticModules = {}
+	}
 	if (previousTarget === undefined) delete process.env.TARGET_PATH
 	else process.env.TARGET_PATH = previousTarget
 	if (project) fs.rmSync(project, { recursive: true, force: true })
@@ -91,7 +94,11 @@ async function openPage(pagePath, bridgeId, componentPaths) {
 	for (const modulePath of [...componentPaths, pagePath]) {
 		vm.runInThisContext(logic.find(module => module.path === modulePath).code)
 	}
-	modRequire(pagePath)
+	const filename = pagePath.replaceAll('/', '_')
+	await expect(renderLoader.loadResource({
+		bridgeId, appId: bridgeId, pagePath, root: 'main', baseUrl: '/',
+		resourceContents: { 'main/app.css': '', [`main/${filename}.css`]: '', [`main/${filename}.js`]: '' },
+	})).resolves.toBe(true)
 	globalThis.DiminaServiceBridge.onMessage({ type: 'pageShow', body: { bridgeId } })
 	globalThis.DiminaServiceBridge.onMessage({ type: 'resourceLoaded', body: { bridgeId, pagePath, query: {} } })
 	await vi.waitFor(() => expect(service.getPageState(bridgeId).ready).toBe(true))
