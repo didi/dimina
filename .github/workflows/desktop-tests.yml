@@ -48,6 +48,8 @@ jobs:
             qt_arch: ''
           - runner: macos-15
             qt_arch: clang_64
+          - runner: macos-15-intel
+            qt_arch: clang_64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:

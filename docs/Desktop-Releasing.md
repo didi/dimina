@@ -13,7 +13,7 @@
 | NuGet | `Dimina.Desktop` |
 | GitHub Release | 各平台完整 SDK 包、上述调用库制品及 `SHA256SUMS-desktop.txt` |
 
-运行时在目标系统原生构建，macOS 仅发布 ARM64，Windows 和 Linux 发布 x64、ARM64。GitHub Release 中的 SDK 包命名为 `dimina-desktop-sdk-{version}-{os}-{arch}.tar.gz`，Windows 使用 `.zip`；架构名称为 `amd64` 或 `arm64`。
+运行时在目标系统原生构建，macOS、Windows 和 Linux 均发布 x64 和 ARM64。GitHub Release 中的 SDK 包命名为 `dimina-desktop-sdk-{version}-{os}-{arch}.tar.gz`，Windows 使用 `.zip`。Intel Mac 对应 `darwin-amd64`，Apple Silicon 对应 `darwin-arm64`。
 
 每个 SDK 包包含 `runtime/`、Node 调用库、Qt CMake 源码、.NET 项目、Tauri 插件和许可证。macOS 压缩包保留完整 `.app`、符号链接和可执行权限；Windows/Linux 按运行时的安装文件清单收集依赖，避免把中间安装包重复打进去。`version.json` 记录版本与目标平台。
 
@@ -47,7 +47,7 @@
 
 ## 发布前验证
 
-日常分支推送和 PR 会触发 [Desktop Tests](../.github/workflows/desktop-tests.yml)，也可在 Actions 中手动运行。它在 Windows 2025 x64、Ubuntu 24.04 x64、macOS 15 ARM64 上分别执行，无需发布凭据。正式发布复用同一测试流程，全部通过后才会上传制品。
+日常分支推送和 PR 会触发 [Desktop Tests](../.github/workflows/desktop-tests.yml)，也可在 Actions 中手动运行。测试在 Windows 2025 x64、Ubuntu 24.04 x64、macOS 15 ARM64 和 macOS 15 Intel x64 上执行，无需发布凭据。正式发布复用同一测试流程，全部通过后才会上传制品。
 
 | 范围 | CI 执行内容 |
 | --- | --- |
@@ -61,7 +61,7 @@
 
 - Node 和 Rust SDK 用例共用可跨平台编译的测试运行时，Windows 不再跳过进程协议测试；但测试运行时不创建 WebView 窗口，不代替真实桌面运行时的界面验收。
 - 相机扫描、真实 BLE 连接、系统权限弹窗、窗口视觉与焦点行为，仍需目标设备或具备对应硬件的 runner 验证。
-- 三系统测试日志保存在 `test-results-desktop-*` Actions artifacts；发布构建覆盖 macOS ARM64 以及 Windows、Linux 的 x64 / ARM64。
+- 各环境的测试日志保存在 `test-results-desktop-*` Actions artifacts。
 
 ### `dry_run` 预演
 
@@ -75,9 +75,9 @@
 ## 正式发布与重试
 
 - **触发方式**：推送 `v1.2.3` 或 `v1.2.3-beta.1` 格式的标签会由主 Release 流程自动发布；也可针对已有标签手动运行 **Desktop SDK Release** 并将 `dry_run` 设为 `false`。
-- **发布顺序与标签规则**：等待所有 SDK 检查和五个平台构建通过后，先上传 GitHub Release 附件，再分别发布各 registry 的调用库。稳定版使用 npm `latest` 标签；预发布版使用 `next` 并在 GitHub Release 标为 prerelease。不接受 SemVer build metadata（`+...`），避免各 registry 版本规范化歧义。
+- **发布顺序与标签规则**：等待所有 SDK 检查和六组运行时构建通过后，先上传 GitHub Release 附件，再分别发布各 registry 的调用库。稳定版使用 npm `latest` 标签；预发布版使用 `next` 并在 GitHub Release 标为 prerelease。不接受 SemVer build metadata（`+...`），避免各 registry 版本规范化歧义。
 - **失败重试策略**：优先使用 **Re-run failed jobs** 复用本次已验证的构建产物。已有 GitHub 附件、npm 包或 Cargo 包仅在校验和一致时跳过，内容冲突会失败而不覆盖；NuGet 通过 `--skip-duplicate` 跳过已发布版本。完整重跑会重新构建运行时并可能产生不同校验和；若需变更已发布内容，应升级版本号。
-- **修改工作流后的重试**：补齐信任配置后可直接重跑失败任务；若修改了工作流本身，应从包含修改的分支手动启动 **Desktop SDK Release** 并指定原 `release_tag`（旧运行的重试仍使用原工作流定义）。
+- **修改工作流后的重试**：补齐信任配置后可直接重跑失败任务。若修改了工作流本身，应从包含修改的分支手动启动 **Desktop SDK Release** 并指定原 `release_tag`。运行时从该标签构建，打包平台清单和校验规则来自手动启动的工作流版本。
 - **部分失败处理**：各 registry 独立发布，无法跨服务原子提交；某渠道失败后可单独补跑对应任务，仅附件成功时也可直接下载 SDK 包中的调用库接入。`SHA256SUMS-desktop.txt` 仅覆盖桌面附件，不替换其他平台的校验文件。
 
 ## 集成产品签名
