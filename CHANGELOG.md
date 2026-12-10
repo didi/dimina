@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.9.3-beta.11] 2026-12-10
+
+### 修复
+
+- 修复 Android 启动或恢复小程序时，旧任务中无法解析的 `Parcelable` 参数导致启动失败的问题。恢复时跳过损坏的任务，Activity 收到无效的 `onNewIntent` 时保留当前页面和 Intent。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.3-beta.11`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+
 ## [v1.9.3-beta.10] 2026-12-10
 
 ### 新增
