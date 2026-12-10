@@ -1,0 +1,45 @@
+fe/packages/render/src/core/loader.js
+  bea23aa168a4cabe 1,37-43
+fe/packages/e2e/test/fixtures/desktop-rpx/pages/index.wxml
+  bea23aa168a4cabe 1-15
+fe/packages/e2e/test/desktop-rpx.test.js
+  bea23aa168a4cabe 1-106
+fe/packages/compiler/__tests__/style-sourcemap.spec.js
+  bea23aa168a4cabe 6,91,93,137
+fe/packages/compiler/__tests__/mini-game.spec.js
+  bea23aa168a4cabe 49
+fe/packages/common/src/core/rpx.js
+  bea23aa168a4cabe 1-99
+fe/packages/common/src/index.js
+  bea23aa168a4cabe 40-50
+fe/packages/common/__tests__/rpx.spec.js
+  bea23aa168a4cabe 1-71
+fe/packages/compiler/src/core/style-compiler.js
+  bea23aa168a4cabe 10-11,145-147,502
+fe/packages/render/__tests__/loader.spec.js
+  bea23aa168a4cabe 1,86-113
+fe/packages/common/src/core/utils.js
+  bea23aa168a4cabe 1-2,419
+fe/packages/compiler/__tests__/style-compiler.spec.js
+  bea23aa168a4cabe 5,210-211,214-248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "760ef82a75483d52757f4f33d3162dd1b479d52d",
+  "prompts": {
+    "bea23aa168a4cabe": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25e86-5760-7b73-8a58-79d85c9aa54a",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 683,
+      "total_deletions": 87,
+      "accepted_lines": 604,
+      "overriden_lines": 0
+    }
+  }
+}
