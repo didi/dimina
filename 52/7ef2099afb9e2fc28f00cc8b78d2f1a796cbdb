@@ -1,0 +1,41 @@
+fe/packages/service/__tests__/router.spec.js
+  edc741d872a0c40d 43-51
+harmony/dimina/src/main/ets/Service/DMPWorker.ets
+  edc741d872a0c40d 110-116,118-119,122,125
+shared/jssdk/config.json
+  edc741d872a0c40d 2-3
+harmony/scripts/ext-bridge-worker.test.mjs
+  edc741d872a0c40d 1-61
+fe/packages/service/src/api/common/index.js
+  edc741d872a0c40d 80-81,84,91-92,208
+fe/packages/service/__tests__/synchronous-api.spec.js
+  edc741d872a0c40d 20-36
+fe/packages/service/__tests__/system-info.spec.js
+  edc741d872a0c40d 17,100-126
+fe/packages/service/src/core/synchronous-api.js
+  edc741d872a0c40d 6-10,19,24,27-28
+fe/packages/container-sdk/__tests__/container-register-api.spec.ts
+  edc741d872a0c40d 3,96-120
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  edc741d872a0c40d 808,813-817,826-827
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "527ef2099afb9e2fc28f00cc8b78d2f1a796cbdb",
+  "prompts": {
+    "edc741d872a0c40d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f23-7744-71c3-be1f-187f69423abc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 6239,
+      "total_deletions": 5742,
+      "accepted_lines": 1736,
+      "overriden_lines": 0
+    }
+  }
+}
