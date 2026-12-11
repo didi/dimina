@@ -1,5 +1,33 @@
 # Changelog
 
+## [v1.9.3] 2026-12-11
+
+### 新增
+
+- HarmonyOS 支持由宿主拦截 `wx.request`、上传、下载和 WebSocket，统一校验目标地址并注入请求头。WebSocket 拦截需由宿主提供可校验 TLS 并拒绝重定向的传输工厂（#426）。
+- Desktop SDK 支持 Intel macOS（x64）。桌面小程序默认使用 414×736 的逻辑视口，可通过 `resizable: true` 让页面随窗口大小重排（#421）。
+- `navigateTo` 支持 `EventChannel`。`request` 和 `downloadFile` 支持取消传输及响应头事件，并分别支持分块数据和下载进度。
+- `wx.showModal` 支持可编辑文本，新增导航栏加载提示、离开页面前确认和批量存储 API。常用表单组件支持 `model:*` 双向绑定。
+- 地图增加选点和地面覆盖物能力（#409）。
+
+### 修复
+
+- Android、iOS、HarmonyOS 和 Web 按指定模块与事件分发 `wx.extBridge` 调用，即使扩展事件与内置 API 同名，也能触发宿主回调。普通 API 可继续传入业务字段 `module`（#428）。
+- 修复 `switchTab` 后页面栈与可见状态不同步的问题，保留 Tab 加载过程中继续打开的页面（#427）。
+- 修复桌面 `rpx` 在固定及可调整视口中的换算，并适配 WXSS 和内联样式。修复隐藏 TabBar 后的空间占用，以及桌面状态栏、胶囊和顶部输入区域的布局（#419、#420、#423）。
+- 修复 Android 因旧任务中的 `Parcelable` 参数无法解析而启动失败的问题，改善原生 TabBar 的文本裁切和地图的背景、缩放与手势处理（#422、#424）。
+- 修复 uni-app Vue 2 小程序的 `$root` 渲染及逻辑层启动问题，修复动态 `styleIsolation`、`SelectorQuery.in()` 作用域及组件事件归属（#415 至 #418）。
+- 移动端 JSSDK 包仅包含运行时入口及其依赖。
+
+### 依赖更新
+
+- Android 和 HarmonyOS 的 QuickJS 更新至上游提交 `1febd3c`，同步更新调试器与 HarmonyOS 桥接补丁。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 统一升级到 `1.9.3`。HarmonyOS 高德地图扩展与核心 SDK 使用相同版本。
+- 编译器为 `1.4.2`，移动端内置 JSSDK 为 `1.0.103`（`versionCode 104`）。启用新版 `rpx` 换算或动态 `styleIsolation` 时需使用新版 DMCC 重新编译小程序。
+
 ## [v1.9.3-beta.11] 2026-12-10
 
 ### 修复

@@ -1,5 +1,14 @@
 # Changelog
 
+## [v1.9.3] 2026-12-11
+
+- 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3`。
+- 支持宿主校验 `wx.request`、上传、下载和 WebSocket 的目标地址并注入请求头。WebSocket 拦截需由宿主提供可校验 TLS 并拒绝重定向的传输工厂（#426）。
+- 修复 `wx.extBridge` 的同名事件分发，普通 API 可继续使用业务字段 `module`（#428）。
+- `navigateTo` 支持 `EventChannel`。`request` 和 `downloadFile` 支持取消传输及响应头事件，并分别支持分块数据和下载进度。
+- QuickJS 更新至上游提交 `1febd3c`，同步更新调试器与 HarmonyOS 桥接补丁。
+- 内置 JSSDK 更新到 `1.0.103`（`versionCode 104`），涵盖 Tab 页面栈、组件样式隔离及事件归属修复（#416、#418、#427）。
+
 ## [v1.9.3-beta.11] 2026-12-10
 
 - 核心 SDK 和高德地图扩展模块同步升级到 `1.9.3-beta.11`。
