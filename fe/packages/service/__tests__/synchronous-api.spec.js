@@ -17,6 +17,23 @@ describe('desktop Worker synchronous API transport', () => {
 		configure()
 		expect(invokeSynchronousAPI({ ...message, body: { name: 'getStorage' } })).toEqual({ handled: false })
 	})
+
+	it('keeps module-qualified events off the synchronous host transport', () => {
+		configure()
+		const xhr = vi.fn(class {
+			status = 200
+			responseText = '{"value":"built-in"}'
+			open() {}
+			setRequestHeader() {}
+			send() {}
+		})
+		vi.stubGlobal('XMLHttpRequest', xhr)
+		expect(invokeSynchronousAPI({
+			...message,
+			body: { name: 'getStorageSync', params: { module: 'TestStorageModule', data: {} } },
+		})).toEqual({ handled: false })
+		expect(xhr).not.toHaveBeenCalled()
+	})
 	it('returns the host result before the caller continues', () => {
 		configure()
 		const open = vi.fn()

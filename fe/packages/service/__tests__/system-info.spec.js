@@ -14,6 +14,7 @@ import {
 	offMenuButtonBoundingClientRectWeightChange,
 	onMenuButtonBoundingClientRectWeightChange,
 } from '../src/api/core/ui/menu/index.js'
+import { extBridge } from '../src/api/core/ext/index.js'
 
 describe('system info api', () => {
 	afterEach(() => {
@@ -94,6 +95,35 @@ describe('system info api', () => {
 		expect(getWindowInfo()).toEqual({ windowWidth: 375, safeArea: { top: 20 } })
 		expect(getAppBaseInfo()).toEqual({ host: { appId: 'host-app' } })
 		expect(getDeviceInfo()).toEqual({ brand: 'original' })
+	})
+
+	it.each(['success', 'fail'])('routes an extension getDeviceInfo to the host and delivers %s', (outcome) => {
+		hostEnv.init({ systemInfo: { brand: 'cached-device' } })
+		const invoke = vi.fn()
+		vi.stubGlobal('DiminaServiceBridge', { ...globalThis.DiminaServiceBridge, invoke })
+		const callbacks = { success: vi.fn(), fail: vi.fn(), complete: vi.fn() }
+		const payload = { errMsg: `custom-device:${outcome}` }
+		invoke.mockImplementation(({ body }) => {
+			expect(body.name).toBe('getDeviceInfo')
+			expect(body.params).toMatchObject({ module: 'TestDeviceModule', data: { detail: true } })
+			callbackRegistry.invoke(body.params[outcome], payload)
+			callbackRegistry.invoke(body.params.complete, payload)
+			for (const key of Object.keys(callbacks)) callbackRegistry.remove(body.params[key])
+		})
+
+		try {
+			const result = extBridge({ module: 'TestDeviceModule', event: 'getDeviceInfo', data: { detail: true }, ...callbacks })
+			expect(invoke).toHaveBeenCalledOnce()
+			expect(result).toBeUndefined()
+			expect(callbacks[outcome]).toHaveBeenCalledExactlyOnceWith(payload)
+			expect(callbacks[outcome === 'success' ? 'fail' : 'success']).not.toHaveBeenCalled()
+			expect(callbacks.complete).toHaveBeenCalledExactlyOnceWith(payload)
+			expect(getDeviceInfo()).toEqual({ brand: 'cached-device' })
+			expect(invoke).toHaveBeenCalledOnce()
+		}
+		finally {
+			vi.unstubAllGlobals()
+		}
 	})
 
 	it('updates host geometry and notifies menu rect listeners', () => {

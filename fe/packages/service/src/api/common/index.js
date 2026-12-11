@@ -77,18 +77,19 @@ const backgroundControlApis = new Set([
 ])
 
 function invokeMessage(name, params, target) {
-	if (backgroundControlApis.has(name)) {
+	const isBuiltIn = params?.module === undefined
+	if (isBuiltIn && backgroundControlApis.has(name)) {
 		for (const key of ['success', 'fail', 'complete']) callback.allowInBackground(params?.[key])
 	}
-	const systemInfoPage = name === 'getSystemInfo' || name === 'getSystemInfoAsync' ? hostEnv.getPageId() : undefined
+	const systemInfoPage = isBuiltIn && (name === 'getSystemInfo' || name === 'getSystemInfoAsync') ? hostEnv.getPageId() : undefined
 	const msg = {
 		type: 'invokeAPI',
 		target,
 		body: {
 			name,
 			// Retained contexts and queries keep their owner after another page opens.
-			bridgeId: name === 'mapContext' ? params.mapBridgeId
-				: name === 'selectorQuery' ? params.selectorBridgeId : systemInfoPage ?? router.getPageInfo().id,
+			bridgeId: isBuiltIn && name === 'mapContext' ? params.mapBridgeId
+				: isBuiltIn && name === 'selectorQuery' ? params.selectorBridgeId : systemInfoPage ?? router.getPageInfo().id,
 			params,
 		},
 	}
@@ -204,7 +205,7 @@ function canPairSettlers({ success, fail, keep, evtId }) {
 
 export function invokeAPI(name, data, target = 'container', allowPromise = true) {
 	const resolveFromHostEnv = hostEnvResolvers[name]
-	if (target === 'container' && resolveFromHostEnv) {
+	if (target === 'container' && data?.module === undefined && resolveFromHostEnv) {
 		const cachedValue = resolveFromHostEnv()
 		if (cachedValue) {
 			return cachedValue

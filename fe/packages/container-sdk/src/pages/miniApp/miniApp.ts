@@ -805,11 +805,16 @@ export class MiniApp {
 	}
 
 	/**
-	 * 按名称调用 API：自定义注册 → 内置方法 → 第三方扩展路由。
+	 * 显式指定模块的调用优先进入该扩展模块，其余调用按 API 名称查找。
 	 * callerBridge 为发起调用的页面 bridge，供 hideHomeButton 这类作用于
 	 * 「调用页自身」的 API 定位页面。
 	 */
 	invokeApi(name: string, params?: Record<string, unknown>, callerBridge?: Bridge): void {
+		if (params?.module !== undefined) {
+			this._handleExtCall(name, params as ExtCallParams)
+			return
+		}
+
 		const handler = this.apiRegistry[name]
 		if (handler) {
 			handler.call(this, params, callerBridge)
@@ -818,9 +823,8 @@ export class MiniApp {
 			// 按字符串名字动态派发到内置 API 方法，编译期无法收敛成方法名联合类型。
 			(this as unknown as Record<string, (params?: unknown, callerBridge?: Bridge) => void>)[name](params, callerBridge)
 		}
-		else if (params?.module !== undefined || params?.evtId !== undefined) {
-			// 扩展调用必须携带明确的协议标记，不能仅凭 success 判断，
-			// 否则未实现的普通回调 API 会被误判为 extOnBridge。
+		else if (params?.evtId !== undefined) {
+			// 仅将带订阅标记的请求交给扩展订阅路由。
 			this._handleExtCall(name, params as ExtCallParams)
 		}
 		else {

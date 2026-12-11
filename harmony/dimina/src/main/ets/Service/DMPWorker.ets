@@ -107,20 +107,22 @@ const serviceToContainer = (t: number, wid: number, msg: string | object, ab: Ar
     if (target === 'container' && type === 'invokeAPI') {
       const methodName: string = body['name'];
       const moduleName = 'DMPContainerBridgesModule';
+      const rawParams: DMPBridgeParams | null | undefined = body['params'];
+      const mapParams = typeof rawParams === 'object' && rawParams !== null
+        ? DMPMap.createFromObject(rawParams as Object) : undefined;
+      const requestedModule = mapParams?.getString('module');
+      // Custom modules are registered on the main thread, even if their event matches a Worker API.
+      const isCustomModule = typeof requestedModule === 'string' && requestedModule.length > 0 &&
+        requestedModule !== moduleName && requestedModule !== 'DMServiceBridgeModule' && requestedModule !== 'DMWebViewBridgeModule';
       // Worker-owned APIs must participate in capability checks as well as dispatch.
-      if (methodName === 'canIUse' && typeof body['params'] === 'string' &&
-        workerModuleManager?.getModuleObjectByMethodNameAndModuleName(body['params'], moduleName)) {
+      if (methodName === 'canIUse' && typeof rawParams === 'string' &&
+        workerModuleManager?.getModuleObjectByMethodNameAndModuleName(rawParams, moduleName)) {
         return true;
       }
-      let obj = workerModuleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName)
-      // DMPLogger.d(Tags.JS_ENGINE, `worker methodName: ${methodName}`)
+      const obj = isCustomModule ? null : workerModuleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName);
 
       if (obj) {
-        const rawParams: DMPBridgeParams | null | undefined = body['params'];
-        let params: DMPBridgeParams = new Object();
-        if (rawParams !== undefined && rawParams !== null) {
-          params = typeof rawParams === 'object' ? DMPMap.createFromObject(rawParams as Object) : rawParams;
-        }
+        const params: DMPBridgeParams = mapParams ?? rawParams ?? new Object();
         const generation = diagnosticsGeneration;
         const callId = generation !== undefined ? `worker-${diagnosticsWorkerId}-${++diagnosticCallNumber}` : '';
         const bridgeId = generation !== undefined && body['bridgeId'] !== undefined ? String(body['bridgeId']) : undefined;

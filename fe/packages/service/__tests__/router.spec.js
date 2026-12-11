@@ -40,4 +40,13 @@ describe('router page removal', () => {
 			body: expect.objectContaining({ bridgeId: currentBridgeId }),
 		}))
 	})
+
+	it('uses the calling page for extension events named like retained API contexts', () => {
+		router.push({ id: currentBridgeId }, stackId)
+		globalThis.DiminaServiceBridge.invoke = vi.fn()
+		extBridge({ module: 'TestHostModule', event: 'mapContext' })
+		expect(globalThis.DiminaServiceBridge.invoke).toHaveBeenCalledWith(expect.objectContaining({
+			body: expect.objectContaining({ name: 'mapContext', bridgeId: currentBridgeId }),
+		}))
+	})
 })

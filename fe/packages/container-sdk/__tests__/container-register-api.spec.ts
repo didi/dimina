@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createContainer } from '../src/index.js'
+import type { ExtModuleHandler } from '../src/types.js'
 import { FakeWorker, resetFakeWorker } from './fixtures/fake-worker.js'
 import { installFetchMock } from './fixtures/mock-fetch.js'
 
@@ -90,6 +91,33 @@ describe('createContainer().registerApi 容器级 API 注册', () => {
 
 		expect(handler).toHaveBeenCalledTimes(1)
 		expect(builtinSpy).not.toHaveBeenCalled()
+	}, 10000)
+
+	it.each([false, true])('routes an explicit extension call past a same-named API (registered API: %s)', async (registerApi) => {
+		const container = createContainer({ mount })
+		const handler = vi.fn()
+		if (registerApi) container.registerApi('getNetworkType', handler)
+		const extension = vi.fn<ExtModuleHandler>(({ success }) => success?.({ source: 'extension' }))
+		container.registerExtModule('NetworkDiagnostics', extension)
+		const miniApp = await container.openApp({ appId: 'wx-explicit-extension', path: 'pages/index/index' })
+		const builtin = vi.spyOn(miniApp, 'getNetworkType')
+
+		miniApp.invokeApi('getNetworkType', {
+			module: 'NetworkDiagnostics',
+			data: { probe: true },
+			success: 'extension-success',
+			fail: 'extension-fail',
+			complete: 'extension-complete',
+		})
+
+		expect(extension).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+			event: 'getNetworkType',
+			data: { probe: true },
+		}))
+		expect(handler).not.toHaveBeenCalled()
+		expect(builtin).not.toHaveBeenCalled()
+		expect((await waitForTriggerCallback(0, 'extension-success')).body.args).toEqual({ source: 'extension' })
+		expect((await waitForTriggerCallback(0, 'extension-complete')).body.args).toEqual({ source: 'extension' })
 	}, 10000)
 
 	// 契约 4：实例级优先。宿主又调用了 miniApp.registerApi（后写）时，该实例上以实例级为准。
