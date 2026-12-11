@@ -238,7 +238,7 @@ export class DMPAppManager {
   }
 
   appWithConfig(appConfig: DMPAppConfig): DMPApp {
-    DMPLogger.d(Tags.LAUNCH, "appWithConfig config=" + JSON.stringify(appConfig))
+    DMPLogger.d(Tags.LAUNCH, "appWithConfig appId=" + appConfig.appId)
     let exitApp: DMPApp | null = this.existApp(appConfig.appId)
     if (exitApp != null) {
       DMPLogger.i(Tags.LAUNCH, "appWithConfig return exist DMPApp")

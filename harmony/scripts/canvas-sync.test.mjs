@@ -111,6 +111,7 @@ function wrapperFixture() {
   const barrier = load('Service/DMPWorkerFlushBarrier.ets', {})
   const { DMPWorkerWrapper } = load('Service/DMPWorkerWrapper.ets', {
     '../EventTrack/DMPRuntimeDiagnostics': { DMPRuntimeDiagnostics: {} },
+    '../HttpManager/DMPNetworkInterceptor': {},
     '@kit.ArkTS': { worker: { ThreadWorker: Worker }, util: { TextDecoder: { create: () => ({ decodeToString: bytes => new TextDecoder().decode(bytes) }) } } },
     '../DApp/DMPAppManager': { DMPAppManager: { sharedInstance: () => ({ getApp: () => ({ render: { canvasNodeSync: async (body, deadline) => { calls.push(body.toJSON()); deadlines.push(deadline); return '{"queries":{"location":2}}' } } }) }) } },
     '../Utils/DMPMap': { DMPMap }, '../DApp/DMPApp': {}, '../EventTrack/DMPLogger': { DMPLogger: noLog },

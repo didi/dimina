@@ -1,4 +1,7 @@
 
+import { DMPNetworkInterceptor } from '../../HttpManager/DMPNetworkInterceptor';
+import { DMPSocketTransportFactory } from '../../Bridges/Network/DMPWebSocketManager';
+
 export enum DMPLaunchType {
   OnLine = 0,
   GiftUrl = 1,
@@ -25,6 +28,9 @@ export class DMPAppConfig {
   appId: string = ''
   appBundlePath?: string;
   userAgent?: string;
+  networkInterceptor?: DMPNetworkInterceptor;
+  /** For intercepted WebSocket connections. The transport must reject redirects and validate TLS. */
+  networkWebSocketTransportFactory?: DMPSocketTransportFactory;
   ravenID?: string;
   packageConfigBusinessParams?: Map<string, string>;
   launchAppType: DMPLaunchType = DMPLaunchType.OnLine;

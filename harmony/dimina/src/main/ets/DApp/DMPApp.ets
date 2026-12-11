@@ -34,7 +34,8 @@ import { DRouter } from '../Navigator/DRouter'
 import { DMPAppLifecycle } from './DMPAppLifecycle'
 import { DMPDeviceUtil } from '../Utils/DMPDeviceUtils'
 import { DMPRemoteUpdateManager } from '../Bundle/DMPRemoteUpdateManager'
-import { DMPWebSocketManager } from '../Bridges/Network/DMPWebSocketManager'
+import { DMPSocketTransportFactory, DMPWebSocketManager } from '../Bridges/Network/DMPWebSocketManager'
+import { DMPNetworkInterceptor } from '../HttpManager/DMPNetworkInterceptor'
 import { DMPAppModuleManagerLifecycle } from '../Bridges/DMPAppModuleManagerLifecycle'
 import { DMPAppRuntimeLifecycle } from './utils/DMPAppRuntimeLifecycle'
 import { DMPAppVisibilityLedger } from './utils/DMPAppVisibilityLedger'
@@ -52,6 +53,8 @@ export interface DMPAppInitOptions {
 export class DMPApp {
   appIndex: number;
   appConfig: DMPAppConfig
+  readonly networkInterceptor?: DMPNetworkInterceptor;
+  readonly networkWebSocketTransportFactory?: DMPSocketTransportFactory;
   customConfig: DMPCustomConfig = new DMPCustomConfig();
   private onUpdateResults: DMPBundleUpdateCallback[] = []
   private _container: DMPContainer = new DMPContainer(this)
@@ -92,12 +95,14 @@ export class DMPApp {
   constructor(appConfig: DMPAppConfig, appIndex: number) {
     this.appIndex = appIndex;
     this.appConfig = appConfig
+    this.networkInterceptor = appConfig.networkInterceptor;
+    this.networkWebSocketTransportFactory = appConfig.networkWebSocketTransportFactory;
     CanvasExportJobRegistry.activate(this.appConfig.appId, this.canvasExportOwner)
     this._appModuleManagerLifecycle = new DMPAppModuleManagerLifecycle(
       new DMPAppModuleManager(this),
       (): DMPAppModuleManager => new DMPAppModuleManager(this)
     )
-    this._service = new DMPService(this.appIndex, this.appConfig)
+    this._service = new DMPService(this.appIndex, this.appConfig, this.networkInterceptor)
     this._bundleManager = new DMPBundleManager(this);
   }
 
@@ -310,7 +315,7 @@ export class DMPApp {
     // destroyEngine disposes app-scoped native listeners. A cold restart must use a fresh bridge
     // module graph; the lifecycle also replays host ext modules registered on this DMPApp.
     this._appModuleManagerLifecycle.rebuild()
-    this._service = new DMPService(this.appIndex, this.appConfig);
+    this._service = new DMPService(this.appIndex, this.appConfig, this.networkInterceptor);
     this._render = new DMPRender(this);
     this._container = new DMPContainer(this);
     this._navigatorManager = new DMPNavigatorManager(this);

@@ -6,6 +6,7 @@ import { DMPContainerBridgesModuleFile } from './DMPContainerBridgesModule+File'
 import { DMPContainerBridgesModuleVideoDecoder } from './DMPContainerBridgesModule+VideoDecoder';
 import { DMPModuleManager } from './DMPModuleManager';
 import { WorkerAppData } from '../Service/DMPSendableObjects';
+import { DMPNetworkRequestResolver } from '../HttpManager/DMPHttp';
 
 export class DMPWorkerModuleManager extends DMPModuleManager {
   exportModules: Map<string, DMPExportModule>;
@@ -14,13 +15,13 @@ export class DMPWorkerModuleManager extends DMPModuleManager {
   private httpModule: DMPContainerBridgesModuleHttp;
   private videoDecoderModule: DMPContainerBridgesModuleVideoDecoder;
 
-  constructor(app: WorkerAppData) {
+  constructor(app: WorkerAppData, interceptNetworkRequest?: DMPNetworkRequestResolver) {
     super();
     this.app = app;
     this.exportModules = new Map();
     const module = new DMPExportModule('DMPContainerBridgesModule', 'DMPContainerBridgesModule')
     this.exportModules['DMPContainerBridgesModule'] = module
-    this.httpModule = new DMPContainerBridgesModuleHttp(app)
+    this.httpModule = new DMPContainerBridgesModuleHttp(app, interceptNetworkRequest)
     this.registerModule(this.httpModule)
     this.registerModule(new DMPContainerBridgesModuleStorage(app))
     this.fileModule = new DMPContainerBridgesModuleFile(app)

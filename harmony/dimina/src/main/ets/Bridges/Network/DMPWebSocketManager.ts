@@ -14,6 +14,7 @@ import { webSocket } from '@kit.NetworkKit';
 import { AsyncCallback, BusinessError, Callback, ErrorCallback } from '@kit.BasicServicesKit';
 import { DMPMap } from '../../Utils/DMPMap';
 import { DMPBridgeCallback, DMPBridgeCallbackType } from '../DMPTSUtil';
+import { DMPNetworkInterceptor, interceptNetworkRequest } from '../../HttpManager/DMPNetworkInterceptor';
 
 // 注意：本文件是 .ts（不是 .ets），因此不能直接 import 任何 .ets 文件
 // （ArkTS 工程规则："Importing ArkTS files in JS and TS files is forbidden"）。
@@ -272,6 +273,7 @@ export interface DMPSocketTransport {
   off(type: 'headerReceive'): void;
 }
 
+/** Intercepted connections require a fresh client that validates TLS and never follows a redirect. */
 export type DMPSocketTransportFactory = () => DMPSocketTransport;
 
 function defaultTransportFactory(): DMPSocketTransport {
@@ -662,6 +664,7 @@ class DMPSocketListeners {
 class DMPSocketEntry {
   socketId: string = '';
   transport: DMPSocketTransport | null = null;
+  intercepted: boolean = false;
   state: DMPSocketState = DMPSocketState.CREATED;
   opened: boolean = false;
   errorEmitted: boolean = false;
@@ -827,7 +830,8 @@ export class DMPWebSocketManager {
 
   /** ---------------- connectSocket ---------------- */
 
-  connectSocket(appId: string, appIndex: number, appVersion: string, params: DMPMap, callback: DMPBridgeCallback): void {
+  connectSocket(appId: string, appIndex: number, appVersion: string, params: DMPMap, callback: DMPBridgeCallback,
+    interceptor?: DMPNetworkInterceptor, interceptedTransportFactory?: DMPSocketTransportFactory): void {
     this.attachOwner(appId, appIndex); // 自愈：resetAndStartDimina 不会重建桥模块实例
     const owner = this.getOrCreateOwner(appId);
 
@@ -885,6 +889,28 @@ export class DMPWebSocketManager {
     }
     // 容器自己的 Referer：调用方传的那份已经在校验里被丢掉了，这里补上固定值。
     headerResult.value.set('Referer', DMPWebSocketValidation.refererValue(appId, appVersion));
+    let transportFactory = this.transportFactory;
+    if (interceptor !== undefined) {
+      const approved = interceptNetworkRequest(interceptor, {
+        api: 'connectSocket', url: urlResult.rawUrl, method: 'GET',
+        headers: this.buildOutgoingHeaderObject(headerResult.value),
+      });
+      if (!approved) {
+        invokeFail(callback, 'connectSocket:fail blocked by host network policy');
+        return;
+      }
+      if (this.owners.get(appId) !== owner || owner.backgrounded) {
+        invokeFail(callback, 'connectSocket:fail interrupted');
+        return;
+      }
+      // NetworkKit can follow redirects during the handshake and has no option to turn this off.
+      if (!interceptedTransportFactory) {
+        invokeFail(callback, 'connectSocket:fail redirect-safe transport required');
+        return;
+      }
+      headerResult.value = new Map(Object.entries(approved.headers));
+      transportFactory = interceptedTransportFactory;
+    }
 
     // 9. 校验全过：登记条目（CREATED）、绑定 legacy、启动 connectTimer、立即 success，
     //    拨号通过微任务排队（best-effort 的同 tick 竞态取消窗口）。
@@ -893,6 +919,7 @@ export class DMPWebSocketManager {
     this.clearTerminalReplay(owner, socketId);
     const entry = new DMPSocketEntry();
     entry.socketId = socketId;
+    entry.intercepted = interceptor !== undefined;
     owner.sockets.set(socketId, entry);
 
     // 多连接下的全局绑定细节未由微信公开文档定义。Dimina 保持确定性路由：全局入口接受
@@ -914,7 +941,11 @@ export class DMPWebSocketManager {
       if (entry.cancelled) {
         return; // CREATED 期已被 close 抢占，拨号任务放弃，不碰网络
       }
-      this.dial(owner, entry, urlResult, headerResult.value, protocolsResult.value);
+      try {
+        this.dial(owner, entry, urlResult, headerResult.value, protocolsResult.value, transportFactory);
+      } catch (_) {
+        this.handleTransportError(owner, entry, null);
+      }
     });
   }
 
@@ -1263,8 +1294,8 @@ export class DMPWebSocketManager {
   /** ---------------- 拨号与事件回调 ---------------- */
 
   private dial(owner: DMPOwnerState, entry: DMPSocketEntry, urlResult: DMPWebSocketValidation.UrlValidationResult,
-    headers: Map<string, string>, protocols: string[]): void {
-    if (owner.sockets.get(entry.socketId) !== entry) {
+    headers: Map<string, string>, protocols: string[], transportFactory: DMPSocketTransportFactory): void {
+    if (this.owners.get(owner.appId) !== owner || owner.sockets.get(entry.socketId) !== entry) {
       return; // 理论上不会发生（cancelled 分支已在上层拦下），防御
     }
     // 只记 scheme 与 host：查询串里常常带鉴权 token，而设备日志是可导出的。另外两端在这条
@@ -1272,7 +1303,11 @@ export class DMPWebSocketManager {
     this.productionLogger.d('Bridge',
       `DMPWebSocketManager dial socketId=${entry.socketId} target=${urlResult.scheme}://${urlResult.host}`);
     entry.state = DMPSocketState.CONNECTING;
-    const transport = this.transportFactory();
+    const transport = transportFactory();
+    if (owner.sockets.get(entry.socketId) !== entry) {
+      transport.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {});
+      return;
+    }
     entry.transport = transport;
 
     const headerObj = this.buildOutgoingHeaderObject(headers);
@@ -1432,6 +1467,13 @@ export class DMPWebSocketManager {
       // open/message/close/error/headerReceive 五个闭包，闭包里捕获了 owner 和 entry，
       // 反复连接失败就会一直攒着不放，迟到的回调也还会进老闭包。
       this.detachTransport(entry);
+      if (entry.intercepted) {
+        try {
+          entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {});
+        } catch (_) {
+          // A failed close cannot suppress the handshake error.
+        }
+      }
       this.dispatchEvent(owner, entry, 'error', { errMsg: msg });
       return;
     }
@@ -1482,9 +1524,7 @@ export class DMPWebSocketManager {
    * 传输层错误 → errMsg 的唯一转换点（调用点只有 handleTransportError 与 handleClose）。
    *
    * errMsg 是给小程序**判定**用的契约文本，只能由本文件这几个固定英文串构成：底层原始
-   * 消息随平台与系统语言变，既不能拼进 errMsg，也不能拿来做分类——拿英文关键词去匹配
-   * 一句本地化描述，等于让「选哪条固定串」由设备语言决定，契约同样不成立。原始消息与
-   * 错误码只进日志。
+   * 消息随平台与系统语言变，也可能包含握手信息。日志只记录结构化错误码。
    *
    * 分类**只看** `BusinessError.code` 这类结构化信息，零文案匹配：认得出超时码就报
    * 超时，其余（含 code 缺失）一律落通用兜底串。措辞识别哪怕锚定成整串也留着一个洞
@@ -1493,12 +1533,10 @@ export class DMPWebSocketManager {
    * 结构化事实、天生与语言无关，传输层再报一次超时的边际价值不值得留这个分类器。
    */
   private normalizeConnectErrorMessage(err: BusinessError | null): string {
-    const raw = err?.message ?? '';
     // 底层不一定真的给了 code（类型上必填，运行时可能缺）；-1 表示「没有可用的结构化信息」。
     const rawCode: number | undefined = err ? err.code : undefined;
     const code = typeof rawCode === 'number' ? rawCode : -1;
-    this.productionLogger.e('Bridge',
-      `DMPWebSocketManager transport error: code=${code} message=${raw}`);
+    this.productionLogger.e('Bridge', `DMPWebSocketManager transport error: code=${code}`);
     if (TRANSPORT_TIMEOUT_ERROR_CODES.has(code)) {
       return TIMED_OUT_ERR_MSG;
     }

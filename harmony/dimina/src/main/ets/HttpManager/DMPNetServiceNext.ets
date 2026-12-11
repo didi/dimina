@@ -25,6 +25,7 @@ export class DMPNetServiceNext {
     }
     const body = ['GET', 'HEAD'].includes(method) ? undefined : this.requestBody();
     const option: DMPRequestOption = {
+      api: 'request',
       url: this.params.url,
       methodType: method as http.RequestMethod,
       body,

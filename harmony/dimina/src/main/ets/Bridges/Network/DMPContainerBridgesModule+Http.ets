@@ -1,6 +1,6 @@
 
 import { DMPNetServiceNext } from '../../HttpManager/DMPNetServiceNext';
-import { DMPHttpTransfer, responseCookies } from '../../HttpManager/DMPHttp';
+import { DMPHttpTransfer, DMPNetworkRequestResolver, responseCookies } from '../../HttpManager/DMPHttp';
 import { HTTP_NETWORK_TASK_API_NAMES } from './DMPHttpApiNames';
 import { DMPContainerBridgesModule } from '../DMPContainerBridgesModule';
 import { DMPBridgeCallback, DMPBridgeCallbackType } from '../DMPTSUtil';
@@ -12,6 +12,8 @@ import { DMPMap } from '@didi-dimina/dimina/ets/Utils/DMPMap';
 import { DMPContextUtils } from '../../Utils/DMPContextUtils';
 import { DMPFileUrlConvertor, DMPVirtualFileConfig } from '../../Bundle/Util/DMPFileUrlConvertor';
 import { DMPFilePathResolver } from '../../Bundle/Util/DMPFilePathResolver';
+import { DMPFileManager } from '../../Bundle/Util/DMPFileManager';
+import { WorkerAppData } from '../../Service/DMPSendableObjects';
 
 const TASK_ID = '__diminaTaskId';
 const TASK_EVENT = '__diminaTaskEvent';
@@ -19,9 +21,13 @@ const MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024;
 
 export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
   private networkTasks: Map<string, DMPHttpTransfer> = new Map();
-  private uploadTasks: Map<string, http.HttpRequest> = new Map();
-  private uploadCallbacks: Map<string, DMPBridgeCallback> = new Map();
-  private settledUploadTasks: Set<string> = new Set();
+  private uploadTasks: Map<string, DMPHttpTransfer> = new Map();
+  private interceptor?: DMPNetworkRequestResolver;
+
+  constructor(app: WorkerAppData, interceptNetworkRequest?: DMPNetworkRequestResolver) {
+    super(app);
+    this.interceptor = interceptNetworkRequest;
+  }
 
   getExportMethods(): string[] {
     return [...HTTP_NETWORK_TASK_API_NAMES, 'uploadFile', 'uploadFileTaskAbort'];
@@ -29,8 +35,10 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
 
   request(data: DMPMap, callback: DMPBridgeCallback) {
     const service = new DMPNetServiceNext(data, this.appData.appId, this.appData.jsAppVersion);
-    if (data.getString(TASK_ID)) {
+    const taskId = data.getString(TASK_ID);
+    if (taskId || this.interceptor) {
       this.runNetworkTask('request', data, callback, (transport: DMPHttpTransfer): Promise<DMPMap> => {
+        if (!taskId) return service.request(transport);
         const onHeaders = (header: object): void => this.emitTaskHeaders(data, callback, header);
         const onChunk = data.getBoolean('enableChunked') === true ? (chunk: ArrayBuffer): void => {
           const encoded = new util.Base64Helper().encodeToStringSync(new Uint8Array(chunk));
@@ -84,7 +92,7 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
   }
 
   downloadFile(data: DMPMap, callback: DMPBridgeCallback) {
-    if (data.getString(TASK_ID)) {
+    if (data.getString(TASK_ID) || this.interceptor) {
       this.runNetworkTask('downloadFile', data, callback, (transport: DMPHttpTransfer): Promise<DMPMap> => {
         return this.streamDownload(data, callback, transport);
       });
@@ -130,11 +138,14 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
     const tasks = Array.from(this.networkTasks.values());
     this.networkTasks.clear();
     tasks.forEach((task: DMPHttpTransfer) => task.cancel());
+    const uploads = Array.from(this.uploadTasks.values());
+    this.uploadTasks.clear();
+    uploads.forEach((task: DMPHttpTransfer) => task.cancel());
   }
 
   private async runNetworkTask(name: string, data: DMPMap, callback: DMPBridgeCallback,
     run: (transport: DMPHttpTransfer) => Promise<DMPMap>): Promise<void> {
-    const id = data.getString(TASK_ID) ?? '';
+    const id = data.getString(TASK_ID) || util.generateRandomUUID();
     if (this.networkTasks.has(id)) {
       this.invokeFailureCallback(callback, null, `${name}:fail duplicate task`);
       return;
@@ -143,7 +154,7 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
     let result: DMPMap | undefined;
     let failure: string = '';
     try {
-      transport = new DMPHttpTransfer();
+      transport = new DMPHttpTransfer(this.interceptor);
       this.networkTasks.set(id, transport);
       result = await run(transport);
     } catch (error) {
@@ -180,19 +191,23 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
     const token = util.generateRandomUUID();
     const fileName = `${token}.${this.safeExtension(url, 'tmp')}`;
     const tempFilePath = `${DMPVirtualFileConfig.getPrefix()}tmp/downloadFile/${fileName}`;
-    if (!filePath) DMPFilePathResolver.ensureDirectory(`${DMPFilePathResolver.tempRoot(appId)}/downloadFile`);
-    const destination = DMPFilePathResolver.resolve(filePath || tempFilePath, appId);
-    if (fs.accessSync(destination) && fs.statSync(destination).isDirectory()) throw new Error('invalid filePath');
-    const stagePath = `${destination}.part-${token}`;
     const requestedTimeout = data.getNumber('timeout') ?? 60000;
     const timeout = requestedTimeout > 0 ? requestedTimeout : 60000;
     const header = new DMPMap(data.getObject('header'));
-    let file: fs.File | undefined = fs.openSync(stagePath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.NOFOLLOW);
-    const fd = file.fd;
+    let destination = '';
+    let stagePath = '';
+    let file: fs.File | undefined;
+    const prepare = (): void => {
+      if (!filePath) DMPFilePathResolver.ensureDirectory(`${DMPFilePathResolver.tempRoot(appId)}/downloadFile`);
+      destination = DMPFilePathResolver.resolve(filePath || tempFilePath, appId);
+      if (fs.accessSync(destination) && fs.statSync(destination).isDirectory()) throw new Error('invalid filePath');
+      stagePath = `${destination}.part-${token}`;
+      file = fs.openSync(stagePath, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.NOFOLLOW);
+    };
     const cleanup = (): void => {
       try { if (file) fs.closeSync(file); } catch (_) { /* Preserve the transport error. */ }
       file = undefined;
-      try { if (fs.accessSync(stagePath)) fs.unlinkSync(stagePath); } catch (_) { /* Best-effort cleanup on I/O errors. */ }
+      try { if (stagePath && fs.accessSync(stagePath)) fs.unlinkSync(stagePath); } catch (_) { /* Best-effort cleanup. */ }
     };
     // Worker teardown can terminate this thread before the download promise runs its finally handler.
     transport.setAbortCleanup(cleanup);
@@ -209,7 +224,9 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
         totalBytesWritten: written, totalBytesExpectedToWrite: finished ? written : expected }));
     };
     try {
-      const response = await transport.stream({ url: url, methodType: http.RequestMethod.GET, headers: header,
+      const response = await transport.stream({
+        api: 'downloadFile',
+        url: url, methodType: http.RequestMethod.GET, headers: header,
         responseType: 'arraybuffer', readTimeOut: timeout, connectTimeout: timeout }, (headers: object) => {
         const map = new DMPMap(headers);
         const length = Number(map.get('content-length') ?? map.get('Content-Length'));
@@ -217,20 +234,22 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
         this.emitTaskHeaders(data, callback, headers);
         if (expected > MAX_DOWNLOAD_BYTES) throw new Error('file too large');
       }, (chunk: ArrayBuffer) => {
+        if (!file) throw new Error('could not write download');
         if (written + chunk.byteLength > MAX_DOWNLOAD_BYTES) throw new Error('file too large');
         let remaining = chunk;
         while (remaining.byteLength > 0) {
-          const count = fs.writeSync(fd, remaining);
+          const count = fs.writeSync(file.fd, remaining);
           if (count <= 0) throw new Error('could not write download');
           written += count;
           if (count === remaining.byteLength) break;
           remaining = remaining.slice(count);
         }
         reportProgress(false);
-      });
+      }, prepare);
       reportProgress(true);
       if (transport.isAborted) throw new Error('abort');
-      fs.closeSync(fd);
+      if (!file) throw new Error('could not write download');
+      fs.closeSync(file.fd);
       file = undefined;
       fs.renameSync(stagePath, destination);
       const result = new DMPMap({ statusCode: response.responseCode, errMsg: 'downloadFile:ok' });
@@ -244,24 +263,40 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
   }
 
   uploadFile(param: DMPMap, callback: DMPBridgeCallback): void {
+    this.runUpload(param, callback);
+  }
+
+  private async runUpload(param: DMPMap, callback: DMPBridgeCallback): Promise<void> {
     const url = param.getString('url') ?? '';
     const virtualFilePath = param.getString('filePath') ?? '';
     const name = param.getString('name') ?? '';
-    const taskId = param.getString('taskId') ?? `${Date.now()}`;
+    const taskId = param.getString('taskId') || util.generateRandomUUID();
     const progressCallbackId = param.getString('progressCallback') ?? '';
     const headersCallbackId = param.getString('headersCallback') ?? '';
     const requestedTimeout = param.getNumber('timeout') ?? 60000;
     const timeout = requestedTimeout > 0 ? requestedTimeout : 60000;
 
-    this.uploadCallbacks.set(taskId, callback);
+    if (this.uploadTasks.has(taskId)) {
+      this.finishUpload(callback, new DMPMap({ errMsg: 'uploadFile:fail duplicate task' }), DMPBridgeCallbackType.Fail);
+      return;
+    }
     if (!url || !virtualFilePath || !name) {
-      this.finishUpload(taskId, callback, false, 'uploadFile:fail missing required parameters');
+      this.finishUpload(callback, new DMPMap({ errMsg: 'uploadFile:fail missing required parameters' }),
+        DMPBridgeCallbackType.Fail);
       return;
     }
 
+    const transport = new DMPHttpTransfer(this.interceptor);
+    this.uploadTasks.set(taskId, transport);
+    let result: DMPMap;
+    let type = DMPBridgeCallbackType.Fail;
     try {
+      const appId = this.currentAppId();
+      const appVersion = this.appData.jsAppVersion;
+      const packageRoot = appVersion ? DMPFileManager.sharedInstance().getJSAppVersionDir(appId, appVersion)
+        : this.app?.bundleManager?.getCurrentJSAppDir();
       const filePath = DMPFilePathResolver.resolve(
-        virtualFilePath, this.currentAppId(), this.app.bundleManager.getCurrentJSAppDir());
+        virtualFilePath, appId, packageRoot);
       const fileName = this.getNameFromFile(filePath);
       const multiFormDataList: Array<http.MultiFormData> = [];
       const rawFormData: object | undefined = param.getObject('formData');
@@ -293,53 +328,33 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
         headerMap.set('Content-Type', 'multipart/form-data');
       }
 
-      const uploadRequest = http.createHttp();
-      this.uploadTasks.set(taskId, uploadRequest);
-      uploadRequest.on('dataSendProgress', (progressInfo: http.DataSendProgressInfo) => {
-        if (this.settledUploadTasks.has(taskId)) {
-          return;
-        }
-        const progress = progressInfo.totalSize > 0
-          ? Math.min(100, Math.max(0, Math.floor(progressInfo.sendSize * 100 / progressInfo.totalSize)))
-          : 0;
+      const response = await transport.request({
+        api: 'uploadFile',
+        url: url,
+        methodType: http.RequestMethod.POST,
+        headers: headerMap,
+        multipart: multiFormDataList,
+        readTimeOut: timeout,
+        connectTimeout: timeout
+      }, (headers: object): void => {
+        this.emitUploadEvent(callback, headersCallbackId, new DMPMap({ header: headers }));
+      }, (total: number, sent: number): void => {
+        const progress = total > 0 ? Math.min(100, Math.max(0, Math.floor(sent * 100 / total))) : 0;
         this.emitUploadEvent(callback, progressCallbackId, new DMPMap({
-          progress: progress,
-          totalBytesSent: progressInfo.sendSize,
-          totalBytesExpectedToSend: progressInfo.totalSize
+          progress: progress, totalBytesSent: sent, totalBytesExpectedToSend: total
         }));
       });
-      uploadRequest.on('headersReceive', (headers: object) => {
-        if (!this.settledUploadTasks.has(taskId)) {
-          this.emitUploadEvent(callback, headersCallbackId, new DMPMap({ header: headers }));
-        }
-      });
-
-      const uploadOptions: http.HttpRequestOptions = {
-        method: http.RequestMethod.POST,
-        header: headerMap.toObject<object>(),
-        multiFormDataList: multiFormDataList,
-        expectDataType: http.HttpDataType.STRING,
-        usingCache: false,
-        readTimeout: timeout,
-        connectTimeout: timeout
-      };
-      uploadRequest.request(url, uploadOptions)
-        .then((response: http.HttpResponse) => {
-          const responseData = typeof response.result === 'string'
-            ? response.result
-            : String(response.result);
-          this.finishUpload(taskId, callback, true, 'uploadFile:ok',
-            Number(response.responseCode), responseData);
-        })
-        .catch((error: BusinessError) => {
-          if (this.settledUploadTasks.has(taskId)) {
-            this.settledUploadTasks.delete(taskId);
-            return;
-          }
-          this.finishUpload(taskId, callback, false, `uploadFile:fail ${error.message}`);
-        });
+      result = new DMPMap({ data: String(response.result), statusCode: response.responseCode, errMsg: 'uploadFile:ok' });
+      type = DMPBridgeCallbackType.Success;
     } catch (error) {
-      this.finishUpload(taskId, callback, false, `uploadFile:fail ${String(error)}`);
+      const message = (error as Error).message ?? String(error);
+      result = new DMPMap({ errMsg: `uploadFile:fail ${message}` });
+    } finally {
+      transport.close();
+    }
+    if (this.uploadTasks.get(taskId) === transport) {
+      this.uploadTasks.delete(taskId);
+      this.finishUpload(callback, result, type);
     }
   }
 
@@ -351,17 +366,8 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
   }
 
   uploadFileTaskAbort(param: DMPMap, _callback: DMPBridgeCallback): void {
-    const taskId = param.getString('taskId') ?? '';
-    if (!taskId || this.settledUploadTasks.has(taskId)) {
-      return;
-    }
-    const task = this.uploadTasks.get(taskId);
-    const callback = this.uploadCallbacks.get(taskId);
-    if (callback) {
-      this.finishUpload(taskId, callback, false, 'uploadFile:fail abort', 0, '', true);
-    }
-    task?.destroy();
-    setTimeout(() => this.settledUploadTasks.delete(taskId), 5000);
+    const taskId = param.getString('taskId');
+    if (taskId) this.uploadTasks.get(taskId)?.cancel();
   }
 
   private emitUploadEvent(callback: DMPBridgeCallback, callbackId: string, payload: DMPMap): void {
@@ -370,27 +376,8 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
     }
   }
 
-  private finishUpload(taskId: string, callback: DMPBridgeCallback, success: boolean, errMsg: string,
-    statusCode: number = 0, responseData: string = '', keepSettled: boolean = false): void {
-    if (this.settledUploadTasks.has(taskId)) {
-      return;
-    }
-    this.settledUploadTasks.add(taskId);
-    const task = this.uploadTasks.get(taskId);
-    this.uploadTasks.delete(taskId);
-    this.uploadCallbacks.delete(taskId);
-
-    const result = success
-      ? new DMPMap({ data: responseData, statusCode: statusCode, errMsg: errMsg })
-      : new DMPMap({ errMsg: errMsg });
-    callback(result, success ? DMPBridgeCallbackType.Success : DMPBridgeCallbackType.Fail);
+  private finishUpload(callback: DMPBridgeCallback, result: DMPMap, type: DMPBridgeCallbackType): void {
+    callback(result, type);
     callback(result, DMPBridgeCallbackType.Complete);
-    if (!keepSettled) {
-      task?.destroy();
-    }
-
-    if (!keepSettled) {
-      Promise.resolve(true).then(() => this.settledUploadTasks.delete(taskId));
-    }
   }
 }

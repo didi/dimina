@@ -4,6 +4,7 @@ import { DMPBridgeCallback, DMPBridgeCallbackType, DMPTSUtil } from '../Bridges/
 import { DMPWorkerModuleManager } from '../Bridges/DMPWorkerModuleManager';
 import { DMPLogger } from '../EventTrack/DMPLogger';
 import { Tags } from '../EventTrack/Tags';
+import { DMPNetworkRequest } from '../HttpManager/DMPNetworkInterceptor';
 import { DMPJSEngine } from './DMPJSEngine';
 import { DMPMap } from '../Utils/DMPMap';
 import {
@@ -12,6 +13,7 @@ import {
   CallerReturnType,
   DiagnosticCaptureRequest,
   DiagnosticWorkerEvent,
+  DMP_NETWORK_INTERCEPT_TIMEOUT_MS,
   EvalPayload,
   initPayload,
   WorkerAppData,
@@ -20,6 +22,8 @@ import {
   WorkerCanvasResult,
   WorkerFlushRequest,
   WorkerFlushResponse,
+  WorkerNetworkInterceptRequest,
+  WorkerNetworkInterceptResult,
   WorkerRequest,
   WorkerResponse
 } from './DMPSendableObjects';
@@ -40,6 +44,32 @@ let jsEngine: DMPJSEngine = new DMPJSEngine()
 let workerModuleManager: DMPWorkerModuleManager;
 let canvasRequestId = 0;
 const canvasReplies = new Map<number, (value: string) => void>();
+let networkInterceptionEnabled = false;
+let networkInterceptRequestId = 0;
+const networkInterceptReplies = new Map<number, (result: DMPNetworkRequest | null) => void>();
+
+function settleNetworkIntercept(requestId: number, result: DMPNetworkRequest | null): void {
+  const reply = networkInterceptReplies.get(requestId);
+  networkInterceptReplies.delete(requestId);
+  reply?.(result);
+}
+
+function interceptWorkerNetworkRequest(request: DMPNetworkRequest): Promise<DMPNetworkRequest | null> {
+  const requestId = ++networkInterceptRequestId;
+  return new Promise<DMPNetworkRequest | null>((resolve) => {
+    const message = new WorkerNetworkInterceptRequest(requestId, JSON.stringify(request));
+    const timer = setTimeout(() => settleNetworkIntercept(requestId, null), DMP_NETWORK_INTERCEPT_TIMEOUT_MS);
+    networkInterceptReplies.set(requestId, (result: DMPNetworkRequest | null) => {
+      clearTimeout(timer);
+      resolve(Date.now() < message.deadline ? result : null);
+    });
+    try {
+      workerPort.postMessage(message);
+    } catch (_) {
+      settleNetworkIntercept(requestId, null);
+    }
+  });
+}
 
 // t: type invoke / publish
 // wid: webviewId
@@ -198,6 +228,18 @@ workerPort.onmessage = async (e: MessageEvents) => {
         canvasReplies.delete(reply.requestId);
         break;
       }
+      case 'networkInterceptResult': {
+        const reply = e.data as WorkerNetworkInterceptResult;
+        if (!networkInterceptReplies.has(reply.requestId)) break;
+        let result: DMPNetworkRequest | null = null;
+        try {
+          result = JSON.parse(reply.result) as DMPNetworkRequest | null;
+        } catch (_) {
+          // A malformed reply cannot grant access.
+        }
+        settleNetworkIntercept(reply.requestId, result);
+        break;
+      }
       case 'init': {
         DMPLogger.d(Tags.LAUNCH, `Worker线程启动 appIndex 初始值: ${appIndex}`);
         // 记录当前是哪个 app 下
@@ -205,6 +247,7 @@ workerPort.onmessage = async (e: MessageEvents) => {
         appIndex = request.appIndex;
         diagnosticsGeneration = request.diagnosticsGeneration;
         diagnosticsWorkerId = request.diagnosticsWorkerId;
+        networkInterceptionEnabled = request.networkInterceptionEnabled;
         runtimeSourceURL = request.runtimeSourceURL;
         const isDebugMode: boolean = request.isDebugMode
         DMPVirtualFileConfig.configure(request.virtualFilePrefix);
@@ -251,6 +294,8 @@ workerPort.onmessage = async (e: MessageEvents) => {
       case 'destroy': {
         canvasReplies.forEach((resolve: (value: string) => void) => resolve(canvasError('service destroyed')));
         canvasReplies.clear();
+        networkInterceptReplies.forEach((resolve: (result: DMPNetworkRequest | null) => void) => resolve(null));
+        networkInterceptReplies.clear();
         workerModuleManager?.dispose();
         jsEngine.destroy();
         workerPort.postMessage(new WorkerDestroyedResponse());
@@ -260,7 +305,8 @@ workerPort.onmessage = async (e: MessageEvents) => {
         DMPLogger.d(Tags.LAUNCH, "Worker线程创建 WorkerBridge 模块");
         let workerAppData: WorkerAppData = request.payload.appData!;
         if (!workerModuleManager) {
-          workerModuleManager = new DMPWorkerModuleManager(workerAppData);
+          workerModuleManager = new DMPWorkerModuleManager(workerAppData,
+            networkInterceptionEnabled ? interceptWorkerNetworkRequest : undefined);
         } else {
           workerModuleManager.app = workerAppData;
         }

@@ -1,5 +1,12 @@
 export  { DMPPage } from './src/main/ets/DPages/DMPPage';
 export { DMPAppConfig } from './src/main/ets/DApp/config/DMPAppConfig';
+export {
+  DMPNetworkApi,
+  DMPNetworkInterceptor,
+  DMPNetworkRequest,
+  DMPNetworkRequestOptions
+} from './src/main/ets/HttpManager/DMPNetworkInterceptor';
+export { DMPSocketTransport, DMPSocketTransportFactory } from './src/main/ets/Bridges/Network/DMPWebSocketManager';
 export { DMPApp } from './src/main/ets/DApp/DMPApp';
 export { DMPPhotoPreview } from './src/main/ets/Bridges/PhotoView/DMPPhotoPreview';
 export { DMPAppManager, DMPRetentionPolicy } from './src/main/ets/DApp/DMPAppManager';

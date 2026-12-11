@@ -102,10 +102,11 @@ export class initPayload {
   virtualFilePrefix: string;
   diagnosticsGeneration?: number;
   diagnosticsWorkerId: number;
+  networkInterceptionEnabled: boolean;
 
   constructor(command: string, appIndex: number, context: common.UIAbilityContext, isDebugMode: boolean,
     debuggerAddress: string, runtimeSourceURL: string, virtualFilePrefix: string,
-    diagnosticsWorkerId: number = 0, diagnosticsGeneration?: number) {
+    diagnosticsWorkerId: number = 0, diagnosticsGeneration?: number, networkInterceptionEnabled: boolean = false) {
     this.command = command;
     this.appIndex = appIndex;
     this.context = context;
@@ -115,6 +116,7 @@ export class initPayload {
     this.virtualFilePrefix = virtualFilePrefix;
     this.diagnosticsWorkerId = diagnosticsWorkerId;
     this.diagnosticsGeneration = diagnosticsGeneration;
+    this.networkInterceptionEnabled = networkInterceptionEnabled;
   }
 }
 
@@ -207,6 +209,33 @@ export class WorkerCanvasResult {
   requestId: number;
   result: string;
   constructor(requestId: number, result: string) { this.requestId = requestId; this.result = result; }
+}
+
+export const DMP_NETWORK_INTERCEPT_TIMEOUT_MS = 5000;
+
+// These messages stay on the native Worker port. The result may contain host credentials.
+export class WorkerNetworkInterceptRequest {
+  type: string = 'networkIntercept';
+  deadline: number;
+  requestId: number;
+  body: string;
+
+  constructor(requestId: number, body: string) {
+    this.requestId = requestId;
+    this.body = body;
+    this.deadline = Date.now() + DMP_NETWORK_INTERCEPT_TIMEOUT_MS;
+  }
+}
+
+export class WorkerNetworkInterceptResult {
+  command: string = 'networkInterceptResult';
+  requestId: number;
+  result: string;
+
+  constructor(requestId: number, result: string) {
+    this.requestId = requestId;
+    this.result = result;
+  }
 }
 
 export class WorkerDestroyedResponse {

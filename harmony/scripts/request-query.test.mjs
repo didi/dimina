@@ -40,7 +40,12 @@ function fixture(result = '', send, createHttp) {
   }, TextDecoder: { create: () => ({ decodeToString: bytes => new TextDecoder().decode(bytes) }) },
   generateRandomUUID: () => 'test-token' } }
   const params = load('HttpManager/DMPHttpParamsNext.ets', { '../Utils/DMPMap': { DMPMap } })
-  const transport = load('HttpManager/DMPHttp.ets', { '@kit.NetworkKit': network, '../Utils/DMPMap': { DMPMap } })
+  const transport = load('HttpManager/DMPHttp.ets', {
+    '@kit.NetworkKit': network, '../Utils/DMPMap': { DMPMap },
+    './DMPInterceptedHttp': { DMPInterceptedHttp: class {
+      constructor() { assert.fail('legacy path opened an intercepted transport') }
+    } },
+  })
   const { DMPNetServiceNext } = load('HttpManager/DMPNetServiceNext.ets', {
     './DMPHttpParamsNext': params, '../Utils/DMPMap': { DMPMap },
     '../EventTrack/DMPLogger': { DMPLogger: { d() {} } },
@@ -176,6 +181,7 @@ function taskFixture() {
     './DMPHttpApiNames': names, '../DMPContainerBridgesModule': base, '../DMPTSUtil': bridgeUtil,
     '@kit.BasicServicesKit': {}, '@kit.NetworkKit': network, '@kit.ArkTS': ark, '@ohos.file.fs': fsMock,
     '@didi-dimina/dimina/ets/Utils/DMPMap': { DMPMap }, '../../Utils/DMPContextUtils': {},
+    '../../Bundle/Util/DMPFileManager': {},
     '../../Bundle/Util/DMPFileUrlConvertor': converter, '../../Bundle/Util/DMPFilePathResolver': {
       DMPFilePathResolver: { resolve: path => path.replace('difile://', '/fixture/'),
         ensureDirectory() {}, tempRoot: () => '/fixture/tmp' },

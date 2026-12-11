@@ -319,6 +319,14 @@ outcome
 generation
 timestamp
 
+# Network interception is configured by the host. The Worker only exchanges native request data.
+networkInterceptor
+networkInterceptionEnabled
+networkWebSocketTransportFactory
+url
+method
+headers
+
 -keep-global-name
 canvasUiConnectNative
 canvasUiNativeReady

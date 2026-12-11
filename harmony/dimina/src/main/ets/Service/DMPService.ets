@@ -7,6 +7,7 @@ import { buffer, util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
 import { DMPLogger } from '../EventTrack/DMPLogger';
 import { DMPAppConfig } from '../DApp/config/DMPAppConfig';
+import { DMPNetworkInterceptor } from '../HttpManager/DMPNetworkInterceptor';
 import { DMPContextUtils } from '../Utils/DMPContextUtils';
 import { DMPJavaScriptSourceURL } from './DMPJavaScriptSourceURL';
 
@@ -17,7 +18,7 @@ export class DMPService {
   appData = new WorkerAppData();
   appId: string;
 
-  constructor(appIndex: number, appConfig: DMPAppConfig) {
+  constructor(appIndex: number, appConfig: DMPAppConfig, networkInterceptor?: DMPNetworkInterceptor) {
     this.appIndex = appIndex
     this.appId = appConfig.appId
     const port = appConfig.javaScriptDebuggerPort;
@@ -26,7 +27,8 @@ export class DMPService {
     this.ww = new DMPWorkerWrapper(
       appIndex,
       debuggerAddress,
-      DMPJavaScriptSourceURL.runtimeEval(this.appId)
+      DMPJavaScriptSourceURL.runtimeEval(this.appId),
+      networkInterceptor
     )
     // this.ww.updateWorkerAppData(new WorkerAppData())
     this.initJsEngine()

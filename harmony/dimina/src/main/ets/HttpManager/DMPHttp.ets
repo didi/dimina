@@ -1,12 +1,14 @@
 import { http } from "@kit.NetworkKit"
 import { DMPMap } from "../Utils/DMPMap";
+import { DMPHttpResponse, DMPInterceptedHttp, DMPInterceptedHttpOptions } from './DMPInterceptedHttp';
+import { DMPNetworkApi, DMPNetworkRequest } from './DMPNetworkInterceptor';
 
-export async function request(option: DMPRequestOption): Promise<http.HttpResponse> {
+export async function request(option: DMPRequestOption): Promise<DMPHttpResponse> {
   return new DMPHttpTransfer().request(option);
 }
 
 function requestOptions(option: DMPRequestOption): http.HttpRequestOptions {
-  return {
+  const options: http.HttpRequestOptions = {
     method: option.methodType,
     extraData: option.body, //body string
     expectDataType: option.responseType === 'arraybuffer' ? http.HttpDataType.ARRAY_BUFFER : http.HttpDataType.STRING,
@@ -14,9 +16,10 @@ function requestOptions(option: DMPRequestOption): http.HttpRequestOptions {
     header: option.headers?.toJSON(),
     readTimeout: option.readTimeOut,
     connectTimeout: option.connectTimeout,
-    usingProxy: false,
-    caPath: undefined
-  }
+  };
+  if (option.multipart) options.multiFormDataList = option.multipart;
+  else options.usingProxy = false;
+  return options;
 }
 
 export interface DMPHttpHeaders {
@@ -35,28 +38,59 @@ export function responseCookies(header: object, fallback?: string): string[] {
   return fallback ? fallback.split(/\r?\n/).filter((cookie: string): boolean => !!cookie) : [];
 }
 
+export type DMPNetworkRequestResolver = (request: DMPNetworkRequest) => Promise<DMPNetworkRequest | null>;
+
 export class DMPHttpTransfer {
-  private transport?: http.HttpRequest = http.createHttp();
+  private transport?: http.HttpRequest;
+  private interceptedTransport?: DMPInterceptedHttp;
   private rejectPending?: (error: Error) => void;
   private abortCleanup?: () => void;
   private aborted: boolean = false;
+  private closed: boolean = false;
+  private interceptor?: DMPNetworkRequestResolver;
+
+  constructor(interceptor?: DMPNetworkRequestResolver) {
+    this.interceptor = interceptor;
+  }
 
   get isAborted(): boolean { return this.aborted; }
 
-  request(option: DMPRequestOption, onHeaders?: (header: object) => void): Promise<http.HttpResponse> {
-    return this.run<http.HttpResponse>((transport: http.HttpRequest) => {
+  request(option: DMPRequestOption, onHeaders?: (header: object) => void,
+    onProgress?: (total: number, sent: number) => void): Promise<DMPHttpResponse> {
+    return this.run<DMPHttpResponse>(async () => {
+      if (this.interceptor) {
+        const approved = await this.approve(option, this.interceptor);
+        return this.interceptedTransfer().send(approved, option, onHeaders, undefined, onProgress);
+      }
+      const transport = this.nativeTransfer();
       if (onHeaders) {
         transport.on('headersReceive', (header: object) => {
           if (this.transport === transport) onHeaders(header);
         });
       }
-      return transport.request(option.url, requestOptions(option));
+      if (onProgress) {
+        transport.on('dataSendProgress', (info: http.DataSendProgressInfo) => {
+          if (this.transport === transport) onProgress(info.totalSize, info.sendSize);
+        });
+      }
+      const response = await transport.request(option.url, requestOptions(option));
+      return { header: response.header, responseCode: response.responseCode, result: response.result,
+        cookies: response.cookies };
     });
   }
 
   stream(option: DMPRequestOption, onHeaders: (header: object) => void,
-    onData: (data: ArrayBuffer) => void): Promise<DMPHttpHeaders> {
-    return this.run<DMPHttpHeaders>(async (transport: http.HttpRequest) => {
+    onData: (data: ArrayBuffer) => void, prepare?: () => void): Promise<DMPHttpHeaders> {
+    return this.run<DMPHttpHeaders>(async () => {
+      if (this.interceptor) {
+        const approved = await this.approve(option, this.interceptor);
+        const transport = this.interceptedTransfer();
+        prepare?.();
+        const response = await transport.send(approved, option, onHeaders, onData);
+        return { header: response.header, responseCode: response.responseCode };
+      }
+      prepare?.();
+      const transport = this.nativeTransfer();
       let responseHeaders: object = new Object();
       const endOfBody = new Promise<void>((resolve, reject) => {
         transport.on('headersReceive', (header: object) => {
@@ -89,14 +123,13 @@ export class DMPHttpTransfer {
     this.abortCleanup = cleanup;
   }
 
-  private async run<T>(perform: (transport: http.HttpRequest) => Promise<T>): Promise<T> {
-    const transport = this.transport;
-    if (!transport) throw new Error('abort');
+  private async run<T>(perform: () => Promise<T>): Promise<T> {
+    if (this.closed) throw new Error('abort');
     const cancelled = new Promise<T>((_resolve, reject) => {
       this.rejectPending = (error: Error): void => reject(error);
     });
     try {
-      return await Promise.race([perform(transport), cancelled]);
+      return await Promise.race([perform(), cancelled]);
     } finally {
       this.rejectPending = undefined;
       this.close();
@@ -104,18 +137,50 @@ export class DMPHttpTransfer {
   }
 
   close(): void {
+    if (this.closed) return;
+    this.closed = true;
     const transport = this.transport;
     this.transport = undefined;
     transport?.destroy();
+    this.interceptedTransport?.close();
+    this.interceptedTransport = undefined;
+  }
+
+  private nativeTransfer(): http.HttpRequest {
+    const transport = http.createHttp();
+    this.transport = transport;
+    return transport;
+  }
+
+  private interceptedTransfer(): DMPInterceptedHttp {
+    if (this.closed) throw new Error('abort');
+    const transport = new DMPInterceptedHttp();
+    this.interceptedTransport = transport;
+    return transport;
+  }
+
+  private async approve(option: DMPRequestOption, interceptor: DMPNetworkRequestResolver): Promise<DMPNetworkRequest> {
+    const headers: Record<string, string> = {};
+    option.headers?.toMap<string, Object>().forEach((value: Object, key: string): void => {
+      if (key === '__proto__') return;
+      if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') headers[key] = String(value);
+    });
+    const request: DMPNetworkRequest = {
+      api: option.api,
+      url: option.url,
+      method: option.methodType,
+      headers: headers
+    };
+    let approved: DMPNetworkRequest | null;
+    try { approved = await interceptor(request); } catch (_) { approved = null; }
+    if (!approved) throw new Error('blocked by host network interceptor');
+    return approved;
   }
 }
 
-export interface DMPRequestOption {
+export interface DMPRequestOption extends DMPInterceptedHttpOptions {
+  api: DMPNetworkApi;
   headers?: DMPMap;
-  body?: string | ArrayBuffer;
-  responseType?: string;
   url: string;
   methodType: http.RequestMethod
-  readTimeOut?: number
-  connectTimeout?: number
 }

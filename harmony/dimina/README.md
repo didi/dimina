@@ -135,6 +135,40 @@ await DMPAppManager.sharedInstance().uninstallMiniProgram('appId', true)
 
 并发更新、待更新包清理和各端完整行为见[小程序包更新说明](https://didi.github.io/dimina/docs.html?doc=update)。
 
+### 宿主网络拦截
+
+首次调用 `appWithConfig()` 前设置 `DMPAppConfig.networkInterceptor`，可为该小程序统一校验目标地址并注入请求头。拦截覆盖 `wx.request`、`wx.downloadFile`（含流式下载）、`wx.uploadFile` 和 `wx.connectSocket`。未设置回调时，SDK 继续使用默认传输。
+
+以下示例按协议、域名和端口组成的完整 origin 校验目标，并从宿主读取当前 token。
+
+```ts
+import { url } from '@kit.ArkTS';
+import { DMPAppConfig, DMPNetworkRequest, DMPNetworkRequestOptions, DMPSocketTransportFactory } from '@didi-dimina/dimina';
+
+function createAppConfig(readAccessToken: () => string, socketFactory?: DMPSocketTransportFactory): DMPAppConfig {
+  const config = new DMPAppConfig('小程序名称', 'appId');
+  const allowedOrigins = new Set<string>(['https://api.example.com', 'wss://socket.example.com']);
+
+  config.networkInterceptor = (request: DMPNetworkRequest): DMPNetworkRequestOptions | null => {
+    const target = url.URL.parseURL(request.url);
+    if (!allowedOrigins.has(target.origin)) return null;
+
+    const token = readAccessToken();
+    return token ? { headers: { Authorization: `Bearer ${token}` } } : null;
+  };
+  config.networkWebSocketTransportFactory = socketFactory;
+  return config;
+}
+```
+
+回调接受 `api`、`url`、`method` 和 `headers`。返回 `{}` 允许发送，返回 `headers` 可按大小写不敏感的字段名覆盖小程序请求头。返回 `null` 或抛出异常会拒绝请求。SDK 会按目标地址设置 `Host` 等传输层字段。启用拦截后的 HTTP 传输会直接返回 3xx 响应，由小程序发起的下一次请求仍需通过宿主检查。
+
+回调始终在宿主主线程同步执行。`wx.request` 和文件传输所在的 Worker 通过 SDK 内部消息等待审批，请求头只交给原生传输。回调超时会拒绝请求。宿主可在回调内读取已缓存的凭据，服务端应避免在响应中回显鉴权信息。
+
+需要拦截 `wx.connectSocket` 时，宿主还要配置 `networkWebSocketTransportFactory`。工厂每次返回一个实现 `DMPSocketTransport` 的新客户端，负责校验服务端证书及主机名、遇到握手重定向时终止连接，并支持关闭尚未完成的握手。系统 WebSocket 会自动处理握手重定向，当前没有关闭该行为的选项。配置拦截器后，缺少此工厂会拒绝 WebSocket 连接。
+
+此配置作用于上述 `wx` API。WebView 页面流量、渲染层资源加载及宿主分包下载分别由对应模块处理。
+
 ### 调试模式与 vConsole
 
 当 `appConfig.isDebugMode = true`，或当前 HAP 为 debug 包时，SDK 会在加载 pageFrame 时追加 `?vconsole=1`。

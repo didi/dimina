@@ -69,7 +69,8 @@ export class DMPContainerBridgesModuleWebSocket extends DMPContainerBridgesModul
     // 这里每次调用都同步一次，不依赖某个一次性的启动时机；包还没解析完时按「没配」登记。
     manager.updateNetworkTimeout(this.app.appConfig.appId,
       this.app.bundleManager.bundleAppConfigNext?.networkTimeoutConnectSocketMs ?? null);
-    manager.connectSocket(this.app.appConfig.appId, this.app.appIndex, appVersion, params, callback);
+    manager.connectSocket(this.app.appConfig.appId, this.app.appIndex, appVersion, params, callback,
+      this.app.networkInterceptor, this.app.networkWebSocketTransportFactory);
   }
 
   sendSocketMessage(params: DMPMap, callback: DMPBridgeCallback): void {

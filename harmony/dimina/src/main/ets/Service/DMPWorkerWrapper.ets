@@ -5,6 +5,7 @@ import { DMPApp } from '../DApp/DMPApp';
 import { DMPLogger } from '../EventTrack/DMPLogger';
 import { DMPRuntimeDiagnostics } from '../EventTrack/DMPRuntimeDiagnostics';
 import { Tags } from '../EventTrack/Tags';
+import { DMPNetworkInterceptor, DMPNetworkRequest, interceptNetworkRequest } from '../HttpManager/DMPNetworkInterceptor';
 import { DMPChannelProxyNext } from './DMPChannelProxyNext';
 import {
   AbPayload,
@@ -21,6 +22,8 @@ import {
   WorkerCanvasResult,
   WorkerFlushRequest,
   WorkerFlushResponse,
+  WorkerNetworkInterceptRequest,
+  WorkerNetworkInterceptResult,
   WorkerRequest,
   WorkerResponse,
 } from './DMPSendableObjects';
@@ -42,12 +45,14 @@ export class DMPWorkerWrapper {
   private destroyed = false;
   private terminationTimer: number | undefined;
   private flushBarrier = new DMPWorkerFlushBarrier();
+  private readonly networkInterceptor?: DMPNetworkInterceptor;
 
   constructor(appIndex: number, debuggerAddress: string = '',
-    runtimeSourceURL: string = '/__dimina__/unknown/runtime/eval.js') {
+    runtimeSourceURL: string = '/__dimina__/unknown/runtime/eval.js', networkInterceptor?: DMPNetworkInterceptor) {
     this.appIndex = appIndex;
     this.debuggerAddress = debuggerAddress;
     this.runtimeSourceURL = runtimeSourceURL;
+    this.networkInterceptor = networkInterceptor;
 
     this.w = new worker.ThreadWorker('./DMPWorker.ets');
 
@@ -74,8 +79,12 @@ export class DMPWorkerWrapper {
         }
         return;
       }
-      const canvasRequest = e.data as WorkerCanvasRequest;
-      if (canvasRequest.type === 'canvasSync') {
+      if (responseType === 'networkIntercept') {
+        this.interceptWorkerNetworkRequest(e.data as WorkerNetworkInterceptRequest);
+        return;
+      }
+      if (responseType === 'canvasSync') {
+        const canvasRequest = e.data as WorkerCanvasRequest;
         if (Date.now() >= canvasRequest.deadline) {
           this.w.postMessage(new WorkerCanvasResult(canvasRequest.requestId, canvasError('canvas query timed out')));
           return;
@@ -118,6 +127,24 @@ export class DMPWorkerWrapper {
       this.flushBarrier.markUnavailable();
     }
 
+  }
+
+  private interceptWorkerNetworkRequest(message: WorkerNetworkInterceptRequest): void {
+    let result = 'null';
+    if (this.networkInterceptor && Date.now() < message.deadline) {
+      try {
+        const request = JSON.parse(message.body) as DMPNetworkRequest;
+        result = JSON.stringify(interceptNetworkRequest(this.networkInterceptor, request));
+      } catch (_) {
+        // Parsing and host callback failures deny the request without exposing private data.
+      }
+    }
+    if (this.destroyed || Date.now() >= message.deadline) return;
+    try {
+      this.w.postMessage(new WorkerNetworkInterceptResult(message.requestId, result));
+    } catch (_) {
+      // The Worker may have closed. Its pending request has a deadline.
+    }
   }
 
   // 发送请求的通用函数
@@ -174,7 +201,8 @@ export class DMPWorkerWrapper {
       this.runtimeSourceURL,
       DMPVirtualFileConfig.getPrefix(),
       ++DMPWorkerWrapper.nextDiagnosticsWorkerId,
-      DMPRuntimeDiagnostics.captureGeneration
+      DMPRuntimeDiagnostics.captureGeneration,
+      this.networkInterceptor !== undefined
     );
     this.w.postMessage(payload);
   }
