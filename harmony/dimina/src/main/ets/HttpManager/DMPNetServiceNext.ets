@@ -16,7 +16,8 @@ export class DMPNetServiceNext {
     this.params = new DMPHttpParamsNext(data, appId, appVersion);
   }
 
-  async request(transport?: DMPHttpTransfer, onHeaders?: (header: object) => void,
+  async request(transport?: DMPHttpTransfer,
+    onHeaders?: (header: object, statusCode?: number, cookies?: string[]) => void,
     onChunk?: (chunk: ArrayBuffer) => void): Promise<DMPMap> {
     if (!this.params.canRequest()) throw new Error('request:fail invalid url');
     const method = this.params.method.toUpperCase();
@@ -51,7 +52,7 @@ export class DMPNetServiceNext {
       const body = this.params.responseType === 'arraybuffer'
         ? bodyBytes.buffer : util.TextDecoder.create('utf-8').decodeToString(bodyBytes);
       const result = this.handleResponse(body, response.responseCode, response.header);
-      result.set('cookies', responseCookies(response.header));
+      result.set('cookies', responseCookies(response.header, response.cookies));
       return result;
     }
     const response = transport ? await transport.request(option, onHeaders) : await request(option);

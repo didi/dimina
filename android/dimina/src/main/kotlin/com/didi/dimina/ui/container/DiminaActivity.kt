@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.res.Resources
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.BadParcelableException
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -539,7 +538,7 @@ class DiminaActivity : ComponentActivity() {
         if (program == null) {
             destroyedByHost = true
             preserveMiniAppOnDestroy = true
-            finish()
+            if (isTaskRoot) finishAndRemoveTask() else finish()
             return
         }
         enableEdgeToEdge()
@@ -576,7 +575,10 @@ class DiminaActivity : ComponentActivity() {
             )
         } catch (e: Exception) {
             LogUtils.e(tag, "Failed to get MiniApp instance or JsCore: ${e.message}")
-            finish()
+            destroyedByHost = true
+            preserveMiniAppOnDestroy = true
+            pendingLaunches.remove(program.appId)
+            if (isTaskRoot) finishAndRemoveTask() else finish()
             return
         }
 
@@ -621,16 +623,16 @@ class DiminaActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (destroyedByHost) return
+        if (destroyedByHost || isFinishing || isDestroyed || !isMiniProgramInitialized) return
 
         val program = readCurrentMiniProgram(intent) ?: return
-        if (isMiniProgramInitialized && program.appId != miniProgram.appId) {
+        if (program.appId != miniProgram.appId || program.root != miniProgram.root) {
             return
         }
 
         setIntent(intent)
         miniProgram = program
-        if (isMiniProgramInitialized && program.root) {
+        if (program.root) {
             miniApp.setPendingAppShowOptions(
                 program.appId, MiniProgramEntryOptions.from(program, getLaunchReferrerInfo()),
             )
@@ -2815,25 +2817,28 @@ class DiminaActivity : ComponentActivity() {
             }
         }
 
-        private fun readCurrentMiniProgram(intent: Intent): MiniProgram? {
+        private fun readCurrentMiniProgram(intent: Intent?): MiniProgram? {
+            if (intent == null) return null
             return try {
                 if (isObsoleteHostLaunch(intent)) null else getMiniProgramFromIntent(intent)
-            } catch (error: BadParcelableException) {
+            } catch (error: RuntimeException) {
                 LogUtils.w("DiminaActivity", "Skipping unreadable mini program launch: ${error.message}")
                 null
             }
         }
 
-        private fun retainedMiniProgramAppId(intent: Intent): String? {
+        private fun retainedMiniProgramAppId(intent: Intent?): String? {
+            if (intent == null) return null
             return try {
                 if (isObsoleteHostLaunch(intent)) return null
                 val uriAppId = MiniProgramTaskIdentity.appId(intent, hostSession, hostGeneration)
                 // Android may strip the extras from task metadata. Validate any payload it retains.
                 if (!intent.hasExtra(MINI_PROGRAM_KEY)) return uriAppId
-                val program = runCatching { getMiniProgramFromIntent(intent) }.getOrNull() ?: return null
+                val program = getMiniProgramFromIntent(intent) ?: return null
                 program.appId.takeIf { uriAppId == null || uriAppId == it }
-            } catch (error: BadParcelableException) {
-                // Reading even the session string can decode an older task's Parcelable extras.
+            } catch (error: RuntimeException) {
+                // Reading even the session string can decode an older task's Parcelable extras,
+                // and schema drift or R8 class reuse can throw RuntimeException beyond BadParcelableException.
                 LogUtils.w("DiminaActivity", "Skipping unreadable retained mini program task: ${error.message}")
                 null
             }

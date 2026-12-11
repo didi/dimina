@@ -10,10 +10,12 @@ const cssNumber = String.raw`[+-]?(?:\d*\.\d+|\d+)(?:[eE][+-]?\d+)?`
 const cssToken = new RegExp(String.raw`${cssIgnored}|#${cssName}|(${cssNumber})(${cssName})?|${cssName}`, 'g')
 const rpxReferencePattern = new RegExp(String.raw`${cssIgnored}|var\(\s*${variablePrefix}(-?\d+(?:_\d+)?(?:e-?\d+)?)\s*,`, 'g')
 
+const hasRpxUnit = /rpx/i
+
 export function replaceRpxLengths(styleText, replace) {
-	if (typeof styleText !== 'string' || !styleText.includes('rpx')) return styleText
+	if (typeof styleText !== 'string' || !hasRpxUnit.test(styleText)) return styleText
 	return styleText.replace(cssToken, (token, number, unit) => {
-		if (unit !== 'rpx') return token
+		if (!unit || unit.toLowerCase() !== 'rpx') return token
 		const value = Number(number)
 		return Number.isFinite(value) ? replace(value) : token
 	})
@@ -26,7 +28,11 @@ export function rpxVariableName(value) {
 
 function rpxViewportLength(value) {
 	const viewportWidth = Number((value / 7.5).toFixed(6))
-	return `${viewportWidth}vw`
+	return `${Object.is(viewportWidth, -0) ? 0 : viewportWidth}vw`
+}
+
+export function transformRpxToViewport(styleText) {
+	return replaceRpxLengths(styleText, rpxViewportLength)
 }
 
 export function rpxReference(value) {
@@ -77,10 +83,15 @@ function updateStaticStyles(state) {
 	}
 }
 
+function dispatchChange(state) {
+	const EventCtor = state.view.Event || Event
+	state.events.dispatchEvent(new EventCtor('change'))
+}
+
 function refreshViewport(state) {
 	if (!state.enabled || !readViewport(state)) return
 	updateStaticStyles(state)
-	state.events.dispatchEvent(new Event('change'))
+	dispatchChange(state)
 }
 
 function observeRootSize(state) {
@@ -89,10 +100,20 @@ function observeRootSize(state) {
 	state.rootObserver ??= new view.ResizeObserver(() => {
 		if (!state.enabled || state.viewportFrame !== undefined) return
 		// Perform style writes outside ResizeObserver delivery to avoid a resize loop.
-		state.viewportFrame = view.requestAnimationFrame(() => {
-			state.viewportFrame = undefined
-			refreshViewport(state)
-		})
+		if (typeof view.requestAnimationFrame === 'function') {
+			state.viewportFrame = view.requestAnimationFrame(() => {
+				state.viewportFrame = undefined
+				refreshViewport(state)
+			})
+		}
+		else {
+			state.viewportFrame = 0
+			Promise.resolve().then(() => {
+				if (state.viewportFrame !== 0) return
+				state.viewportFrame = undefined
+				refreshViewport(state)
+			})
+		}
 	})
 	// Scrollbars can change the root's layout width without firing window.resize.
 	state.rootObserver.observe(view.document.documentElement)
@@ -105,9 +126,10 @@ function getOrCreateRpxPixelState() {
 
 	let state = doc[rpxPixelState]
 	if (!state) {
+		const EventTargetCtor = view.EventTarget || EventTarget
 		state = {
 			enabled: false,
-			events: new EventTarget(),
+			events: new EventTargetCtor(),
 			isIOS: /iPad|iPhone|iPod/.test(view.navigator.userAgent),
 			pixelRatio: 0,
 			staticValues: new Set(),
@@ -135,7 +157,7 @@ export function enableRpxPixelConversion(values = []) {
 	state.staticValues = staticValues
 	updateStaticStyles(state)
 	if (!wasEnabled) observeRootSize(state)
-	if (!wasEnabled || viewportChanged) state.events.dispatchEvent(new Event('change'))
+	if (!wasEnabled || viewportChanged) dispatchChange(state)
 }
 
 export function disableRpxPixelConversion() {
@@ -150,10 +172,12 @@ export function disableRpxPixelConversion() {
 	state.enabled = false
 	state.rootObserver?.disconnect()
 	if (state.viewportFrame !== undefined) {
-		state.view.cancelAnimationFrame(state.viewportFrame)
+		if (typeof state.view.cancelAnimationFrame === 'function') {
+			state.view.cancelAnimationFrame(state.viewportFrame)
+		}
 		state.viewportFrame = undefined
 	}
-	state.events.dispatchEvent(new Event('change'))
+	dispatchChange(state)
 }
 
 export function subscribeRpxPixelConversion(callback) {

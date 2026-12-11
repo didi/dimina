@@ -11,7 +11,8 @@ import { DMPContainerBridgesModuleExt } from './DMPContainerBridgesModule+Ext';
 
 export class DMPBridges {
   static callWebViewMethods(methodName: string, webViewId: number,
-    params: DMPMap | number | string | boolean | object, app: DMPApp): DMPMap | number | string | boolean | object {
+    params: DMPMap | number | string | boolean | object, app: DMPApp,
+    extBridge?: boolean): DMPMap | number | string | boolean | object {
     const callback: DMPBridgeCallback = (args: DMPMap, cbType: DMPBridgeCallbackType) => {
       if (params instanceof DMPMap) {
         let id = ''
@@ -50,7 +51,7 @@ export class DMPBridges {
     }
 
     // webview 部分的 bridge 暂时不接入 bridge
-    const result = DMPBridges.invokeContainerMethodInfo(methodName, webViewId, params, callback, app.appModuleManager);
+    const result = DMPBridges.invokeContainerMethodInfo(methodName, webViewId, params, callback, app.appModuleManager, undefined, extBridge);
     return result;
   }
 
@@ -105,43 +106,60 @@ export class DMPBridges {
   * unfold：是否将参数展开调用,默认false  传参方式 true: ...params false: params
   * callback：回调，默认最后一个参数
   * */
+  private static toExtensionData(raw: Object | undefined): DMPMap {
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? DMPMap.createFromObject(raw) : new DMPMap();
+  }
+
   private static invokeContainerMethodInfo(methodName: string, webViewId: number,
     params: DMPMap | number | string | boolean | object, callback: DMPBridgeCallback,
     moduleManager: DMPModuleManager, call?: DiagnosticCall, extBridge?: boolean): number | string | boolean | object {
     const expectsCallback = call !== undefined && params instanceof DMPMap &&
       (params.hasKey('success') || params.hasKey('fail') || params.hasKey('complete'));
-    let moduleName = 'DMPContainerBridgesModule';
-    let invokeParams = params;
-    const qualifiedParams = extBridge !== false && params instanceof DMPMap &&
-      (extBridge === true || params.get('module')) ? params : undefined;
-    if (qualifiedParams) {
-      const requestedModule = qualifiedParams.getString('module');
-      moduleName = typeof requestedModule === 'string' ? requestedModule : '';
-      if (extBridge !== true && (moduleName === 'DMServiceBridgeModule' || moduleName === 'DMWebViewBridgeModule')) {
-        moduleName = 'DMPContainerBridgesModule';
-      }
-      const extensionData = DMPMap.createFromObject(qualifiedParams.get('data'));
-      invokeParams = extensionData;
+    const extMod = moduleManager?.getExtBridgeModule();
 
-      const extMod = moduleManager.getExtBridgeModule();
+    if (extBridge === true) {
+      const requestedModule = params instanceof DMPMap ? params.get('module') : undefined;
+      const moduleName = typeof requestedModule === 'string' ? requestedModule : '';
+      const extensionData = params instanceof DMPMap ? DMPBridges.toExtensionData(params.get('data')) : new DMPMap();
       if (extMod && extMod.hasModule(moduleName)) {
         DMPLogger.d(Tags.BRIDGE, `extBridge: moduleName=${moduleName} event=${methodName}`);
         extMod.handleExtBridge(methodName, extensionData, callback, moduleName);
         if (call && !expectsCallback) DMPRuntimeDiagnostics.recordCall(call, 'api-returned', 'no-callback');
         return new Object();
       }
-    }
-    if (extBridge === true) {
       DMPRuntimeDiagnostics.recordCall(call, 'api-failed', 'unregistered');
-      DMPContainerBridgesModuleExt.failUnregisteredModule(qualifiedParams ? moduleName : '', callback);
+      DMPContainerBridgesModuleExt.failUnregisteredModule(moduleName, callback);
       return new Object();
     }
 
-    // extOnBridge / extOffBridge：methodName 形如 `${module}_${event}`
-    // FE 侧 extOnBridge 不传 module，而是将 apiName 设为 `${module}_${event}`
-    if (extBridge !== false && !qualifiedParams) {
-      const extMod = moduleManager.getExtBridgeModule();
-      if (extMod) {
+    const rawLegacyModule = extBridge === undefined && params instanceof DMPMap ? params.get('module') : undefined;
+    const legacyModule = typeof rawLegacyModule === 'string' && rawLegacyModule.length > 0 ? rawLegacyModule : undefined;
+    const isNativeAlias = legacyModule === 'DMServiceBridgeModule' || legacyModule === 'DMWebViewBridgeModule';
+
+    // 1. 优先命中已注册的标准 API（与 Android/iOS/Web 及 Worker 保持一致）
+    let moduleName = 'DMPContainerBridgesModule';
+    let invokeParams: DMPMap | number | string | boolean | object = params;
+    let obj = moduleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName);
+    if (obj && isNativeAlias && params instanceof DMPMap && params.hasKey('data')) {
+      invokeParams = DMPBridges.toExtensionData(params.get('data'));
+    }
+
+    // 2. 标准 API 未命中且为旧版未标记消息时，回退至扩展模块、自定义导出模块或事件订阅
+    if (!obj && extBridge === undefined) {
+      if (legacyModule && !isNativeAlias) {
+        const extensionData = params instanceof DMPMap ? DMPBridges.toExtensionData(params.get('data')) : new DMPMap();
+        if (extMod && extMod.hasModule(legacyModule)) {
+          DMPLogger.d(Tags.BRIDGE, `extBridge: moduleName=${legacyModule} event=${methodName}`);
+          extMod.handleExtBridge(methodName, extensionData, callback, legacyModule);
+          if (call && !expectsCallback) DMPRuntimeDiagnostics.recordCall(call, 'api-returned', 'no-callback');
+          return new Object();
+        }
+        moduleName = legacyModule;
+        invokeParams = extensionData;
+        obj = moduleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName);
+      } else if (!legacyModule && extMod) {
+        // extOnBridge / extOffBridge：methodName 形如 `${module}_${event}`
         const parsed = DMPBridges.parseExtEventName(methodName, extMod);
         if (parsed) {
           const mod = parsed.mod;
@@ -164,7 +182,6 @@ export class DMPBridges {
 
     DMPLogger.d(Tags.BRIDGE, `moduleName=${moduleName}   methodName=${methodName} `)
     let result: object = new Object();
-    let obj = moduleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName)
     if (obj) {
       try {
         const value = DMPTSUtil.invokeNativeMethod(obj, methodName, invokeParams, webViewId, callback);

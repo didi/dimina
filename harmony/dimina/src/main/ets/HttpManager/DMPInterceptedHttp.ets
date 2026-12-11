@@ -2,7 +2,12 @@ import { rcp } from '@kit.RemoteCommunicationKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { util } from '@kit.ArkTS';
 import { http } from '@kit.NetworkKit';
+import { DMPLogger } from '../EventTrack/DMPLogger';
+import { Tags } from '../EventTrack/Tags';
 import { DMPNetworkRequest } from './DMPNetworkInterceptor';
+
+const RCP_ERROR_TIMEOUT = 1007900028;
+const RCP_ERROR_CANCELED = 1007900992;
 
 export interface DMPHttpResponse {
   header: object;
@@ -19,24 +24,72 @@ export interface DMPInterceptedHttpOptions {
   connectTimeout?: number;
 }
 
+function normalizeResponseHeaders(headers?: rcp.ResponseHeaders): Record<string, string> {
+  const normalized: Record<string, string> = {};
+  if (!headers) return normalized;
+  Object.keys(headers).forEach((key: string): void => {
+    const value: string | string[] | undefined = headers[key];
+    if (value === undefined) return;
+    if (Array.isArray(value)) {
+      const parts = value.filter((item: string | undefined): boolean => typeof item === 'string');
+      if (parts.length > 0) normalized[key] = parts.join(', ');
+      return;
+    }
+    if (typeof value === 'string') {
+      normalized[key] = value;
+    }
+  });
+  return normalized;
+}
+
+function extractResponseCookies(headers?: rcp.ResponseHeaders): string[] {
+  const cookies: string[] = [];
+  if (!headers) return cookies;
+  Object.keys(headers).forEach((key: string): void => {
+    if (key.toLowerCase() !== 'set-cookie') return;
+    const value: string | string[] | undefined = headers[key];
+    if (Array.isArray(value)) {
+      value.forEach((item: string | undefined): void => {
+        if (typeof item === 'string' && item.length > 0) cookies.push(item);
+      });
+    } else if (typeof value === 'string' && value.length > 0) {
+      cookies.push(value);
+    }
+  });
+  return cookies;
+}
+
 export class DMPInterceptedHttp {
   private session?: rcp.Session;
 
-  async send(request: DMPNetworkRequest, options: DMPInterceptedHttpOptions, onHeaders?: (header: object) => void,
+  async send(request: DMPNetworkRequest, options: DMPInterceptedHttpOptions,
+    onHeaders?: (header: object, statusCode?: number, cookies?: string[]) => void,
     onData?: (chunk: ArrayBuffer) => void, onProgress?: (total: number, sent: number) => void): Promise<DMPHttpResponse> {
     let callbackError: Error | undefined;
+    let currentStatusCode: number | undefined;
     let rejectCallback: ((error: Error) => void) | undefined;
     const callbackFailure = new Promise<rcp.Response>((_resolve, reject) => {
       rejectCallback = (error: Error): void => reject(error);
     });
     const failCallback = (error: Error): void => {
       callbackError = error;
+      try { this.session?.cancel(); } catch (_) {}
       rejectCallback?.(error);
     };
     const events: rcp.HttpEventsHandler = {
+      onStatusCodeReceive: onHeaders ? (statusCode: number): void => {
+        if (!this.session || callbackError) return;
+        currentStatusCode = statusCode;
+      } : undefined,
       onHeaderReceive: onHeaders ? (headers: rcp.ResponseHeaders): void => {
         if (!this.session || callbackError) return;
-        try { onHeaders(headers); } catch (error) { failCallback(error as Error); }
+        // Skip interim 1xx responses (e.g. 100 Continue) so JS receives only the final headers.
+        if (currentStatusCode !== undefined && currentStatusCode >= 100 && currentStatusCode < 200) return;
+        try {
+          onHeaders(normalizeResponseHeaders(headers), currentStatusCode, extractResponseCookies(headers));
+        } catch (error) {
+          failCallback(error as Error);
+        }
       } : undefined,
       onDataReceive: onData ? (chunk: ArrayBuffer): number => {
         if (!this.session || callbackError) return 0;
@@ -82,11 +135,28 @@ export class DMPInterceptedHttp {
       const bytes = response.body ?? new ArrayBuffer(0);
       const result = options.responseType === 'arraybuffer' ? bytes
         : util.TextDecoder.create('utf-8').decodeToString(new Uint8Array(bytes));
-      return { header: response.headers, responseCode: response.statusCode, result: result };
+      const cookies = extractResponseCookies(response.headers);
+      return {
+        header: normalizeResponseHeaders(response.headers),
+        responseCode: response.statusCode,
+        result: result,
+        cookies: cookies.length > 0 ? cookies.join('\n') : undefined,
+      };
     } catch (error) {
       if (callbackError) throw callbackError;
-      // RCP errors can include outgoing request details.
-      throw new Error((error as BusinessError)?.code === 1007900028 ? 'timeout' : 'network request failed');
+      const errMessage = (error as Error)?.message;
+      const code = (error as BusinessError)?.code;
+      if (errMessage === 'abort' || code === RCP_ERROR_CANCELED) {
+        throw new Error('abort');
+      }
+      if (errMessage === 'invalid form field') {
+        throw new Error('invalid form field');
+      }
+      // Log only the structured numeric code; RCP error messages may include outgoing request details.
+      DMPLogger.e(Tags.NETWORK, `intercepted http failed code=${code ?? 'unknown'}`);
+      throw new Error(code === RCP_ERROR_TIMEOUT ? 'timeout' : 'network request failed');
+    } finally {
+      this.close();
     }
   }
 

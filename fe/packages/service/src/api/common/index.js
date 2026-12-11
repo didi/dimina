@@ -61,9 +61,12 @@ function hasCallbackField(data) {
 		|| hasCallbackValue(data.complete)
 }
 
-function canReturnPromise(name) {
+function canReturnPromise(name, isExtBridge = false) {
 	if (typeof name !== 'string') {
 		return false
+	}
+	if (isExtBridge) {
+		return true
 	}
 	if (promiseUnsupportedApis.has(name) || name.endsWith('Sync') || nonPromiseApiPattern.test(name)) {
 		return false
@@ -221,7 +224,7 @@ function invoke(name, data, target, allowPromise, isExtBridge) {
 	// 了 evtId 的，那个 id 可能早就被别人占着，本次只是覆盖了它。
 	const disposableIds = []
 	if (data === undefined) {
-		if (allowPromise && canReturnPromise(name, data)) {
+		if (allowPromise && canReturnPromise(name, isExtBridge)) {
 			return invokePromiseAPI(name, {}, target, isExtBridge)
 		}
 		params = data
@@ -287,7 +290,7 @@ function invoke(name, data, target, allowPromise, isExtBridge) {
 	else {
 		const { keep, success: _success, fail: _fail, complete: _complete, ...rest } = data
 		delete rest.evtId
-		if (!keep && allowPromise && canReturnPromise(name, data)) {
+		if (!keep && allowPromise && canReturnPromise(name, isExtBridge)) {
 			params = { ...rest }
 			return invokePromiseAPI(name, params, target, isExtBridge)
 		}

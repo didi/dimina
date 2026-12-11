@@ -14,6 +14,8 @@ import android.graphics.Color
 import android.os.Bundle
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import kotlin.math.hypot
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdate
 import com.amap.api.maps.CameraUpdateFactory
@@ -90,8 +92,10 @@ private class AMapInstance(private val activity: Activity, private val events: M
     private val regionChanges = AMapRegionChanges()
     // TextureView participates in the host/WebView composition and ancestor clipping.
     private val mapView = object : TextureMapView(activity) {
-        private var lastX = 0f
-        private var lastY = 0f
+        private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop.toFloat()
+        private var activePointerId = MotionEvent.INVALID_POINTER_ID
+        private var downX = 0f
+        private var downY = 0f
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             // AMap's OnMapTouchListener posts only the latest event to its handler.
@@ -99,18 +103,17 @@ private class AMapInstance(private val activity: Activity, private val events: M
             val sdkMap = this@AMapInstance.map
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    lastX = event.x
-                    lastY = event.y
+                    activePointerId = event.getPointerId(0)
+                    downX = event.x
+                    downY = event.y
                     regionChanges.touchStarted(sdkMap.cameraPosition?.zoom)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (event.pointerCount == 1) {
-                        // Native map movement can start before the platform onScroll callback.
-                        if ((lastX != event.x || lastY != event.y) && sdkMap.uiSettings.isScrollGesturesEnabled) {
-                            regionChanges.gestureRecognized()
-                        }
-                        lastX = event.x
-                        lastY = event.y
+                    val index = event.findPointerIndex(activePointerId).takeIf { it >= 0 } ?: 0
+                    val x = event.getX(index)
+                    val y = event.getY(index)
+                    if (sdkMap.uiSettings.isScrollGesturesEnabled && hypot(x - downX, y - downY) >= touchSlop) {
+                        regionChanges.gestureRecognized()
                     }
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
@@ -119,13 +122,28 @@ private class AMapInstance(private val activity: Activity, private val events: M
                         regionChanges.gestureRecognized()
                     }
                 }
+                MotionEvent.ACTION_POINTER_UP -> {
+                    val liftedIndex = event.actionIndex
+                    if (event.getPointerId(liftedIndex) == activePointerId && event.pointerCount > 1) {
+                        val nextIndex = if (liftedIndex == 0) 1 else 0
+                        activePointerId = event.getPointerId(nextIndex)
+                        downX = event.getX(nextIndex)
+                        downY = event.getY(nextIndex)
+                    }
+                }
             }
             try {
                 return super.dispatchTouchEvent(event)
             } finally {
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_UP -> regionChanges.touchEnded()
-                    MotionEvent.ACTION_CANCEL -> regionChanges.touchEnded(cancelled = true)
+                    MotionEvent.ACTION_UP -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        regionChanges.touchEnded()
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        activePointerId = MotionEvent.INVALID_POINTER_ID
+                        regionChanges.touchEnded(cancelled = true)
+                    }
                 }
             }
         }
@@ -149,8 +167,13 @@ private class AMapInstance(private val activity: Activity, private val events: M
         mapView.onCreate(Bundle())
         map = mapView.map
         images = AMapMapImages(activity, map)
-        mapView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            map.setPointToCenter((mapView.width * centerOffset[0]).toInt(), (mapView.height * centerOffset[1]).toInt())
+        mapView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+            val width = right - left
+            val height = bottom - top
+            if (width <= 0 || height <= 0) return@addOnLayoutChangeListener
+            if (width == oldRight - oldLeft && height == oldBottom - oldTop) return@addOnLayoutChangeListener
+            markCameraUpdate()
+            map.setPointToCenter((width * centerOffset[0]).toInt(), (height * centerOffset[1]).toInt())
         }
         map.myLocationStyle = MyLocationStyle().myLocationType(MyLocationStyle.LOCATION_TYPE_SHOW)
         map.setOnMyLocationChangeListener { location ->
@@ -213,7 +236,11 @@ private class AMapInstance(private val activity: Activity, private val events: M
     override fun update(props: JSONObject) {
         check(!destroyed) { "Map destroyed" }
         fun changed(key: String) = props.opt(key)?.toString() != previous.opt(key)?.toString()
-        if (applyZoomBounds(previous, props, { map.maxZoomLevel }, map::setMinZoomLevel, map::setMaxZoomLevel)) {
+        resolveZoomBounds(previous, props)?.let { (min, max) ->
+            map.cameraPosition?.let { position ->
+                if (position.zoom !in min..max) markCameraUpdate(position)
+            }
+            applyZoomBounds(previous, props, { map.maxZoomLevel }, map::setMinZoomLevel, map::setMaxZoomLevel)
             map.cameraPosition?.let { position ->
                 if (position.zoom !in map.minZoomLevel..map.maxZoomLevel) markCameraUpdate(position)
             }

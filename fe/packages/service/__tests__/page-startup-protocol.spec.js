@@ -101,14 +101,20 @@ describe('tab switch page stack', () => {
 
 	it('places a cold tab below pages pushed after its selection before the tab onLoad runs', () => {
 		const snapshots = []
+		const detailSnapshots = []
 		loadPage('old-tab')
-		send('tabSwitch', { bridgeId: 'cold-tab' })
-		const detail = loadPage('new-detail')
+		send('tabSwitch', { bridgeId: 'cold-tab', pagePath: 'pages/cold-tab/index' })
+		expect(globalThis.getCurrentPages()).toEqual([])
+		expect(router.getPageInfo()).toMatchObject({ id: 'cold-tab', route: 'pages/cold-tab/index' })
+		const detail = loadPage('new-detail', {
+			onLoad: () => detailSnapshots.push(currentRoutes()),
+		})
 		const cold = loadPage('cold-tab', {
 			deferPageStack: true,
 			onLoad: () => snapshots.push(currentRoutes()),
 		})
 
+		expect(detailSnapshots).toEqual([[detail.route]])
 		expect(snapshots).toEqual([[cold.route, detail.route]])
 		send('pageUnload', { bridgeId: detail.bridgeId })
 		expect(globalThis.getCurrentPages()).toEqual([cold])
@@ -118,8 +124,9 @@ describe('tab switch page stack', () => {
 		const onUnload = vi.fn()
 		const oldTab = loadPage('previous-tab', { onUnload })
 		const bridgeId = 'reused-bridge'
-		send('tabSwitch', { bridgeId })
-		expect(globalThis.getCurrentPages()).toEqual([oldTab])
+		send('tabSwitch', { bridgeId, pagePath: `pages/${bridgeId}/index` })
+		expect(globalThis.getCurrentPages()).toEqual([])
+		expect(router.getPageInfo()).toMatchObject({ id: bridgeId, route: `pages/${bridgeId}/index` })
 
 		send('pageUnload', { bridgeId })
 		const replacement = loadPage(bridgeId)
@@ -127,6 +134,84 @@ describe('tab switch page stack', () => {
 		expect(globalThis.getCurrentPages()).toEqual([replacement])
 		expect(runtime.getPageInstance(oldTab.bridgeId)).toBe(oldTab)
 		expect(onUnload).not.toHaveBeenCalled()
+	})
+
+	it('keeps routing functional after cancelTabSwitch empties the active stack', () => {
+		vi.spyOn(console, 'error').mockImplementation(() => {})
+		const prevInvoke = globalThis.DiminaServiceBridge.invoke
+		const invokeSpy = vi.fn()
+		globalThis.DiminaServiceBridge.invoke = invokeSpy
+		try {
+			loadPage('previous-tab')
+			const bridgeId = 'failed-only-tab'
+			send('tabSwitch', { bridgeId, pagePath: 'pages/failed-only-tab/index' })
+			globalThis.wx.navigateTo({ url: './sub' })
+			expect(invokeSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+				type: 'invokeAPI',
+				body: expect.objectContaining({
+					name: 'navigateTo',
+					bridgeId,
+					params: expect.objectContaining({ url: 'pages/failed-only-tab/sub' }),
+				}),
+			}))
+
+			send('resourceLoadFailed', { bridgeId, deferPageStack: true, errors: ['render load failed'] })
+
+			expect(globalThis.getCurrentPages()).toEqual([])
+			expect(router.getPageInfo().route).toBe('')
+			expect(() => globalThis.wx.switchTab({ url: '/pages/previous-tab/index' })).not.toThrow()
+			expect(invokeSpy).toHaveBeenLastCalledWith(expect.objectContaining({
+				type: 'invokeAPI',
+				body: expect.objectContaining({
+					name: 'switchTab',
+					params: expect.objectContaining({ url: 'pages/previous-tab/index' }),
+				}),
+			}))
+		}
+		finally {
+			globalThis.DiminaServiceBridge.invoke = prevInvoke
+		}
+	})
+
+	it('clears pending pageStates and wxmlTrees when pageUnload arrives before createInstance', () => {
+		const bridgeId = 'unloaded-before-instance'
+		const onShow = vi.fn()
+		send('pageShow', { bridgeId })
+		runtime.wxmlTrees.set(bridgeId, { tag: 'root' })
+		expect(runtime.pageStates.has(bridgeId)).toBe(true)
+
+		send('pageUnload', { bridgeId })
+		expect(runtime.pageStates.has(bridgeId)).toBe(false)
+		expect(runtime.wxmlTrees.has(bridgeId)).toBe(false)
+
+		loadPage(bridgeId, { onShow })
+		expect(onShow).not.toHaveBeenCalled()
+	})
+
+	it('routes tabSwitch to the specified stackId without mutating the topmost stack', () => {
+		const lowerStackId = 'lower-tab-stack'
+		const upperStackId = 'upper-tab-stack'
+		router.pushStack(lowerStackId)
+		router.pushStack(upperStackId)
+		try {
+			const lowerPath = 'pages/lower-tab/index'
+			const upperPath = 'pages/upper-tab/index'
+			paths.set('lower-tab', lowerPath)
+			paths.set('upper-tab', upperPath)
+			loader.staticModules[lowerPath] = new PageModule({}, { path: lowerPath, usingComponents: {} })
+			loader.staticModules[upperPath] = new PageModule({}, { path: upperPath, usingComponents: {} })
+			send('resourceLoaded', { bridgeId: 'lower-tab', pagePath: lowerPath, query: {}, resourceLoadId: 'lower-tab', stackId: lowerStackId })
+			send('resourceLoaded', { bridgeId: 'upper-tab', pagePath: upperPath, query: {}, resourceLoadId: 'upper-tab', stackId: upperStackId })
+
+			send('tabSwitch', { bridgeId: 'lower-next', pagePath: 'pages/lower-next/index', stackId: lowerStackId })
+
+			expect(router.stack(lowerStackId)).toEqual([])
+			expect(router.stack(upperStackId).map(page => page.bridgeId)).toEqual(['upper-tab'])
+		}
+		finally {
+			router.popStack(upperStackId)
+			router.popStack(lowerStackId)
+		}
 	})
 
 	it('cancels a failed cold tab without dropping pages pushed while it loaded', () => {

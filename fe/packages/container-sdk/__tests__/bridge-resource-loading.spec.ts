@@ -468,4 +468,14 @@ describe('Bridge resource loading protocol', () => {
 			'pageShow',
 		])
 	})
+
+	it('clears deferPageStack when resetStatus is called', () => {
+		const { bridge } = createStartableBridge()
+		bridge.start({ deferPageStack: true })
+		expect((bridge as unknown as { deferPageStack: boolean }).deferPageStack).toBe(true)
+
+		bridge.resetStatus()
+
+		expect((bridge as unknown as { deferPageStack: boolean }).deferPageStack).toBe(false)
+	})
 })

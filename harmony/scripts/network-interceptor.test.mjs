@@ -100,6 +100,10 @@ function fixture(intercept, remoteResponse) {
               ? await remoteResponse(call)
               : { statusCode: 200, headers: { 'content-length': ['6'] }, body: new TextEncoder().encode('remote').buffer }
             const handlers = requestConfiguration?.tracing?.httpEventsHandler
+            if (response.interim) {
+              handlers?.onStatusCodeReceive?.(100, request)
+              handlers?.onHeaderReceive?.({ 'x-interim': '1' }, request)
+            }
             handlers?.onStatusCodeReceive?.(response.statusCode, request)
             handlers?.onHeaderReceive?.(response.headers, request)
             handlers?.onUploadProgress?.(12, 12, request)
@@ -333,4 +337,97 @@ test('configured request does not forward a host-injected header to a redirect d
   const messages = await f.run('request', { url: `http://127.0.0.1:${server.address().port}/redirect` })
   assert.equal(messages[0].data.statusCode, 302)
   assert.deepEqual(received, [{ path: '/redirect', authorization: 'Bearer host-only' }])
+})
+
+test('RCP headers are normalized to strings, expose statusCode on onHeadersReceived, and ignore 1xx interim headers', async () => {
+  const f = fixture(async request => withToken(request), async () => ({
+    statusCode: 201,
+    interim: true,
+    headers: {
+      'content-length': ['6', '6'],
+      'x-multi': ['a', 'b'],
+      'x-empty': undefined,
+      'set-cookie': ['a=1; Path=/', 'b=2; Path=/'],
+    },
+    body: new TextEncoder().encode('remote').buffer,
+  }))
+  const messages = await f.run('request', { ...task, enableChunked: true })
+  const headerEvents = messages.filter(message => message.data.type === 'headers')
+  assert.equal(headerEvents.length, 1)
+  assert.equal(headerEvents[0].data.statusCode, 201)
+  assert.equal(headerEvents[0].data.header['x-multi'], 'a, b')
+  assert.equal(headerEvents[0].data.header['content-length'], '6, 6')
+  assert.equal('x-empty' in headerEvents[0].data.header, false)
+  assert.deepEqual(headerEvents[0].data.cookies, ['a=1; Path=/', 'b=2; Path=/'])
+  const success = messages.at(-2).data
+  assert.equal(success.header['x-multi'], 'a, b')
+  assert.equal(typeof success.header['content-length'], 'string')
+  assert.deepEqual(success.cookies, ['a=1; Path=/', 'b=2; Path=/'])
+})
+
+test('intercepted download enforces MAX_DOWNLOAD_BYTES for mixed-case or repeated content-length headers', async () => {
+  const f = fixture(async request => withToken(request), async () => ({
+    statusCode: 200,
+    headers: { 'CONTENT-LENGTH': ['300000000', '300000000'] },
+    body: new ArrayBuffer(0),
+  }))
+  const messages = await f.run('downloadFile', { ...task, filePath: 'difile://usr/huge' })
+  assert.deepEqual(messages.slice(-2).map(message => message.type), ['fail', 'complete'])
+  assert.match(messages.at(-1).data.errMsg, /file too large/)
+})
+
+test('preserves non-standard CONTENT-TYPE casing under real DMPNetworkInterceptor', async () => {
+  const f = fixture()
+  const { interceptNetworkRequest } = (() => {
+    const source = fs.readFileSync(new URL('HttpManager/DMPNetworkInterceptor.ts', root), 'utf8')
+    const { code } = transformSync(source, { loader: 'ts', format: 'cjs', target: 'es2022' })
+    const module = { exports: {} }
+    vm.runInNewContext(code, { module, exports: module.exports })
+    return module.exports
+  })()
+  const intercepted = fixture(async request => interceptNetworkRequest(() => ({ headers: { Authorization: 'Bearer host-only' } }), request))
+  await intercepted.run('request', { method: 'POST', header: { 'CONTENT-TYPE': 'text/plain' }, data: 'hello' })
+  const ctEntries = Object.entries(intercepted.remoteCalls[0].headers)
+    .filter(([key]) => key.toLowerCase() === 'content-type')
+  assert.deepEqual(ctEntries, [['CONTENT-TYPE', 'text/plain']])
+  assert.equal(f.remoteCalls.length, 0)
+})
+
+test('DMPInterceptedHttp preserves abort errors and closes its session on standalone failure', async () => {
+  let closed = 0
+  const { DMPInterceptedHttp } = (() => {
+    const source = fs.readFileSync(new URL('HttpManager/DMPInterceptedHttp.ets', root), 'utf8')
+    const { code } = transformSync(source, { loader: 'ts', format: 'cjs', target: 'es2022' })
+    const module = { exports: {} }
+    vm.runInNewContext(code, {
+      module, exports: module.exports, Error, ArrayBuffer,
+      require(name) {
+        if (name === '@kit.RemoteCommunicationKit') {
+          return {
+            rcp: {
+              Request: class {},
+              MultipartForm: class {},
+              createSession: () => ({
+                fetch: () => Promise.reject(Object.assign(new Error('Request is canceled'), { code: 1007900992 })),
+                cancel() {},
+                close() { closed++ },
+              }),
+            },
+          }
+        }
+        if (name === '@kit.ArkTS') return { util: { TextDecoder: { create: () => ({ decodeToString: () => '' }) } } }
+        if (name === '@kit.BasicServicesKit' || name === '@kit.NetworkKit') return {}
+        if (name === '../EventTrack/DMPLogger') return { DMPLogger: { e() {}, d() {} } }
+        if (name === '../EventTrack/Tags') return { Tags: { BRIDGE: 'bridge' } }
+        throw new Error(`Unexpected dep ${name}`)
+      },
+    })
+    return module.exports
+  })()
+  const client = new DMPInterceptedHttp()
+  await assert.rejects(
+    client.send({ api: 'request', url: fixtureUrl, method: 'GET', headers: {} }, {}),
+    /^Error: abort$/,
+  )
+  assert.equal(closed, 1)
 })

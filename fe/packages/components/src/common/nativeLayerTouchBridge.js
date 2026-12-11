@@ -130,9 +130,29 @@ function hasChangedActivePointer(event) {
 	return [...event.changedTouches].some(touch => activePointers.has(String(touch.identifier)))
 }
 
+function reconcileActivePointers(event) {
+	if (!activeTarget || !activePointers.size) return
+	const liveIds = new Set([...event.touches].map(touch => String(touch.identifier)))
+	for (const touchIdentifier of Array.from(activePointers.keys())) {
+		if (liveIds.has(touchIdentifier)) continue
+		const pointer = activePointers.get(touchIdentifier)
+		sendTouch(activePointers.size === 1 ? 'up' : 'pointerUp', pointer.id, event.timeStamp)
+		activePointers.delete(touchIdentifier)
+		releasePointerId(touchIdentifier)
+	}
+	if (!activePointers.size) {
+		activeTarget = null
+	}
+}
+
 function onTouchStart(event) {
 	if (!getBridge()?.dispatchTouch) {
 		return
+	}
+	// If no fingers were already on screen, any lingering activePointers belonged to
+	// detached elements whose touchend never reached document.
+	if (hasActiveGesture() && event.touches.length === event.changedTouches.length) {
+		cancelActiveGesture(event.timeStamp)
 	}
 	if (!hasActiveGesture()) {
 		// A held contact already belongs to the page. Claiming a later contact
@@ -186,6 +206,7 @@ function onTouchEnd(event) {
 		consumed = true
 	}
 
+	reconcileActivePointers(event)
 	if (!activePointers.size) {
 		activeTarget = null
 	}

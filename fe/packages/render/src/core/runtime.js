@@ -849,6 +849,7 @@ class Runtime {
 
 		if (this.app != null) {
 			this.app.unmount()
+			this.app = null
 		}
 		if (pageLoad && !loader.activatePageStyles(pageLoad)) return
 		this.app = createApp(options.app)

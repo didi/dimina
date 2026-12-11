@@ -19,8 +19,14 @@ const transportHeaders = new Set([
   'te', 'trailer', 'transfer-encoding', 'upgrade',
 ]);
 const headerName = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const unsafeHeaderValue = /[\x00-\x08\x0a-\x1f\x7f]/;
+const unsafeHeaderValue = /[^\t\x20-\x7e]/;
 const networkUrl = /^(https?|wss):\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::([0-9]+))?(?:[/?#]|$)/i;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === null || Object.getPrototypeOf(proto) === null;
+}
 
 function mergeHeaders(headers: Record<string, string>, patch: Record<string, string>,
   socket: boolean): Record<string, string> {
@@ -58,10 +64,10 @@ export function interceptNetworkRequest(interceptor: DMPNetworkInterceptor,
     }
     const headers = mergeHeaders(request.headers, {}, socket);
     const options = interceptor({ api: request.api, url: request.url, method, headers: { ...headers } });
-    if (!options || typeof options !== 'object' || Array.isArray(options) || 'then' in options) return null;
+    if (!isPlainObject(options) || 'then' in options) return null;
     const patch = options.headers ?? {};
-    if (typeof patch !== 'object' || Array.isArray(patch)) return null;
-    return { api: request.api, url: request.url, method, headers: mergeHeaders(headers, patch, socket) };
+    if (!isPlainObject(patch)) return null;
+    return { api: request.api, url: request.url, method, headers: mergeHeaders(headers, patch as Record<string, string>, socket) };
   } catch (_) {
     return null;
   }

@@ -137,7 +137,7 @@ describe('mini program container navigation APIs', () => {
 		expect(worker.postMessage.mock.calls.map(([message]) => message.type)).toEqual([
 			'pageHide', 'tabSwitch', 'pageShow', 'triggerCallback', 'triggerCallback',
 		])
-		expect(messagesOfType(worker, 'tabSwitch')).toEqual([{ type: 'tabSwitch', body: { bridgeId: home.id } }])
+		expect(messagesOfType(worker, 'tabSwitch')).toEqual([{ type: 'tabSwitch', body: { bridgeId: home.id, pagePath: ENTRY_PAGE_PATH } }])
 		await app.navigateTo({ url: `/${DETAIL_PAGE_PATH}?level=1` })
 		await markTopBridgeReady(app)
 		const middle = app.navigator.top!

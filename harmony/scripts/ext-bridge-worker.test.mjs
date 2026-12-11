@@ -53,6 +53,8 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
     '../EventTrack/DMPLogger': logger, '../EventTrack/Tags': tags,
   })
   const handlers = new Map(modules.map(name => [name, (event, data, callback) => {
+    data.set('_verified', true)
+    delete data.toJSON()._verified
     extensionCalls.push({ event, data: structuredClone(data.toJSON()), name })
     callback.onSuccess(new DMPMap({ ok: true }))
   }]))
@@ -194,4 +196,26 @@ test('fails an explicit extension call when no extension modules are installed',
   run('request', { ...extension, module: undefined }, true)
   assert.deepEqual(callbacks, ['fail', 'complete'])
   assert.deepEqual(workerCalls, [])
+})
+
+test('prioritizes main-thread builtins over params.module on legacy unmarked calls', async () => {
+  const { run, nativeCalls, extensionCalls, callbacks } = await bridgeFixture()
+  const businessParams = { module: 'Checkout', orderId: 'o1', success: 's', complete: 'c' }
+  assert.equal(run('getNetworkType', extension), 'builtin')
+  assert.equal(run('getNetworkType', businessParams), 'builtin')
+  assert.deepEqual(nativeCalls, [extension, businessParams])
+  assert.deepEqual(extensionCalls, [])
+  assert.deepEqual(callbacks, ['success', 'complete', 's', 'c'])
+})
+
+test('forwards extBridge flag on webview target and guards primitive extension data', async () => {
+  const { run, nativeCalls, extensionCalls, callbacks } = await bridgeFixture()
+  run('getNetworkType', { ...extension, module: 'MissingModule' }, true, 'webview')
+  assert.equal(run('getNetworkType', extension, false, 'webview'), 'builtin')
+  run('getDeviceInfo', { ...extension, data: 'primitive-payload' }, true)
+  // Non-boolean extBridge must normalize to legacy semantics rather than explicit true.
+  assert.equal(run('getNetworkType', extension, 'true'), 'builtin')
+  assert.deepEqual(nativeCalls, [extension, extension])
+  assert.deepEqual(extensionCalls, [{ event: 'getDeviceInfo', name: extension.module, data: {} }])
+  assert.deepEqual(callbacks, ['fail', 'complete', 'success', 'complete', 'success', 'complete', 'success', 'complete'])
 })

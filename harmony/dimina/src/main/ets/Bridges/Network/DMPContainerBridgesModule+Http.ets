@@ -39,7 +39,9 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
     if (taskId || this.interceptor) {
       this.runNetworkTask('request', data, callback, (transport: DMPHttpTransfer): Promise<DMPMap> => {
         if (!taskId) return service.request(transport);
-        const onHeaders = (header: object): void => this.emitTaskHeaders(data, callback, header);
+        const onHeaders = (header: object, statusCode?: number, cookies?: string[]): void => {
+          this.emitTaskHeaders(data, callback, header, statusCode, cookies);
+        };
         const onChunk = data.getBoolean('enableChunked') === true ? (chunk: ArrayBuffer): void => {
           const encoded = new util.Base64Helper().encodeToStringSync(new Uint8Array(chunk));
           this.emitTaskEvent(data, callback, new DMPMap({ type: 'chunk', data: {
@@ -174,13 +176,35 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
     if (callbackId && callback) callback(payload, DMPBridgeCallbackType.Success, callbackId);
   }
 
-  private emitTaskHeaders(data: DMPMap, callback: DMPBridgeCallback, header: object): void {
+  private emitTaskHeaders(data: DMPMap, callback: DMPBridgeCallback, header: object,
+    statusCode?: number, cookies?: string[]): void {
     const headerMap = new DMPMap(header);
     const statusLine = headerMap.getString('status-line');
     const status = typeof statusLine === 'string' ? /^HTTP\/\S+\s+(\d{3})(?:\s|$)/i.exec(statusLine) : null;
-    const payload = new DMPMap({ type: 'headers', header: header, cookies: responseCookies(header) });
-    if (status) payload.set('statusCode', Number(status[1]));
+    const resolvedStatus = typeof statusCode === 'number' && Number.isFinite(statusCode)
+      ? statusCode : (status ? Number(status[1]) : undefined);
+    const payload = new DMPMap({ type: 'headers', header: header, cookies: cookies ?? responseCookies(header) });
+    if (resolvedStatus !== undefined) payload.set('statusCode', resolvedStatus);
     this.emitTaskEvent(data, callback, payload);
+  }
+
+  private extractContentLength(headers: object): number {
+    let raw: Object | undefined;
+    Object.keys(headers).forEach((key: string): void => {
+      if (raw === undefined && key.toLowerCase() === 'content-length') {
+        raw = (headers as Record<string, Object>)[key];
+      }
+    });
+    if (raw === undefined) return 0;
+    const parts: string[] = Array.isArray(raw)
+      ? (raw as string[]).map((item: string): string => String(item).trim())
+      : String(raw).split(',').map((item: string): string => item.trim());
+    const valid = parts.filter((item: string): boolean => item.length > 0);
+    if (valid.length === 0) return 0;
+    const first = Number(valid[0]);
+    if (!Number.isFinite(first) || first <= 0) return 0;
+    if (valid.some((item: string): boolean => Number(item) !== first)) return 0;
+    return first;
   }
 
   private async streamDownload(data: DMPMap, callback: DMPBridgeCallback, transport: DMPHttpTransfer): Promise<DMPMap> {
@@ -227,11 +251,10 @@ export class DMPContainerBridgesModuleHttp extends DMPContainerBridgesModule {
       const response = await transport.stream({
         api: 'downloadFile',
         url: url, methodType: http.RequestMethod.GET, headers: header,
-        responseType: 'arraybuffer', readTimeOut: timeout, connectTimeout: timeout }, (headers: object) => {
-        const map = new DMPMap(headers);
-        const length = Number(map.get('content-length') ?? map.get('Content-Length'));
-        expected = Number.isFinite(length) && length > 0 ? length : 0;
-        this.emitTaskHeaders(data, callback, headers);
+        responseType: 'arraybuffer', readTimeOut: timeout, connectTimeout: timeout },
+      (headers: object, statusCode?: number, cookies?: string[]) => {
+        expected = this.extractContentLength(headers);
+        this.emitTaskHeaders(data, callback, headers, statusCode, cookies);
         if (expected > MAX_DOWNLOAD_BYTES) throw new Error('file too large');
       }, (chunk: ArrayBuffer) => {
         if (!file) throw new Error('could not write download');

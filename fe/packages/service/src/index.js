@@ -213,8 +213,8 @@ class Service {
 			runtime.stackHide(stackId)
 		})
 
-		this.message.on('tabSwitch', ({ bridgeId }) => {
-			runtime.switchTab(bridgeId)
+		this.message.on('tabSwitch', ({ bridgeId, pagePath, stackId }) => {
+			runtime.switchTab(bridgeId, { pagePath, stackId })
 		})
 	}
 

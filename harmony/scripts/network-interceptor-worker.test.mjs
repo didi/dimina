@@ -24,6 +24,7 @@ function load(path, dependencies, globals = {}) {
 
 const messages = load('Service/DMPSendableObjects.ets', {})
 const barrier = load('Service/DMPWorkerFlushBarrier.ets', {})
+const realInterceptor = load('HttpManager/DMPNetworkInterceptor.ts', {})
 const log = { d() {}, e() {} }
 const virtualFiles = { DMPVirtualFileConfig: { configure() {}, getPrefix: () => 'difile://' } }
 
@@ -77,7 +78,7 @@ async function fixture(appIndex, intercept) {
     '../DApp/DMPApp': { DMPApp: { context: {} } },
     '../DApp/DMPAppManager': {},
     '../EventTrack/DMPRuntimeDiagnostics': { DMPRuntimeDiagnostics: {} },
-    '../HttpManager/DMPNetworkInterceptor': { interceptNetworkRequest: (policy, request) => policy(request) },
+    '../HttpManager/DMPNetworkInterceptor': realInterceptor,
     '../Utils/DMPContextUtils': { DMPContextUtils: {} },
     './DMPChannelProxyNext': {},
     './DMPWorkerCaller': { DMPWorkerCaller: class {} },
@@ -100,8 +101,8 @@ async function fixture(appIndex, intercept) {
 const request = url => ({ api: 'request', method: 'GET', url, headers: { Accept: 'application/json' } })
 
 test('network policy replies on the native Worker port reach the correct app and request', async () => {
-  const a = await fixture(1, input => ({ ...input, headers: { Authorization: `auth-a-${input.url}` } }))
-  const b = await fixture(2, input => ({ ...input, headers: { Authorization: `auth-b-${input.url}` } }))
+  const a = await fixture(1, input => ({ headers: { Authorization: `auth-a-${input.url}` } }))
+  const b = await fixture(2, input => ({ headers: { Authorization: `auth-b-${input.url}` } }))
   assert.equal(a.init.networkInterceptionEnabled, true)
   assert.equal('networkInterceptor' in a.init, false)
 
@@ -162,4 +163,38 @@ test('host exceptions, expired requests and runtime teardown deny without sendin
   assert.deepEqual(app.hostMessages, [])
   assert.equal(app.workerTimers.pending.size, 0)
   assert.equal(intercepted, 1)
+})
+
+test('real DMPNetworkInterceptor enforces URL, method, plain-object, and header security rules on HTTP', () => {
+  const { interceptNetworkRequest } = realInterceptor
+  const allow = (options = {}) => () => options
+
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'wss://api.example.com', method: 'GET', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'connectSocket', url: 'https://api.example.com', method: 'GET', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'https://user@api.example.com', method: 'GET', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'https://api.example.com:0/x', method: 'GET', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'https://api.example.com:65536/x', method: 'GET', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'https://api.example.com/a\\b', method: 'GET', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'https://api.example.com', method: 'CONNECT', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(allow(), { api: 'request', url: 'https://api.example.com', method: 'TRACE', headers: {} }), null)
+  assert.equal(interceptNetworkRequest(async () => ({}), { api: 'request', url: 'https://api.example.com', method: 'GET', headers: {} }), null)
+  // Non-plain objects such as Map must fail closed instead of allowing zero injected headers.
+  assert.equal(interceptNetworkRequest(() => ({ headers: new Map([['Authorization', 'Bearer x']]) }), {
+    api: 'request', url: 'https://api.example.com', method: 'GET', headers: {},
+  }), null)
+  assert.equal(interceptNetworkRequest(() => new Map(), {
+    api: 'request', url: 'https://api.example.com', method: 'GET', headers: {},
+  }), null)
+  // Non-ASCII header values must be rejected consistently across HTTP and WebSocket.
+  assert.equal(interceptNetworkRequest(allow({ headers: { 'X-Token': 'héllo' } }), {
+    api: 'request', url: 'https://api.example.com', method: 'GET', headers: {},
+  }), null)
+
+  const approved = interceptNetworkRequest(
+    allow({ headers: { Authorization: 'Bearer host', Host: 'spoof.example' } }),
+    { api: 'request', url: 'https://api.example.com:443/v1', method: 'post', headers: { authorization: 'mini', 'Transfer-Encoding': 'chunked' } },
+  )
+  assert.deepEqual(structuredClone(approved), {
+    api: 'request', url: 'https://api.example.com:443/v1', method: 'POST', headers: { Authorization: 'Bearer host' },
+  })
 })

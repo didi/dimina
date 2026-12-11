@@ -107,7 +107,8 @@ export class DMPContainer {
   }
 
   public callWebviewBridgeMethods(methodName: string, webViewId: number,
-    params: DMPMap | number | string | boolean | object, app: DMPApp): DMPMap | number | string | boolean | object {
-    return DMPBridges.callWebViewMethods(methodName, webViewId, params, app)
+    params: DMPMap | number | string | boolean | object, app: DMPApp,
+    extBridge?: boolean): DMPMap | number | string | boolean | object {
+    return DMPBridges.callWebViewMethods(methodName, webViewId, params, app, extBridge)
   }
 }

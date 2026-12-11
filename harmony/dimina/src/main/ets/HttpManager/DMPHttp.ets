@@ -25,17 +25,23 @@ function requestOptions(option: DMPRequestOption): http.HttpRequestOptions {
 export interface DMPHttpHeaders {
   header: object;
   responseCode: number;
+  cookies?: string;
 }
 
 export function responseCookies(header: object, fallback?: string): string[] {
   const headers = DMPMap.toMap<string, string | string[]>(header);
+  let headerStringCookie: string | undefined;
   for (const key of headers.keys()) {
     if (key.toLowerCase() !== 'set-cookie') continue;
     const value = headers.get(key);
     if (Array.isArray(value)) return value as string[];
-    if (typeof value === 'string' && value) return [value];
+    if (typeof value === 'string' && value) headerStringCookie = value;
   }
-  return fallback ? fallback.split(/\r?\n/).filter((cookie: string): boolean => !!cookie) : [];
+  if (fallback) {
+    const parsed = fallback.split(/\r?\n/).filter((cookie: string): boolean => !!cookie);
+    if (parsed.length > 0) return parsed;
+  }
+  return headerStringCookie ? [headerStringCookie] : [];
 }
 
 export type DMPNetworkRequestResolver = (request: DMPNetworkRequest) => Promise<DMPNetworkRequest | null>;
@@ -55,7 +61,8 @@ export class DMPHttpTransfer {
 
   get isAborted(): boolean { return this.aborted; }
 
-  request(option: DMPRequestOption, onHeaders?: (header: object) => void,
+  request(option: DMPRequestOption,
+    onHeaders?: (header: object, statusCode?: number, cookies?: string[]) => void,
     onProgress?: (total: number, sent: number) => void): Promise<DMPHttpResponse> {
     return this.run<DMPHttpResponse>(async () => {
       if (this.interceptor) {
@@ -79,7 +86,8 @@ export class DMPHttpTransfer {
     });
   }
 
-  stream(option: DMPRequestOption, onHeaders: (header: object) => void,
+  stream(option: DMPRequestOption,
+    onHeaders: (header: object, statusCode?: number, cookies?: string[]) => void,
     onData: (data: ArrayBuffer) => void, prepare?: () => void): Promise<DMPHttpHeaders> {
     return this.run<DMPHttpHeaders>(async () => {
       if (this.interceptor) {
@@ -87,7 +95,7 @@ export class DMPHttpTransfer {
         const transport = this.interceptedTransfer();
         prepare?.();
         const response = await transport.send(approved, option, onHeaders, onData);
-        return { header: response.header, responseCode: response.responseCode };
+        return { header: response.header, responseCode: response.responseCode, cookies: response.cookies };
       }
       prepare?.();
       const transport = this.nativeTransfer();

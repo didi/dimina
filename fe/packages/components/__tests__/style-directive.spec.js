@@ -127,4 +127,168 @@ describe('WXML style directive', () => {
 			viewport.mockRestore()
 		}
 	})
+
+	it('preserves WXS setStyle overrides when an unrelated Vue :style binding updates', async () => {
+		const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(414)
+		const host = document.body.appendChild(document.createElement('div'))
+		const imageUrl = ref('/a.png')
+		const app = createApp({
+			setup: () => () => withDirectives(h('div', {
+				style: { backgroundImage: `url(${imageUrl.value})` },
+			}), [[resolveDirective('c-style'), 'width: 20rpx']]),
+		})
+		Components(app)
+		enableRpxPixelConversion()
+		app.mount(host)
+
+		try {
+			const element = host.firstElementChild
+			expect(element.style.width).toBe('11px')
+			createComponentDescriptor(element).setStyle({ width: '60rpx' })
+			expect(element.style.width).toBe('33px')
+
+			imageUrl.value = '/b.png'
+			await nextTick()
+			expect(element.style.backgroundImage).toContain('/b.png')
+			expect(element.style.width).toBe('33px')
+		}
+		finally {
+			app.unmount()
+			host.remove()
+			disableRpxPixelConversion()
+			viewport.mockRestore()
+		}
+	})
+
+	it('does not resurrect a stale WXS longhand when a newer var() shorthand is split and resized', async () => {
+		const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(414)
+		const host = document.body.appendChild(document.createElement('div'))
+		const app = createApp({
+			setup: () => () => withDirectives(h('div'), [[resolveDirective('c-style'), '']]),
+		})
+		Components(app)
+		enableRpxPixelConversion()
+		app.mount(host)
+
+		try {
+			const element = host.firstElementChild
+			const script = createComponentDescriptor(element)
+			script.setStyle({ marginLeft: '24rpx' })
+			expect(element.style.marginLeft).toBe('13px')
+			script.setStyle({ margin: 'var(--gap)' })
+			script.setStyle({ marginTop: '5px' })
+
+			viewport.mockReturnValue(500)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.getPropertyValue('margin-left')).toBe('')
+			expect(element.style.marginTop).toBe('5px')
+		}
+		finally {
+			app.unmount()
+			host.remove()
+			disableRpxPixelConversion()
+			viewport.mockRestore()
+		}
+	})
+
+	it('clears and resizes split var() shorthands in WXML v-c-style without leaking pending longhands', async () => {
+		const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(414)
+		const host = document.body.appendChild(document.createElement('div'))
+		const externalStyle = ref('margin: calc(var(--gap) + 10rpx); margin-left: 20px')
+		const app = createApp({
+			setup: () => () => withDirectives(h('div'), [[resolveDirective('c-style'), externalStyle.value]]),
+		})
+		Components(app)
+		enableRpxPixelConversion()
+		app.mount(host)
+
+		try {
+			const element = host.firstElementChild
+			externalStyle.value = ''
+			await nextTick()
+			expect(Array.from(element.style)).toEqual([])
+
+			externalStyle.value = 'margin: calc(var(--gap) + 10rpx)'
+			await nextTick()
+			createComponentDescriptor(element).setStyle({ marginLeft: '20px' })
+			externalStyle.value = ''
+			await nextTick()
+			expect(Array.from(element.style)).toEqual(['margin-left'])
+			expect(element.style.marginLeft).toBe('20px')
+		}
+		finally {
+			app.unmount()
+			host.remove()
+			disableRpxPixelConversion()
+			viewport.mockRestore()
+		}
+	})
+
+	it('supports !important and empty-string clear in object-form WXS setStyle', async () => {
+		const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(414)
+		const host = document.body.appendChild(document.createElement('div'))
+		const app = createApp({
+			setup: () => () => withDirectives(h('div'), [[resolveDirective('c-style'), '']]),
+		})
+		Components(app)
+		enableRpxPixelConversion()
+		app.mount(host)
+
+		try {
+			const element = host.firstElementChild
+			const script = createComponentDescriptor(element)
+			script.setStyle({ width: '20rpx !important' })
+			expect(element.style.getPropertyValue('width')).toBe('11px')
+			expect(element.style.getPropertyPriority('width')).toBe('important')
+
+			viewport.mockReturnValue(750)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.getPropertyValue('width')).toBe('20px')
+			expect(element.style.getPropertyPriority('width')).toBe('important')
+
+			script.setStyle({ width: '' })
+			expect(element.style.getPropertyValue('width')).toBe('')
+			viewport.mockReturnValue(375)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.getPropertyValue('width')).toBe('')
+		}
+		finally {
+			app.unmount()
+			host.remove()
+			disableRpxPixelConversion()
+			viewport.mockRestore()
+		}
+	})
+
+	it('keeps temporarily detached v-c-style elements responsive after re-attachment', async () => {
+		const viewport = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(414)
+		const detachedHost = document.createElement('div')
+		const sibling = document.body.appendChild(document.createElement('div'))
+		const app = createApp({
+			setup: () => () => withDirectives(h('div'), [[resolveDirective('c-style'), 'width: 20rpx']]),
+		})
+		Components(app)
+		enableRpxPixelConversion()
+		app.mount(detachedHost)
+
+		try {
+			const element = detachedHost.firstElementChild
+			expect(element.style.width).toBe('11px')
+
+			// Unrelated DOM removal while detachedHost is not yet connected must not permanently untrack element.
+			sibling.remove()
+			await Promise.resolve()
+
+			document.body.appendChild(detachedHost)
+			viewport.mockReturnValue(750)
+			window.dispatchEvent(new Event('resize'))
+			expect(element.style.width).toBe('20px')
+		}
+		finally {
+			app.unmount()
+			detachedHost.remove()
+			disableRpxPixelConversion()
+			viewport.mockRestore()
+		}
+	})
 })

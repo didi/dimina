@@ -57,11 +57,23 @@ describe('rpx conversion', () => {
 		expect(transformRpx('border-width:.5rpx;margin:-.5rpx +.5rpx'))
 			.toBe('border-width:0.066667vw;margin:-0.066667vw 0.066667vw')
 	})
+
+	it('keeps URLs, strings, identifiers, custom properties, and hash tokens intact in viewport fallback mode', () => {
+		const input = 'background:url(icon-24rpx.png);content:"10rpx";--my-10rpx:20rpx;font-family:foo10rpx;border:1RPX solid #10rpx;width:1e2rpx'
+		expect(transformRpx(input))
+			.toBe('background:url(icon-24rpx.png);content:"10rpx";--my-10rpx:2.666667vw;font-family:foo10rpx;border:0.133333vw solid #10rpx;width:13.333333vw')
+	})
 })
 
 describe('parsePath', () => {
 	it('keeps a question mark inside the query string', () => {
 		expect(parsePath('pages/index/index', '../web/index?url=https://a.com/b?c=1'))
 			.toBe('pages/web/index?url=https://a.com/b?c=1')
+	})
+
+	it('handles empty or undefined current paths without throwing or adding a leading slash', () => {
+		expect(parsePath(undefined, '/pages/a/index')).toBe('pages/a/index')
+		expect(parsePath('', 'pages/a/index')).toBe('pages/a/index')
+		expect(parsePath('index', './sub')).toBe('sub')
 	})
 })

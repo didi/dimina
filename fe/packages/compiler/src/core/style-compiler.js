@@ -498,7 +498,7 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 					options.collectedFiles,
 				)
 			}
-			if (declaration.value.includes('rpx')) {
+			if (/rpx/i.test(declaration.value)) {
 				declaration.value = replaceRpxLengths(declaration.value, rpxReference)
 			}
 		},
@@ -722,7 +722,7 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 				})
 			}
 			const cssnano = await loadCssnano()
-			const finalResult = await postcss([cssnano()]).process(assembledRoot, {
+			const finalResult = await postcss([cssnano({ preset: ['default', { convertValues: { length: false } }] })]).process(assembledRoot, {
 				from: getStyleSourcePath(absolutePath),
 				map: getPostcssMapOptions(true),
 			})

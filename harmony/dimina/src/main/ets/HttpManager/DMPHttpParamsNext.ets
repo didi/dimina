@@ -56,15 +56,25 @@ export class DMPHttpParamsNext {
   }
 
   private addCommonHeaderParams(param: object) {
-    if (!param['referer']) {
+    let hasReferer = false;
+    let existingContentTypeKey: string | undefined;
+    Object.keys(param).forEach((key: string): void => {
+      const lower = key.toLowerCase();
+      if (lower === 'referer') {
+        hasReferer = true;
+      } else if (lower === 'content-type' && existingContentTypeKey === undefined) {
+        existingContentTypeKey = key;
+      }
+    });
+    if (!hasReferer) {
       param['referer'] = `https://servicedimina.com/${this.appId}/${this.appVersion}/page-frame.html`
     }
 
-    let contentType: string = param['Content-Type'] ?? param['content-type']
+    let contentType: string = existingContentTypeKey !== undefined ? param[existingContentTypeKey] : ''
     if (!contentType || contentType.length === 0) {
       contentType = "application/json"
     }
     this.contentType = contentType
-    if (!param['Content-Type'] && !param['content-type']) param['content-type'] = contentType
+    if (existingContentTypeKey === undefined) param['content-type'] = contentType
   }
 }

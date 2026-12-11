@@ -875,6 +875,7 @@ onMounted(() => {
 onScopeDispose(subscribeRpxPixelConversion(() => {
 	requestMargin()
 	if (props.snapToEdge && !isPointerDown && swiperFrame.value) {
+		wrapperStyle.value.transition = 'none'
 		applyTransform(currentIndex.value)
 	}
 }))

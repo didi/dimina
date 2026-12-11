@@ -4,10 +4,10 @@ import { Module } from './module'
 
 function activateStyles(styles) {
 	for (const style of styles) {
+		style.removeAttribute('media')
 		const media = style.sheet?.media
 		// In WebKit, changing only the link attribute takes effect after this task.
 		if (media) media.mediaText = ''
-		else style.media = ''
 	}
 }
 

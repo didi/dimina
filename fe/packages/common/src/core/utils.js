@@ -1,4 +1,4 @@
-import { isRpxPixelConversionEnabled, transformRpxToPixels } from './rpx.js'
+import { isRpxPixelConversionEnabled, transformRpxToPixels, transformRpxToViewport } from './rpx.js'
 
 export function isFunction(value) {
 	return typeof value === 'function'
@@ -376,7 +376,7 @@ function resolvePath(basePath, relativePath) {
 		return relativePath.slice(1)
 	}
 
-	const currParts = basePath.split('/')
+	const currParts = basePath ? basePath.split('/') : []
 	const relativeParts = relativePath.split('/')
 
 	for (const element of relativeParts) {
@@ -397,7 +397,7 @@ function resolvePath(basePath, relativePath) {
 
 export function parsePath(currPath, url) {
 	// 处理路径问题
-	const basePath = currPath.split('/').slice(0, -1).join('/')
+	const basePath = currPath ? currPath.split('/').slice(0, -1).join('/') : ''
 	const parts = url.split('?')
 	const pagePath = parts[0]
 	const paramStr = parts.slice(1).join('?')
@@ -411,16 +411,12 @@ export function parsePath(currPath, url) {
 // Keep rpx independent from the document root font size. page-meta can change
 // root-font-size for real rem values, so using rem as an rpx transport makes
 // every rpx declaration jump to the system font size.
-const rpxRegex = /([+-]?(?:\d+(?:\.\d+)?|\.\d+))rpx/g
 export function transformRpx(styleText) {
 	if (!isString(styleText)) {
 		return styleText
 	}
 	if (isRpxPixelConversionEnabled()) return transformRpxToPixels(styleText)
-	return styleText.replace(rpxRegex, (match, pixel) => {
-		const viewportWidth = Number((Number(pixel) / 7.5).toFixed(6))
-		return `${Object.is(viewportWidth, -0) ? 0 : viewportWidth}vw`
-	})
+	return transformRpxToViewport(styleText)
 }
 
 export function suffixPixel(value) {

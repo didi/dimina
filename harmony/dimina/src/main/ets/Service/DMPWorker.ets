@@ -109,8 +109,6 @@ const serviceToContainer = (t: number, wid: number, msg: string | object, ab: Ar
       const methodName: string = body['name'];
       const moduleName = 'DMPContainerBridgesModule';
       const rawParams: DMPBridgeParams | null | undefined = body['params'];
-      const mapParams = typeof rawParams === 'object' && rawParams !== null
-        ? DMPMap.createFromObject(rawParams as Object) : undefined;
       // Worker-owned APIs must participate in capability checks as well as dispatch.
       if (methodName === 'canIUse' && typeof rawParams === 'string' &&
         workerModuleManager?.getModuleObjectByMethodNameAndModuleName(rawParams, moduleName)) {
@@ -119,6 +117,8 @@ const serviceToContainer = (t: number, wid: number, msg: string | object, ab: Ar
       const obj = workerModuleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName);
 
       if (obj) {
+        const mapParams = typeof rawParams === 'object' && rawParams !== null
+          ? DMPMap.createFromObject(rawParams as Object) : undefined;
         const params: DMPBridgeParams = mapParams ?? rawParams ?? new Object();
         const generation = diagnosticsGeneration;
         const callId = generation !== undefined ? `worker-${diagnosticsWorkerId}-${++diagnosticCallNumber}` : '';

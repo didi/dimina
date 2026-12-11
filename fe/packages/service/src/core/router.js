@@ -20,29 +20,28 @@ class Router {
 		const pending = stack.pendingTab
 		if (pending && pending.bridgeId === getBridgeId(pageInfo)) {
 			// Keep pages opened above the selected tab while it was loading.
-			const addedPages = stack.pages.filter(page => !pending.previousPageIds.has(getBridgeId(page)))
-			stack.pages.splice(0, stack.pages.length, pageInfo, ...addedPages)
+			stack.pages.unshift(pageInfo)
 			stack.pendingTab = undefined
 		}
 	}
 
-	switchTab(bridgeId, page) {
-		const stack = this.#getStack()
+	switchTab(bridgeId, page, { pagePath, stackId } = {}) {
+		const stack = this.#getStack(stackId)
 		if (page) {
 			stack.pages.splice(0, stack.pages.length, page)
 			stack.pendingTab = undefined
 		}
 		else {
-			stack.pendingTab = { bridgeId, previousPageIds: new Set(stack.pages.map(getBridgeId)) }
+			// Evict previous pages immediately so getCurrentPages(), page-scoped APIs,
+			// and relative route calls never target the hidden previous tab.
+			stack.pages.splice(0, stack.pages.length)
+			stack.pendingTab = { bridgeId, id: bridgeId, route: pagePath ?? '' }
 		}
 	}
 
 	cancelTabSwitch(bridgeId) {
 		for (const stack of this.#stacks) {
-			const pending = stack.pendingTab
-			if (!pending || pending.bridgeId !== bridgeId) continue
-			const addedPages = stack.pages.filter(page => !pending.previousPageIds.has(getBridgeId(page)))
-			stack.pages.splice(0, stack.pages.length, ...addedPages)
+			if (stack.pendingTab?.bridgeId !== bridgeId) continue
 			stack.pendingTab = undefined
 		}
 	}
@@ -69,8 +68,9 @@ class Router {
 
 	getPageInfo() {
 		// 获取最上面子数组的最后页面信息
-		const pages = this.stack()
-		return pages[pages.length - 1] || { id: this.#initId }
+		const stack = this.#getStack()
+		const pages = stack.pages
+		return pages[pages.length - 1] || stack.pendingTab || { id: this.#initId, route: '' }
 	}
 
 	/**

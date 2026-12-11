@@ -52,28 +52,45 @@ class ExtensionRoutingTest {
                 serviceFile.outputStream().use { zip.copyTo(it) }
             }
             assertTrue(engine.initialize())
-            val replies = mutableListOf<JSONObject>()
+            val jsonReplies = mutableListOf<JSONObject>()
+            val structuredReplies = mutableListOf<JSONObject>()
             engine.setInvokeCallback("") { message ->
                 val body = message.getJSONObject("body")
                 app.invokeAPI(appId, activity, body.getString("name"), body.getJSONObject("params"),
-                    structuredResponseCallback = { replies += it }, onUnhandled = null,
-                    extBridge = body.opt("extBridge") as? Boolean) { replies += JSONObject(it) }
+                    structuredResponseCallback = { structuredReplies += it }, onUnhandled = null,
+                    extBridge = body.opt("extBridge") as? Boolean) { jsonReplies += JSONObject(it) }
             }
 
             assertNotEquals(JSValue.Type.ERROR, engine.evaluateFromFile(serviceFile.path).type)
             engine.evaluate("globalThis.outcomes = []")
-            fun callExtension(target: String, event: String, data: String, expected: List<String>) {
-                replies.clear()
+            fun callExtension(
+                target: String?,
+                event: String,
+                data: String,
+                expected: List<String>,
+                expectStructured: Boolean = false,
+            ): List<JSONObject> {
+                jsonReplies.clear()
+                structuredReplies.clear()
+                val targetExpr = if (target == null) "null" else JSONObject.quote(target)
                 engine.evaluate("""
                     wx.extBridge({
-                        module: ${JSONObject.quote(target)}, event: ${JSONObject.quote(event)}, data: $data,
+                        module: $targetExpr, event: ${JSONObject.quote(event)}, data: $data,
                         success: () => outcomes.push('success'), fail: () => outcomes.push('fail'),
                         complete: () => outcomes.push('complete')
                     })
                 """.trimIndent()).also { assertNotEquals(it.toString(), JSValue.Type.ERROR, it.type) }
-                replies.forEach(engine::sendMessage)
+                val delivered = if (expectStructured) {
+                    assertTrue(jsonReplies.isEmpty())
+                    structuredReplies.toList()
+                } else {
+                    assertTrue(structuredReplies.isEmpty())
+                    jsonReplies.toList()
+                }
+                delivered.forEach(engine::sendMessage)
                 val outcomes = JSONArray(engine.evaluate("JSON.stringify(outcomes.splice(0))").stringValue)
                 assertEquals(expected, (0 until outcomes.length()).map(outcomes::getString))
+                return delivered
             }
 
             callExtension(module, "canIUse", "{detail: 'extension'}", listOf("success", "complete"))
@@ -81,6 +98,13 @@ class ExtensionRoutingTest {
             callExtension(module, "FileSystemManager.readFileSync", "{toJSON: () => ({detail: 'json'})}",
                 listOf("success", "complete"))
             callExtension("missing-$module", "canIUse", "{}", listOf("fail", "complete"))
+            // Unregistered FileSystemManager.* explicit extension call must stay on jsonReplies (MiniApp.kt:432).
+            callExtension("missing-$module", "FileSystemManager.readFileSync", "{}", listOf("fail", "complete"))
+            val nullModuleReplies = callExtension(null, "canIUse", "{}", listOf("fail", "complete"))
+            assertEquals(
+                "extBridge:fail module \"\" not registered",
+                nullModuleReplies.first().getJSONObject("body").getJSONObject("args").getString("errMsg"),
+            )
             assertEquals(listOf("canIUse" to "extension", "canIUse" to "fail", "FileSystemManager.readFileSync" to "json"), calls)
 
             fun rawInvoke(event: String, extBridge: Boolean?): JSValue {

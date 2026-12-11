@@ -28,6 +28,7 @@ class WebViewUnderlayBackend(
         var layout: NativeComponentLayout? = null
         var visible = false
         var lastTouch: MotionEvent? = null
+        var lastEventTime: Long = 0L
     }
     private data class TouchClock(val origin: Double, val uptimeOffset: Double)
 
@@ -145,11 +146,12 @@ class WebViewUnderlayBackend(
         if (message.has("targetType") && message.optString("targetType") != entry.type) return false
         val action = message.optString("action")
         val eventTime = touchEventTime(message, SystemClock.uptimeMillis())
-            .coerceAtLeast(entry.lastTouch?.eventTime ?: 0L)
+            .coerceAtLeast(maxOf(entry.lastTouch?.eventTime ?: 0L, entry.lastEventTime))
         val downTime = if (action == TOUCH_ACTION_DOWN) eventTime else entry.lastTouch?.downTime ?: return false
         val event = createMotionEvent(message, entry.view, downTime, eventTime) ?: return false
         try {
             if (action == TOUCH_ACTION_DOWN) cancelGesture(entry, eventTime)
+            entry.lastEventTime = eventTime
             entry.lastTouch?.recycle()
             entry.lastTouch = if (action == TOUCH_ACTION_UP || action == TOUCH_ACTION_CANCEL) null
                 else MotionEvent.obtainNoHistory(event)
@@ -163,14 +165,15 @@ class WebViewUnderlayBackend(
         val dispatchTime = message.optDouble("dispatchTime")
         val dispatchWallTime = message.optDouble("dispatchWallTime")
         val origin = message.optDouble("timeOrigin")
-        if (!eventTime.isFinite() || eventTime < 0 || !dispatchTime.isFinite() || dispatchTime < eventTime ||
+        if (!eventTime.isFinite() || eventTime < 0 || !dispatchTime.isFinite() || dispatchTime < 0 ||
+            eventTime > dispatchTime + MAX_RESAMPLED_LEAD_MS ||
             !dispatchWallTime.isFinite() || dispatchWallTime <= 0 || !origin.isFinite() || origin <= 0) return uptime
 
         // Estimate the transport delay once per document using the shared device wall clock.
         // Keeping the offset between gestures preserves the interval Android uses for double taps.
         val clock = touchClock?.takeIf { it.origin == origin } ?: run {
             val transportDelay = (System.currentTimeMillis() - dispatchWallTime).coerceAtLeast(0.0)
-            if (transportDelay > uptime) return uptime
+            if (transportDelay > MAX_TRANSPORT_DELAY_MS || transportDelay > uptime) return uptime
             TouchClock(origin, uptime - transportDelay - dispatchTime).also { touchClock = it }
         }
         return (clock.uptimeOffset + eventTime).roundToLong().coerceIn(0L, uptime)
@@ -261,9 +264,12 @@ class WebViewUnderlayBackend(
         }
         val pointerCoords = Array(pointers.length()) { index ->
             val pointer = pointers.getJSONObject(index)
+            val clientX = pointer.optDouble("clientX")
+            val clientY = pointer.optDouble("clientY")
+            if (!clientX.isFinite() || !clientY.isFinite()) return null
             MotionEvent.PointerCoords().apply {
-                x = (pointer.optDouble("clientX") * scaleX + location[0]).toFloat()
-                y = (pointer.optDouble("clientY") * scaleY + location[1]).toFloat()
+                x = (clientX * scaleX + location[0]).toFloat()
+                y = (clientY * scaleY + location[1]).toFloat()
                 pressure = 1f
                 size = 1f
             }
@@ -321,5 +327,7 @@ class WebViewUnderlayBackend(
         const val TOUCH_ACTION_POINTER_UP = "pointerUp"
         const val TOUCH_ACTION_UP = "up"
         const val TOUCH_ACTION_CANCEL = "cancel"
+        const val MAX_RESAMPLED_LEAD_MS = 1_000.0
+        const val MAX_TRANSPORT_DELAY_MS = 5_000.0
     }
 }

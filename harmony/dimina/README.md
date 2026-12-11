@@ -167,7 +167,7 @@ function createAppConfig(readAccessToken: () => string, socketFactory?: DMPSocke
 
 需要拦截 `wx.connectSocket` 时，宿主还要配置 `networkWebSocketTransportFactory`。工厂每次返回一个实现 `DMPSocketTransport` 的新客户端，负责校验服务端证书及主机名、遇到握手重定向时终止连接，并支持关闭尚未完成的握手。系统 WebSocket 会自动处理握手重定向，当前没有关闭该行为的选项。配置拦截器后，缺少此工厂会拒绝 WebSocket 连接。
 
-此配置作用于上述 `wx` API。WebView 页面流量、渲染层资源加载及宿主分包下载分别由对应模块处理。
+此配置作用于上述 4 个 `wx` API（`request`、`downloadFile`、`uploadFile`、`connectSocket`），且仅对当前 `DMPAppConfig` 对应的实例生效。通过 `wx.navigateToMiniProgram` 打开的子小程序不会自动继承来源小程序的拦截器；WebView 页面流量、渲染层资源加载、宿主分包下载，以及 `wx.getImageInfo`、`wx.getVideoInfo`、`TCPSocket`、`UDPSocket` 等其他外联能力不经过此拦截器。
 
 ### 调试模式与 vConsole
 

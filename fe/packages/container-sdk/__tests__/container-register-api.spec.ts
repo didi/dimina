@@ -153,6 +153,43 @@ describe('createContainer().registerApi 容器级 API 注册', () => {
 		expect((await waitForTriggerCallback(0, 'extension-complete')).body.args).toEqual(error)
 	}, 10000)
 
+	it('normalizes non-boolean extBridge markers and non-string module names on the wire', async () => {
+		const container = createContainer({ mount })
+		const extension = vi.fn<ExtModuleHandler>(({ success }) => success?.({ ok: true }))
+		const undefinedModule = vi.fn<ExtModuleHandler>()
+		container.registerExtModule('NetworkDiagnostics', extension)
+		container.registerExtModule('undefined', undefinedModule)
+		const miniApp = await container.openApp({ appId: 'wx-wire-validation', path: 'pages/index/index' })
+		const bridge = miniApp.navigator.top!
+
+		// Non-boolean extBridge (null) must fall back to legacy semantics, not false.
+		bridge.messageInvoke('service', {
+			type: 'invokeAPI',
+			target: 'container',
+			body: {
+				name: 'legacyOnlyEvent',
+				extBridge: null,
+				params: { module: 'NetworkDiagnostics', data: { ok: 1 }, success: 'legacy-ok' },
+			},
+		})
+		expect(extension).toHaveBeenCalledOnce()
+
+		// Missing/null module must report "" and never coerce to "undefined".
+		bridge.messageInvoke('service', {
+			type: 'invokeAPI',
+			target: 'container',
+			body: {
+				name: 'getNetworkType',
+				extBridge: true,
+				params: { module: undefined, fail: 'missing-mod-fail', complete: 'missing-mod-complete' },
+			},
+		})
+		const error = { errMsg: 'extBridge:fail module "" not registered' }
+		expect(undefinedModule).not.toHaveBeenCalled()
+		expect((await waitForTriggerCallback(0, 'missing-mod-fail')).body.args).toEqual(error)
+		expect((await waitForTriggerCallback(0, 'missing-mod-complete')).body.args).toEqual(error)
+	}, 10000)
+
 	it.each([false, undefined])('preserves business module parameters on registered APIs (extBridge: %s)', async (extBridge) => {
 		const container = createContainer({ mount })
 		const handler = vi.fn()

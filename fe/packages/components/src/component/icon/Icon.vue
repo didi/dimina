@@ -89,12 +89,15 @@ const iTitle = computed(() => {
 	}
 })
 
-const unit = /^-?(?:\d+|\d*\.\d+)(?:px|rem|em|vw|vh|%)$/
+const bareNumber = /^[+-]?(?:\d+|\d*\.\d+)$/
 const transformRpx = useRpxTransform()
 const iSize = computed(() => {
-	const size = props.size || '23px'
+	const raw = props.size
+	const size = raw === undefined || raw === null || raw === '' || Number.isNaN(raw)
+		? '23px'
+		: String(raw).trim()
 	const converted = transformRpx.value(size)
-	return converted !== size || unit.test(size) ? converted : `${size}px`
+	return bareNumber.test(converted) ? `${converted}px` : converted
 })
 
 const iColor = computed(() => {

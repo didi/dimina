@@ -1777,7 +1777,7 @@ export class MiniApp {
 	private selectTabPage(pagePath: string, bridge: Bridge): void {
 		this.navigator.setActiveTabPath(pagePath)
 		// 路由栈与前后台生命周期独立，后台切换也要同步到 Service。
-		this.jscore.postMessage({ type: 'tabSwitch', body: { bridgeId: bridge.id } })
+		this.jscore.postMessage({ type: 'tabSwitch', body: { bridgeId: bridge.id, pagePath } })
 	}
 
 	/**
@@ -4259,10 +4259,11 @@ export class MiniApp {
 	_extBridgeCall(event: string, params: ExtCallParams): void {
 		const { module, data = {}, success, fail, complete } = params
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks({ success, fail, complete })
+		const moduleName = typeof module === 'string' ? module : ''
 
-		const handler = this.parent?.appManager?.getExtModule(module!)
+		const handler = moduleName ? this.parent?.appManager?.getExtModule(moduleName) : undefined
 		if (!handler) {
-			const errMsg = `extBridge:fail module "${module}" not registered`
+			const errMsg = `extBridge:fail module "${moduleName}" not registered`
 			console.error(`[container] ${errMsg}`)
 			onFail?.({ errMsg })
 			onComplete?.()

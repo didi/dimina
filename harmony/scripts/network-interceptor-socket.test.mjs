@@ -54,7 +54,7 @@ function fixture({ makeTransport = createTransport } = {}) {
   const capture = (payload, phase) => callbacks.push({ payload: structuredClone(payload.toObject()), phase })
   let trustedClients = 0
   return {
-    callbacks, events, logs, stockDials, trustedDials,
+    manager, callbacks, events, logs, stockDials, trustedDials,
     trustedClients: () => trustedClients,
     factory() { trustedClients++; return makeTransport(trustedDials) },
     connect(interceptor, factory, url = target) {
@@ -153,11 +153,16 @@ test('approved requests send the overriding credentials only to the trusted tran
   assert.doesNotMatch(JSON.stringify([app.callbacks, app.events, app.logs]), /fixture-host-secret/)
 })
 
-test('a configured policy fails closed without a trusted socket factory', async () => {
+test('a configured policy fails closed without a trusted socket factory and does not invoke the policy', async () => {
   const app = fixture()
-  app.connect(() => ({ headers: { Authorization: secret } }))
+  let invoked = 0
+  app.connect(() => {
+    invoked++
+    return { headers: { Authorization: secret } }
+  })
   await Promise.resolve()
 
+  assert.equal(invoked, 0)
   assertDenied(app, 'connectSocket:fail redirect-safe transport required')
 })
 
@@ -224,4 +229,59 @@ test('factory and handshake failures report the same sanitized error without sto
       payload: { errMsg: 'connectSocket:fail WebSocket connection failed' } }])
     assert.doesNotMatch(JSON.stringify([app.callbacks, app.events, app.logs]), /fixture-host-secret/)
   }
+})
+
+test('host transport throwing in off() or close() does not suppress onError or abort disposeOwner cleanup', async () => {
+  let secondClosed = false
+  let index = 0
+  const app = fixture({
+    makeTransport(dials) {
+      index++
+      if (index === 1) {
+        const base = createTransport(dials, new Error(secret))
+        return {
+          ...base,
+          off() { throw new Error('broken off') },
+          close() { throw new Error('broken close') },
+        }
+      }
+      if (index === 2) {
+        const base = createTransport(dials)
+        return {
+          ...base,
+          off() { throw new Error('broken off on dispose') },
+          close() { throw new Error('broken close on dispose') },
+        }
+      }
+      const base = createTransport(dials)
+      return {
+        ...base,
+        close(_options, cb) { secondClosed = true; cb(null, true) },
+      }
+    },
+  })
+  app.connect(() => ({ headers: { Authorization: secret } }), app.factory)
+  app.on('error')
+  await Promise.resolve()
+  assert.equal(app.events.length, 1)
+  assert.equal(app.events[0].callbackId, 'error')
+
+  // Open two more sockets where the first throws in off/close during disposeOwner; the second must still close.
+  const manager = app.manager
+  manager.connectSocket('app', 7, '1', new DMPMap({ socketId: 's1', url: target }), () => {}, () => ({}), app.factory)
+  manager.connectSocket('app', 7, '1', new DMPMap({ socketId: 's2', url: target }), () => {}, () => ({}), app.factory)
+  await Promise.resolve()
+  assert.doesNotThrow(() => app.dispose())
+  assert.equal(secondClosed, true)
+})
+
+test('re-entrant connectSocket inside host interceptor cannot overwrite an active socketId', async () => {
+  const app = fixture()
+  app.connect(() => {
+    app.manager.connectSocket('app', 7, '1', new DMPMap({ socketId: 'socket', url: target }), () => {}, () => ({}), app.factory)
+    return { headers: { Authorization: secret } }
+  }, app.factory)
+  await Promise.resolve()
+  assert.equal(app.callbacks.at(-2).phase, Fail)
+  assert.match(app.callbacks.at(-2).payload.errMsg, /invalid socketId/)
 })

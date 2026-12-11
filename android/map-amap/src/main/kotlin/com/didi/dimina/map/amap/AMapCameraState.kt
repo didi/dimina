@@ -21,6 +21,17 @@ internal fun resolveCameraState(previous: JSONObject, props: JSONObject, current
     )
 }
 
+internal fun resolveZoomBounds(previous: JSONObject, props: JSONObject): Pair<Float, Float>? {
+    fun bound(key: String, fallback: Float) = props.optDouble(key, fallback.toDouble()).toFloat()
+        .takeIf(Float::isFinite) ?: fallback
+    if (props.opt("minScale")?.toString() == previous.opt("minScale")?.toString() &&
+        props.opt("maxScale")?.toString() == previous.opt("maxScale")?.toString()) return null
+
+    val min = bound("minScale", 3f)
+    val max = bound("maxScale", 22f).coerceAtLeast(min)
+    return min to max
+}
+
 internal fun applyZoomBounds(
     previous: JSONObject,
     props: JSONObject,
@@ -28,13 +39,7 @@ internal fun applyZoomBounds(
     setMin: (Float) -> Unit,
     setMax: (Float) -> Unit,
 ): Boolean {
-    fun bound(key: String, fallback: Float) = props.optDouble(key, fallback.toDouble()).toFloat()
-        .takeIf(Float::isFinite) ?: fallback
-    if (props.opt("minScale")?.toString() == previous.opt("minScale")?.toString() &&
-        props.opt("maxScale")?.toString() == previous.opt("maxScale")?.toString()) return false
-
-    val min = bound("minScale", 3f)
-    val max = bound("maxScale", 22f).coerceAtLeast(min)
+    val (min, max) = resolveZoomBounds(previous, props) ?: return false
     // AMap clamps each limit against the other one at setter time.
     if (min > currentMax()) {
         setMax(max)
@@ -47,39 +52,47 @@ internal fun applyZoomBounds(
 }
 
 internal class AMapRegionChanges {
-    private var touchZoom: Float? = null
+    private var touchActive = false
+    private var lastTouchZoom: Float? = null
     private var pendingGestureZoom: Float? = null
     private var changing = false
     private var gestureZoom: Float? = null
     private var gestureScaled = false
 
-    fun touchStarted(zoom: Float?) {
-        touchZoom = zoom
+    @Synchronized fun touchStarted(zoom: Float?) {
+        touchActive = true
+        lastTouchZoom = zoom
         if (!changing) pendingGestureZoom = null
     }
 
-    fun gestureRecognized() {
-        if (pendingGestureZoom == null) pendingGestureZoom = touchZoom
+    @Synchronized fun gestureRecognized() {
+        if (pendingGestureZoom == null) pendingGestureZoom = lastTouchZoom
     }
 
-    fun touchEnded(cancelled: Boolean = false) {
-        touchZoom = null
-        // Keep a camera gesture through the SDK's asynchronous settle callback.
-        // A canceled touch with no observed camera movement has no gesture to settle.
-        if (cancelled && !changing) pendingGestureZoom = null
+    @Synchronized fun touchEnded(cancelled: Boolean = false) {
+        touchActive = false
+        // Keep lastTouchZoom for asynchronous AMapGestureListener callbacks (e.g. onDoubleTap/onFling)
+        // that arrive on GLThread right after ACTION_UP, and keep a recognized gesture until settle.
+        if (cancelled && !changing) {
+            pendingGestureZoom = null
+            lastTouchZoom = null
+        }
     }
 
-    fun cameraUpdate(zoom: Float?) {
-        if (touchZoom != null) touchZoom = zoom
+    @Synchronized fun cameraUpdate(zoom: Float?) {
+        lastTouchZoom = if (touchActive) zoom else null
         pendingGestureZoom = null
         gestureZoom = null
         gestureScaled = false
     }
 
-    fun change(zoom: Float): String? {
+    @Synchronized fun change(zoom: Float): String? {
         val beginning = !changing
         if (beginning) {
             changing = true
+            gestureZoom = pendingGestureZoom
+        } else if (gestureZoom == null && pendingGestureZoom != null) {
+            // A user gesture interrupted an in-flight programmatic camera update.
             gestureZoom = pendingGestureZoom
         }
         gestureZoom?.let { if (it != zoom) gestureScaled = true }
@@ -87,7 +100,7 @@ internal class AMapRegionChanges {
         return if (gestureZoom == null) "update" else "gesture"
     }
 
-    fun end(zoom: Float): String {
+    @Synchronized fun end(zoom: Float): String {
         val start = if (changing) gestureZoom else pendingGestureZoom
         val cause = if (start == null) "update" else gestureResult(start, zoom)
         changing = false
@@ -95,12 +108,13 @@ internal class AMapRegionChanges {
         gestureScaled = false
         pendingGestureZoom = null
         // The SDK can finish a camera change while the finger remains down.
-        if (touchZoom != null) touchZoom = zoom
+        lastTouchZoom = if (touchActive) zoom else null
         return cause
     }
 
-    fun reset() {
-        touchZoom = null
+    @Synchronized fun reset() {
+        touchActive = false
+        lastTouchZoom = null
         pendingGestureZoom = null
         changing = false
         gestureZoom = null

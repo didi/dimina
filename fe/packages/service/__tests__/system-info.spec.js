@@ -144,6 +144,28 @@ describe('system info api', () => {
 		await expect(result).resolves.toEqual(payload)
 	})
 
+	it.each([
+		'getDeviceInfo',
+		'canIUse',
+		'request',
+		'FileSystemManager.readFileSync',
+		'createOrder',
+	])('returns a Promise for one-shot extBridge even when event collides with non-Promise builtin %s', async (event) => {
+		const invoke = vi.fn()
+		vi.stubGlobal('DiminaServiceBridge', { ...globalThis.DiminaServiceBridge, invoke })
+		const data = { isSustain: false, probe: event }
+		const result = extBridge({ module: 'Diagnostics', event, data })
+		const { body } = invoke.mock.calls[0][0]
+		const payload = { ok: true, event }
+
+		expect(result).toBeInstanceOf(Promise)
+		expect(body).toMatchObject({ name: event, extBridge: true, params: { module: 'Diagnostics', data } })
+		expect(typeof body.params.success).toBe('string')
+		expect(typeof body.params.fail).toBe('string')
+		callbackRegistry.invoke(body.params.success, payload)
+		await expect(result).resolves.toEqual(payload)
+	})
+
 	it('updates host geometry and notifies menu rect listeners', () => {
 		const listener = vi.fn()
 		const menuRect = { top: 52, right: 365, bottom: 84, left: 278, width: 87, height: 32 }

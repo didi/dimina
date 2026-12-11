@@ -38,7 +38,7 @@ class ExtBridgeApi(
         params: JSONObject,
         responseCallback: (String) -> Unit,
     ): APIResult {
-        val module = params.optString("module", "")
+        val module = params.opt("module") as? String ?: ""
         val data = params.optJSONObject("data") ?: JSONObject()
 
         val handler = extModules[module]

@@ -794,8 +794,7 @@ export class DMPWebSocketManager {
     owner.sockets.forEach((entry) => {
       this.teardownEntryTimers(entry);
       this.detachTransport(entry);
-      entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {
-      });
+      this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: '' });
     });
     owner.sockets.clear();
     owner.legacyBoundSocketId = '';
@@ -891,6 +890,11 @@ export class DMPWebSocketManager {
     headerResult.value.set('Referer', DMPWebSocketValidation.refererValue(appId, appVersion));
     let transportFactory = this.transportFactory;
     if (interceptor !== undefined) {
+      // NetworkKit can follow redirects during the handshake and has no option to turn this off.
+      if (!interceptedTransportFactory) {
+        invokeFail(callback, 'connectSocket:fail redirect-safe transport required');
+        return;
+      }
       const approved = interceptNetworkRequest(interceptor, {
         api: 'connectSocket', url: urlResult.rawUrl, method: 'GET',
         headers: this.buildOutgoingHeaderObject(headerResult.value),
@@ -903,9 +907,12 @@ export class DMPWebSocketManager {
         invokeFail(callback, 'connectSocket:fail interrupted');
         return;
       }
-      // NetworkKit can follow redirects during the handshake and has no option to turn this off.
-      if (!interceptedTransportFactory) {
-        invokeFail(callback, 'connectSocket:fail redirect-safe transport required');
+      if (owner.sockets.has(socketId)) {
+        invokeFail(callback, 'connectSocket:fail invalid socketId');
+        return;
+      }
+      if (owner.sockets.size >= MAX_CONNECTIONS_PER_OWNER) {
+        invokeFail(callback, `connectSocket:fail fail reach max websocket connect count ${MAX_CONNECTIONS_PER_OWNER}`);
         return;
       }
       headerResult.value = new Map(Object.entries(approved.headers));
@@ -1120,16 +1127,14 @@ export class DMPWebSocketManager {
       this.teardownEntryTimers(entry);
       owner.sockets.delete(entry.socketId);
       this.detachTransport(entry);
-      entry.transport?.close({ code, reason }, () => {
-      });
+      this.safeCloseTransport(entry.transport, { code, reason });
       this.dispatchEvent(owner, entry, 'close', { code, reason });
       return;
     }
 
     // OPEN：发起真实关闭握手，收尾（transport 的 close 事件）时才发 close
     entry.state = DMPSocketState.CLOSING;
-    entry.transport?.close({ code, reason }, () => {
-    });
+    this.safeCloseTransport(entry.transport, { code, reason });
   }
 
   /** ---------------- onXxx / offXxx ---------------- */
@@ -1468,11 +1473,7 @@ export class DMPWebSocketManager {
       // 反复连接失败就会一直攒着不放，迟到的回调也还会进老闭包。
       this.detachTransport(entry);
       if (entry.intercepted) {
-        try {
-          entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {});
-        } catch (_) {
-          // A failed close cannot suppress the handshake error.
-        }
+        this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: '' });
       }
       this.dispatchEvent(owner, entry, 'error', { errMsg: msg });
       return;
@@ -1487,7 +1488,7 @@ export class DMPWebSocketManager {
     // 仅摘监听器不够——真实的原生 transport 资源本身也必须主动关掉，否则监听器已摘
     // 但底层 socket 可能仍然存活，造成资源泄漏。回调用空函数吞掉任何失败：transport
     // 已经处于错误状态，close 本身失败是预期且无害的。
-    entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {});
+    this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: '' });
     // 若一次 CLIENT 发起的 close 已在途，transport 失败只应报告 close（携带调用方
     // 请求的 code/reason），不应再报 error；只有真正未经请求的失败才触发 error 事件
     // 及合成的 1006 兜底 code/reason。
@@ -1513,8 +1514,7 @@ export class DMPWebSocketManager {
     entry.cancelled = true;
     owner.sockets.delete(entry.socketId);
     this.detachTransport(entry);
-    entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {
-    });
+    this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: '' });
     // 与传输层上报的超时共用同一条 errMsg：同一件事在两条路径上给两种文案，调用方就得
     // 写两个分支去判「是不是超时」。
     this.dispatchEvent(owner, entry, 'error', { errMsg: TIMED_OUT_ERR_MSG });
@@ -1577,13 +1577,11 @@ export class DMPWebSocketManager {
         // SDK 可能拒绝或静默忽略这次 close 调用。JS 侧上报的 code 与实际发给
         // transport 的 code 在这里刻意解耦——wire 侧用合法的默认 code 终止连接，
         // JS 侧仍收到 {1006, 'interrupted'}。
-        entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: 'interrupted' }, () => {
-        });
+        this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: 'interrupted' });
         this.dispatchEvent(owner, entry, 'close', { code: 1006, reason: 'interrupted' });
       } else if (!entry.errorEmitted) {
         entry.errorEmitted = true;
-        entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: '' }, () => {
-        });
+        this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: '' });
         this.dispatchEvent(owner, entry, 'error', { errMsg: 'connectSocket:fail interrupted' });
       }
       // 已 errorEmitted 的握手中条目：静默回收，不再发任何事件
@@ -1626,8 +1624,7 @@ export class DMPWebSocketManager {
     owner.sockets.delete(entry.socketId);
     this.detachTransport(entry);
     // 同背景宽限撕毁：1006 不能真的发给 wire，wire 侧用合法默认 code 终止，JS 侧仍报 1006。
-    entry.transport?.close({ code: DEFAULT_CLOSE_CODE, reason: 'idle timeout' }, () => {
-    });
+    this.safeCloseTransport(entry.transport, { code: DEFAULT_CLOSE_CODE, reason: 'idle timeout' });
     this.dispatchEvent(owner, entry, 'close', { code: 1006, reason: 'idle timeout' });
   }
 
@@ -1746,16 +1743,28 @@ export class DMPWebSocketManager {
     }
   }
 
+  private safeCloseTransport(transport: DMPSocketTransport | null | undefined,
+    options: webSocket.WebSocketCloseOptions): void {
+    if (!transport) {
+      return;
+    }
+    try {
+      transport.close(options, () => {});
+    } catch (_) {
+      // Teardown and error/close delivery must never be aborted by a failing host transport.
+    }
+  }
+
   private detachTransport(entry: DMPSocketEntry): void {
     const t = entry.transport;
     if (!t) {
       return;
     }
-    t.off('open');
-    t.off('message');
-    t.off('close');
-    t.off('error');
-    t.off('headerReceive');
+    try { t.off('open'); } catch (_) {}
+    try { t.off('message'); } catch (_) {}
+    try { t.off('close'); } catch (_) {}
+    try { t.off('error'); } catch (_) {}
+    try { t.off('headerReceive'); } catch (_) {}
   }
 
   /** ==================== 仅供 hypium 单测使用（生产路径不受影响） ==================== */

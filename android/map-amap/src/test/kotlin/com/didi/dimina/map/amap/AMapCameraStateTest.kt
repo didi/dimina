@@ -109,4 +109,25 @@ class AMapCameraStateTest {
         changes.touchStarted(12f)
         assertEquals("update", changes.change(12f))
     }
+
+    @Test fun asyncDoubleTapAfterTouchEndRetainsGestureAttribution() {
+        val changes = AMapRegionChanges()
+        changes.touchStarted(10f)
+        changes.touchEnded()
+        // AMapGestureListener.onDoubleTap / onFling can arrive after ACTION_UP finishes.
+        changes.gestureRecognized()
+        assertEquals("gesture", changes.change(11f))
+        assertEquals("scale", changes.end(11f))
+    }
+
+    @Test fun userGestureInterruptingProgrammaticUpdateReportsGestureOnEnd() {
+        val changes = AMapRegionChanges()
+        changes.cameraUpdate(10f)
+        assertEquals("update", changes.change(10.5f))
+        changes.touchStarted(10.5f)
+        changes.gestureRecognized()
+        assertNull(changes.change(12f))
+        changes.touchEnded()
+        assertEquals("scale", changes.end(12f))
+    }
 }

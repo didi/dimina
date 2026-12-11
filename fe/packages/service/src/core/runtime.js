@@ -188,8 +188,8 @@ class Runtime {
 		router.popStack(stackId)
 	}
 
-	switchTab(bridgeId) {
-		router.switchTab(bridgeId, this.getPageInstance(bridgeId))
+	switchTab(bridgeId, options) {
+		router.switchTab(bridgeId, this.getPageInstance(bridgeId), options)
 	}
 
 	/**
@@ -722,6 +722,8 @@ class Runtime {
 		const instances = this.instances[bridgeId]
 
 		if (!instances) {
+			this.wxmlTrees.delete(bridgeId)
+			this.pageStates.delete(bridgeId)
 			router.remove(bridgeId)
 			return
 		}

@@ -48,6 +48,7 @@ export {
 	rpxReference,
 	rpxVariableName,
 	subscribeRpxPixelConversion,
+	transformRpxToViewport,
 } from './core/rpx.js'
 
 // 从 core/utils 导入

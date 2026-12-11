@@ -221,6 +221,25 @@ describe('Android native map composition', () => {
 			['replacement', 'down'], ['replacement', 'up'],
 		])
 	})
+	it('recovers when a secondary finger lands on an overlay element that detaches before touchend', async () => {
+		await mount()
+		const input = touchInput()
+		const map = element.querySelector('embed')
+		const overlay = document.querySelector('button')
+		const page = document.body.appendChild(document.createElement('button'))
+		const first = point(10), second = point(20), third = point(30)
+
+		expect(input.fire(map, 'touchstart', [first], [first], 10).defaultPrevented).toBe(true)
+		expect(input.fire(overlay, 'touchstart', [second], [first, second], 20).defaultPrevented).toBe(true)
+		// Overlay detaches while finger 2 is held; finger 2's touchend never reaches document.
+		overlay.remove()
+		input.fire(map, 'touchend', [first], [], 30)
+
+		// Subsequent touches outside the map must belong to the page, not stay locked in the map gesture.
+		expect(input.fire(page, 'touchstart', [third], [third], 40).defaultPrevented).toBe(false)
+		input.fire(page, 'touchend', [third], [], 50)
+		expect(input.events().map(event => event.action)).toEqual(['down', 'pointerDown', 'pointerUp', 'up'])
+	})
 	it('releases active touches when layout hides the map or the adapter is destroyed', async () => {
 		const adapter = await mount()
 		const input = touchInput()

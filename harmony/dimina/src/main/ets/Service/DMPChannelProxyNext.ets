@@ -87,7 +87,8 @@ export class DMPChannelProxyNext {
     } else if (target === 'container') {
       if (type === 'invokeAPI') {
         const name: string = body.get('name');
-        const extBridge = body.getBoolean('extBridge');
+        const rawExtBridge: Object | undefined = body.get('extBridge');
+        const extBridge: boolean | undefined = typeof rawExtBridge === 'boolean' ? rawExtBridge : undefined;
 
         if (typeof body.get('params') == 'string' || typeof body.get('params') == 'number' ||
           typeof body.get('params') == 'boolean' || Array.isArray(body.get('params'))) {
@@ -106,13 +107,15 @@ export class DMPChannelProxyNext {
       // 处理 来自h5 jssdk 的消息
       if (type === 'invokeAPI') {
         const name: string = body.get('name');
+        const rawExtBridge: Object | undefined = body.get('extBridge');
+        const extBridge: boolean | undefined = typeof rawExtBridge === 'boolean' ? rawExtBridge : undefined;
 
         if (typeof body.get('params') == 'string' || typeof body.get('params') == 'number' ||
           typeof body.get('params') == 'boolean' || Array.isArray(body.get('params'))) {
-          return app.container.callWebviewBridgeMethods(name, webViewId, body.get('params'), app)
+          return app.container.callWebviewBridgeMethods(name, webViewId, body.get('params'), app, extBridge)
         } else {
           return app.container.callWebviewBridgeMethods(name, webViewId,
-            DMPMap.createFromObject(body.get('params')), app)
+            DMPMap.createFromObject(body.get('params')), app, extBridge)
         }
       }
     }

@@ -7,13 +7,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,10 +64,12 @@ fun DiminaTabBar(
                 .background(borderColor)
         )
 
+        val hasAnyIcon = tabBarConfig.list.any { it.iconPath.isNotEmpty() || it.selectedIconPath.isNotEmpty() }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(49.dp)
+                .heightIn(min = 49.dp)
                 .background(backgroundColor),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -82,9 +83,10 @@ fun DiminaTabBar(
                     filesDir = filesDir,
                     badge = badges.getOrElse(index) { "" },
                     showRedDot = redDots.getOrElse(index) { false },
+                    showIconSlot = hasAnyIcon,
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .heightIn(min = 49.dp)
                         .clickable { onSelected(index) }
                 )
             }
@@ -102,6 +104,7 @@ private fun DiminaTabBarItem(
     filesDir: File,
     badge: String,
     showRedDot: Boolean,
+    showIconSlot: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val textColor = parseComposeColor(if (selected) selectedColor else color, Color(0xFF999999))
@@ -122,30 +125,34 @@ private fun DiminaTabBarItem(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            if (imageModel != null) {
-                CoilImage(
-                    imageModel = { imageModel },
-                    imageOptions = ImageOptions(
-                        contentScale = ContentScale.Fit,
-                        alignment = Alignment.Center
-                    ),
-                    modifier = Modifier.size(24.dp)
-                )
-            } else {
-                Spacer(modifier = Modifier.size(24.dp))
-            }
+            if (showIconSlot) {
+                if (imageModel != null) {
+                    CoilImage(
+                        imageModel = { imageModel },
+                        imageOptions = ImageOptions(
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center
+                        ),
+                        modifier = Modifier.size(24.dp)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.size(24.dp))
+                }
 
-            Spacer(modifier = Modifier.height(2.dp))
+                Spacer(modifier = Modifier.height(2.dp))
+            }
 
             Text(
                 text = item.text,
                 color = textColor,
                 fontSize = 10.sp,
-                lineHeight = 1.2.em,
+                lineHeight = 1.3.em,
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.width(72.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp)
             )
         }
 
@@ -154,6 +161,7 @@ private fun DiminaTabBarItem(
                 text = badge,
                 color = Color.White,
                 fontSize = 10.sp,
+                lineHeight = 1.2.em,
                 maxLines = 1,
                 textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,

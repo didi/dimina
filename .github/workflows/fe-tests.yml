@@ -28,9 +28,10 @@ jobs:
           node-version-file: fe/.nvmrc
           
       - name: Setup pnpm
-        uses: pnpm/setup@v2
+        uses: pnpm/setup@v3
         with:
-          package-json-file: fe/package.json
+          working-directory: fe
+          node-version-file: 'false'
           install: false
           
       - name: Get pnpm store directory
