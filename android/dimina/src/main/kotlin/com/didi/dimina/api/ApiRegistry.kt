@@ -64,19 +64,28 @@ class ApiRegistry {
         params: JSONObject,
         responseCallback: (String) -> Unit,
         onUnhandled: (() -> Unit)?,
+        extBridge: Boolean? = null,
     ): APIResult {
+        if (extBridge == true) {
+            return extBridgeApi.handleAction(activity, appId, apiName, params, responseCallback)
+        }
+
         // 1. 优先命中已注册的标准 API
         apiHandlers[apiName]?.let { handler ->
             return handler.handleAction(activity, appId, apiName, params, responseCallback)
         }
 
-        // 2. extBridge：未命中且 params 携带 "module" 字段
-        if (params.has("module")) {
+        // 2. 兼容旧 JSSDK 中通过 params.module 标识的扩展调用。
+        if (extBridge == null && params.has("module")) {
             return extBridgeApi.handleAction(activity, appId, apiName, params, responseCallback)
         }
 
         // 3. extOnBridge / extOffBridge：apiName 格式为 "${module}_${event}"
-        val matchedModule = extModules.keys.firstOrNull { apiName.startsWith("${it}_") }
+        val matchedModule = if (extBridge == null) {
+            extModules.keys.firstOrNull { apiName.startsWith("${it}_") }
+        } else {
+            null
+        }
         if (matchedModule != null) {
             val event = apiName.removePrefix("${matchedModule}_")
             val successId = params.optString("success", "")

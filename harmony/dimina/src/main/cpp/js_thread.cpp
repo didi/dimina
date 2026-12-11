@@ -248,8 +248,13 @@ static JSValue invoke(JSContext *ctx, JSValueConst this_val, int argc, JSValueCo
         if (JS_IsException(body.value)) return JS_EXCEPTION;
         dimina::bridge::OwnedJSValue name(ctx, JS_IsObject(body.value) ? JS_GetPropertyStr(ctx, body.value, "name") : JS_UNDEFINED);
         if (JS_IsException(name.value)) return JS_EXCEPTION;
-        const bool fileMessage = JS_IsString(name.value) &&
+        bool fileMessage = JS_IsString(name.value) &&
             dimina::bridge::readString(ctx, name.value).compare(0, 18, u"FileSystemManager.") == 0;
+        if (fileMessage) {
+            dimina::bridge::OwnedJSValue extBridge(ctx, JS_GetPropertyStr(ctx, body.value, "extBridge"));
+            if (JS_IsException(extBridge.value)) return JS_EXCEPTION;
+            fileMessage = !JS_IsBool(extBridge.value) || !JS_ToBool(ctx, extBridge.value);
+        }
         bool canvasMessage = false;
         if (!fileMessage) {
             dimina::bridge::OwnedJSValue messageType(ctx, JS_GetPropertyStr(ctx, argv[0], "type"));

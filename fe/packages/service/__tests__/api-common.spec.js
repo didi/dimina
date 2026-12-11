@@ -91,6 +91,21 @@ describe('invokeAPI promise-like behavior', () => {
 		expect(params).toEqual({ url: 'https://example.com' })
 	})
 
+	it('keeps a registered API business module in the payload and marks the call as ordinary', async () => {
+		const { bridge, callback, invokeAPI } = await loadCommonApi()
+		const promise = invokeAPI('hostInspect', { module: 'checkout', orderId: 'o1' })
+		const { body } = bridge.invoke.mock.calls[0][0]
+		const result = { orderId: 'o1' }
+
+		expect(body).toMatchObject({
+			name: 'hostInspect',
+			extBridge: false,
+			params: { module: 'checkout', orderId: 'o1' },
+		})
+		callback.invoke(body.params.success, result)
+		await expect(promise).resolves.toEqual(result)
+	})
+
 	it('does not promise-wrap sync APIs called without args', async () => {
 		const { bridge, invokeAPI } = await loadCommonApi()
 

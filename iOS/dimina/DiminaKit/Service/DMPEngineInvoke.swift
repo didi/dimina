@@ -38,13 +38,19 @@ public class DMPEngineInvoke {
                 }
             }
             let body: DMPMap
-            if type == "invokeAPI", target == "container",
+            let isContainerAPI = type == "invokeAPI" && target == "container" && rawBody.isObject
+            let extensionMarker = isContainerAPI ? rawBody.forProperty("extBridge") : nil
+            let extBridge = extensionMarker?.isBoolean == true ? extensionMarker?.toBool() : nil
+            if isContainerAPI, extBridge != true,
                let name = rawBody.forProperty("name")?.toString(), name.hasPrefix("FileSystemManager.") {
                 body = DMPMap([
                     "name": name,
                     "bridgeId": rawBody.forProperty("bridgeId")?.toObject() ?? 0,
                     "params": DMPBinaryBridge.decodeFileParams(rawBody.forProperty("params"))
                 ])
+                if let extBridge {
+                    body.set("extBridge", extBridge)
+                }
             } else {
                 body = DMPMap(rawBody.toDictionary() ?? [:])
             }

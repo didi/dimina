@@ -14,12 +14,11 @@ import org.json.JSONObject
  *
  * service 侧调用链：
  *   extBridge({ event, module, data, success, fail, complete })
- *   → invokeAPI(name=event, params={ module, data, success, fail, complete })
+ *   → invokeAPI(name=event, extBridge=true, params={ module, data, success, fail, complete })
  *   → container: apiName=event, params.module=模块名
  *
- * 本类不向 [com.didi.dimina.api.ApiRegistry] 注册固定 apiName，
- * 而是由 [com.didi.dimina.api.ApiRegistry] 在未命中已知 API 时，
- * 检测 params 中存在 "module" 字段后转发到此处处理。
+ * 本类不向 [com.didi.dimina.api.ApiRegistry] 注册固定 apiName。
+ * [com.didi.dimina.api.ApiRegistry] 优先处理显式扩展调用。旧请求仍在标准 API 未命中时按模块转发。
  *
  * Author: Doslin
  */

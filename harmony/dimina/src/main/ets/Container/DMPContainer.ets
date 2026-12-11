@@ -99,10 +99,11 @@ export class DMPContainer {
   }
 
   public callBridgeMethods(methodName: string, webViewId: number,
-    params: DMPMap | number | string | boolean | object, app: DMPApp): number | string | boolean | object {
+    params: DMPMap | number | string | boolean | object, app: DMPApp,
+    extBridge?: boolean): number | string | boolean | object {
     const call = DMPRuntimeDiagnostics.beginCall(methodName, app.appConfig.appId,
       app.navigatorManager?.getPageRecordById(webViewId)?.pagePath, String(webViewId))
-    return DMPBridges.callMethodsNext(methodName, webViewId, params, app.appIndex, app.appModuleManager, call)
+    return DMPBridges.callMethodsNext(methodName, webViewId, params, app.appIndex, app.appModuleManager, call, extBridge)
   }
 
   public callWebviewBridgeMethods(methodName: string, webViewId: number,

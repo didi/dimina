@@ -147,6 +147,12 @@ public class DMPContainer {
     public func callBridgeMethod(
         methodName: String, webViewId: Int, param: DMPBridgeParam, app: DMPApp
     ) -> DMPAPIResult {
+        callBridgeMethod(methodName: methodName, webViewId: webViewId, param: param, app: app, extBridge: nil)
+    }
+
+    func callBridgeMethod(
+        methodName: String, webViewId: Int, param: DMPBridgeParam, app: DMPApp, extBridge: Bool?
+    ) -> DMPAPIResult {
         let moduleName = "DMPContainerBridgesModule"
         DMPLogger.debug("Bridge call: module=\(moduleName), method=\(methodName)")
         let diagnostics = DMPRuntimeDiagnostics.shared
@@ -169,8 +175,8 @@ public class DMPContainer {
             runtimeContainer: self
         )
 
-        // 1. 精确命中已注册的标准 API
-        if let handler = DMPContainerApi.getHandler(for: methodName) {
+        // Explicit extensions take precedence over standard APIs with the same name.
+        if extBridge != true, let handler = DMPContainerApi.getHandler(for: methodName) {
             let result = handler(param, env, callback)
             if result is DMPErrorResult {
                 diagnostics.recordCall(call, phase: "api-failed", outcome: "native-error")
@@ -182,9 +188,9 @@ public class DMPContainer {
             return result
         }
 
-        // 2. extBridge：param 携带 "module" 字段
+        // Legacy calls fall back to module routing only after checking standard APIs.
         let paramMap = param.getMap()
-        if paramMap["module"] != nil {
+        if extBridge == true || (extBridge == nil && paramMap["module"] != nil) {
             ExtBridgeAPI.handle(
                 methodName: methodName,
                 param: param,
@@ -199,7 +205,7 @@ public class DMPContainer {
         }
 
         // 3. extOnBridge / extOffBridge：methodName 格式为 "${module}_${event}"
-        if let matchedModule = extModules.keys.first(where: { methodName.hasPrefix($0 + "_") }) {
+        if extBridge == nil, let matchedModule = extModules.keys.first(where: { methodName.hasPrefix($0 + "_") }) {
             let event = String(methodName.dropFirst(matchedModule.count + 1))
             let successId = paramMap["success"] as? String ?? ""
             if !successId.isEmpty {

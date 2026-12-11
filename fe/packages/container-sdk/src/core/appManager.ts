@@ -64,7 +64,7 @@ export class AppManager {
 
 	constructor() {
 		this.apps = new Map()
-		this._extModules = {}
+		this._extModules = Object.create(null)
 		this._containerApis = {}
 		// openApp 串行队列：后一次调用须等前一次完整呈现（含动画）后再开始，
 		// 否则会在前一个 app 尚未挂载的中间状态上做销毁，触发竞态。

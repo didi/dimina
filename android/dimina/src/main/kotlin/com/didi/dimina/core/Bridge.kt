@@ -542,6 +542,7 @@ class Bridge(
                     context = parent,
                     apiName = apiName,
                     params = params,
+                    extBridge = body.opt("extBridge") as? Boolean,
                     onUnhandled = if (call == null) null else {
                         {
                             unhandled = true

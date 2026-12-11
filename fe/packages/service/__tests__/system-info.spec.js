@@ -21,6 +21,7 @@ describe('system info api', () => {
 		offMenuButtonBoundingClientRectWeightChange()
 		offThemeChange()
 		hostEnv.reset()
+		vi.unstubAllGlobals()
 	})
 
 	it('should prefer host env sync info for system-related apis', () => {
@@ -105,25 +106,42 @@ describe('system info api', () => {
 		const payload = { errMsg: `custom-device:${outcome}` }
 		invoke.mockImplementation(({ body }) => {
 			expect(body.name).toBe('getDeviceInfo')
+			expect(body.extBridge).toBe(true)
 			expect(body.params).toMatchObject({ module: 'TestDeviceModule', data: { detail: true } })
 			callbackRegistry.invoke(body.params[outcome], payload)
 			callbackRegistry.invoke(body.params.complete, payload)
 			for (const key of Object.keys(callbacks)) callbackRegistry.remove(body.params[key])
 		})
 
-		try {
-			const result = extBridge({ module: 'TestDeviceModule', event: 'getDeviceInfo', data: { detail: true }, ...callbacks })
-			expect(invoke).toHaveBeenCalledOnce()
-			expect(result).toBeUndefined()
-			expect(callbacks[outcome]).toHaveBeenCalledExactlyOnceWith(payload)
-			expect(callbacks[outcome === 'success' ? 'fail' : 'success']).not.toHaveBeenCalled()
-			expect(callbacks.complete).toHaveBeenCalledExactlyOnceWith(payload)
-			expect(getDeviceInfo()).toEqual({ brand: 'cached-device' })
-			expect(invoke).toHaveBeenCalledOnce()
-		}
-		finally {
-			vi.unstubAllGlobals()
-		}
+		const result = extBridge({ module: 'TestDeviceModule', event: 'getDeviceInfo', data: { detail: true }, ...callbacks })
+		expect(invoke).toHaveBeenCalledOnce()
+		expect(result).toBeUndefined()
+		expect(callbacks[outcome]).toHaveBeenCalledExactlyOnceWith(payload)
+		expect(callbacks[outcome === 'success' ? 'fail' : 'success']).not.toHaveBeenCalled()
+		expect(callbacks.complete).toHaveBeenCalledExactlyOnceWith(payload)
+		expect(getDeviceInfo()).toEqual({ brand: 'cached-device' })
+		expect(invoke).toHaveBeenCalledOnce()
+	})
+
+	it('keeps an ordinary system API on the local snapshot when options contain module', () => {
+		hostEnv.init({ systemInfo: { windowWidth: 375 } })
+		const invoke = vi.fn()
+		vi.stubGlobal('DiminaServiceBridge', { ...globalThis.DiminaServiceBridge, invoke })
+		expect(getWindowInfo({ module: 'telemetry' })).toEqual({ windowWidth: 375 })
+		expect(invoke).not.toHaveBeenCalled()
+	})
+
+	it('preserves extension routing for a one-shot Promise call', async () => {
+		const invoke = vi.fn()
+		vi.stubGlobal('DiminaServiceBridge', { ...globalThis.DiminaServiceBridge, invoke })
+		const data = { isSustain: false, orderId: 'o1' }
+		const result = extBridge({ module: 'Orders', event: 'inspectOrder', data })
+		const { body } = invoke.mock.calls[0][0]
+		const payload = { orderId: 'o1' }
+
+		expect(body).toMatchObject({ name: 'inspectOrder', extBridge: true, params: { module: 'Orders', data } })
+		callbackRegistry.invoke(body.params.success, payload)
+		await expect(result).resolves.toEqual(payload)
 	})
 
 	it('updates host geometry and notifies menu rect listeners', () => {

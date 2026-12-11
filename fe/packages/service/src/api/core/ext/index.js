@@ -1,5 +1,5 @@
 import { isFunction } from '@dimina/common'
-import { invokeAPI } from '@/api/common'
+import { invokeAPI, invokeExtBridgeAPI } from '@/api/common'
 import message from '@/core/message'
 
 /**
@@ -20,7 +20,7 @@ export function extBridge({ event, module, data = {}, success, fail, complete },
 		overrideComplete = complete
 	}
 
-	return invokeAPI(event, {
+	return invokeExtBridgeAPI(event, {
 		module,
 		data,
 		keep: data.isSustain ?? true,

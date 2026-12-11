@@ -407,7 +407,8 @@ class MiniApp private constructor() {
         params: JSONObject,
         structuredResponseCallback: ((JSONObject) -> Unit)? = null,
         responseCallback: (String) -> Unit,
-    ): JSValue? = invokeAPI(appId, context, apiName, params, structuredResponseCallback, null, responseCallback)
+    ): JSValue? = invokeAPI(appId, context, apiName, params, structuredResponseCallback, null,
+        responseCallback = responseCallback)
 
     internal fun invokeAPI(
         appId: String,
@@ -416,6 +417,7 @@ class MiniApp private constructor() {
         params: JSONObject,
         structuredResponseCallback: ((JSONObject) -> Unit)?,
         onUnhandled: (() -> Unit)?,
+        extBridge: Boolean? = null,
         responseCallback: (String) -> Unit,
     ): JSValue? {
 
@@ -427,12 +429,13 @@ class MiniApp private constructor() {
             val callbackId = params.optString(key)
             if (callbackId.isNotEmpty()) structuredResponseCallback?.invoke(ApiUtils.createCallbackMessage(callbackId, value))
         }
-        val structuredFile = apiName.startsWith("FileSystemManager.") && structuredResponseCallback != null
+        val structuredFile = extBridge != true && apiName.startsWith("FileSystemManager.") &&
+            structuredResponseCallback != null
         try {
             LogUtils.d(tag, "Invoking API: $apiName")
 
             // Invoke the API
-            val result = apiRegistry.invoke(context, appId, apiName, params, responseCallback, onUnhandled)
+            val result = apiRegistry.invoke(context, appId, apiName, params, responseCallback, onUnhandled, extBridge)
             if (result is AsyncResult) {
                 isAsyncMethod = true
                 afterComplete = result.afterComplete

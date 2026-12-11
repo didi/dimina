@@ -530,6 +530,8 @@ Container（Android / iOS / Harmony / Web）
 
 **用途**：向指定宿主扩展模块发起一次性调用，支持异步回调。
 
+在 Android、iOS、Harmony 和 Web 中，扩展事件按 `module` 和 `event` 分发。即使事件与内置 API 或宿主注册的 API 同名，`wx.extBridge` 也会调用指定的扩展模块。模块未注册时会触发 `fail` 和 `complete`。升级时请同时更新宿主 SDK 和它使用的 JSSDK。
+
 **参数**
 
 | 参数       | 类型     | 必填 | 说明                         |

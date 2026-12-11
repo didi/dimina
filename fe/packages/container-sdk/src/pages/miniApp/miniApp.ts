@@ -805,13 +805,13 @@ export class MiniApp {
 	}
 
 	/**
-	 * 显式指定模块的调用优先进入该扩展模块，其余调用按 API 名称查找。
+	 * 显式标记的扩展调用优先按模块派发。旧消息保留按 API 名称优先查找的行为。
 	 * callerBridge 为发起调用的页面 bridge，供 hideHomeButton 这类作用于
 	 * 「调用页自身」的 API 定位页面。
 	 */
-	invokeApi(name: string, params?: Record<string, unknown>, callerBridge?: Bridge): void {
-		if (params?.module !== undefined) {
-			this._handleExtCall(name, params as ExtCallParams)
+	invokeApi(name: string, params?: Record<string, unknown>, callerBridge?: Bridge, extBridge?: boolean): void {
+		if (extBridge === true) {
+			this._handleExtCall(name, params as ExtCallParams, extBridge)
 			return
 		}
 
@@ -823,8 +823,7 @@ export class MiniApp {
 			// 按字符串名字动态派发到内置 API 方法，编译期无法收敛成方法名联合类型。
 			(this as unknown as Record<string, (params?: unknown, callerBridge?: Bridge) => void>)[name](params, callerBridge)
 		}
-		else if (params?.evtId !== undefined) {
-			// 仅将带订阅标记的请求交给扩展订阅路由。
+		else if (extBridge === undefined && (params?.module !== undefined || params?.evtId !== undefined)) {
 			this._handleExtCall(name, params as ExtCallParams)
 		}
 		else {
@@ -4232,16 +4231,16 @@ export class MiniApp {
 	 * 第三方扩展调用的统一入口
 	 *
 	 * service 侧 extBridge/extOnBridge/extOffBridge 的 invokeAPI 名称规则：
-	 *   extBridge   → name = event,              params = { module, data, success, fail, complete }
+	 *   extBridge   → name = event,              extBridge = true, params = { module, data, success, fail, complete }
 	 *   extOnBridge → name = `${module}_${event}`, params = { success(callBack), evtId }
 	 *   extOffBridge→ name = `${module}_${event}`, params = { success(undefined), evtId }
 	 *
 	 * 区分方式：
-	 *   - extBridge：params 中携带 module 字段
+	 *   - extBridge：显式标记为 true，旧消息通过 params.module 识别
 	 *   - extOnBridge vs extOffBridge：success 有值 → on；否则 → off
 	 */
-	_handleExtCall(name: string, params: ExtCallParams = {}): void {
-		if (params.module !== undefined) {
+	_handleExtCall(name: string, params: ExtCallParams = {}, extBridge?: boolean): void {
+		if (extBridge === true || (extBridge === undefined && params.module !== undefined)) {
 			this._extBridgeCall(name, params)
 		}
 		else if (params.success) {

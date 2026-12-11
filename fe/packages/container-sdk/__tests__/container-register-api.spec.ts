@@ -93,29 +93,121 @@ describe('createContainer().registerApi 容器级 API 注册', () => {
 		expect(builtinSpy).not.toHaveBeenCalled()
 	}, 10000)
 
-	it.each([false, true])('routes an explicit extension call past a same-named API (registered API: %s)', async (registerApi) => {
+	it.each([
+		{ event: 'getNetworkType', registerApi: false },
+		{ event: 'getNetworkType', registerApi: true },
+		{ event: 'FileSystemManager.readFile', registerApi: false },
+	] as const)('routes the explicit extension event $event (registered API: $registerApi)', async ({ event, registerApi }) => {
 		const container = createContainer({ mount })
 		const handler = vi.fn()
-		if (registerApi) container.registerApi('getNetworkType', handler)
+		if (registerApi) container.registerApi(event, handler)
 		const extension = vi.fn<ExtModuleHandler>(({ success }) => success?.({ source: 'extension' }))
 		container.registerExtModule('NetworkDiagnostics', extension)
 		const miniApp = await container.openApp({ appId: 'wx-explicit-extension', path: 'pages/index/index' })
-		const builtin = vi.spyOn(miniApp, 'getNetworkType')
+		const builtin = vi.spyOn(miniApp, event)
 
-		miniApp.invokeApi('getNetworkType', {
-			module: 'NetworkDiagnostics',
-			data: { probe: true },
-			success: 'extension-success',
-			fail: 'extension-fail',
-			complete: 'extension-complete',
+		const bridge = miniApp.navigator.top!
+		bridge.messageInvoke('service', {
+			type: 'invokeAPI',
+			target: 'container',
+			body: {
+				name: event,
+				extBridge: true,
+				params: {
+					module: 'NetworkDiagnostics',
+					data: { probe: true },
+					success: 'extension-success',
+					fail: 'extension-fail',
+					complete: 'extension-complete',
+				},
+			},
 		})
 
 		expect(extension).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-			event: 'getNetworkType',
+			event,
 			data: { probe: true },
 		}))
 		expect(handler).not.toHaveBeenCalled()
 		expect(builtin).not.toHaveBeenCalled()
+		expect((await waitForTriggerCallback(0, 'extension-success')).body.args).toEqual({ source: 'extension' })
+		expect((await waitForTriggerCallback(0, 'extension-complete')).body.args).toEqual({ source: 'extension' })
+	}, 10000)
+
+	it('fails a same-named extension whose module was never registered', async () => {
+		const container = createContainer({ mount })
+		const miniApp = await container.openApp({ appId: 'wx-unregistered-extension', path: 'pages/index/index' })
+		const builtin = vi.spyOn(miniApp, 'getNetworkType')
+		miniApp.navigator.top!.messageInvoke('service', {
+			type: 'invokeAPI',
+			target: 'container',
+			body: {
+				name: 'getNetworkType',
+				extBridge: true,
+				params: { module: 'constructor', fail: 'extension-fail', complete: 'extension-complete' },
+			},
+		})
+
+		const error = { errMsg: 'extBridge:fail module "constructor" not registered' }
+		expect(builtin).not.toHaveBeenCalled()
+		expect((await waitForTriggerCallback(0, 'extension-fail')).body.args).toEqual(error)
+		expect((await waitForTriggerCallback(0, 'extension-complete')).body.args).toEqual(error)
+	}, 10000)
+
+	it.each([false, undefined])('preserves business module parameters on registered APIs (extBridge: %s)', async (extBridge) => {
+		const container = createContainer({ mount })
+		const handler = vi.fn()
+		const extension = vi.fn<ExtModuleHandler>()
+		container.registerApi('inspectOrder', handler)
+		container.registerExtModule('Checkout', extension)
+		const miniApp = await container.openApp({ appId: 'wx-business-module', path: 'pages/index/index' })
+		const bridge = miniApp.navigator.top!
+		const params = { module: 'Checkout', orderId: 'o1' }
+
+		bridge.messageInvoke('service', {
+			type: 'invokeAPI',
+			target: 'container',
+			body: { name: 'inspectOrder', params, ...(extBridge === undefined ? {} : { extBridge }) },
+		})
+
+		expect(handler).toHaveBeenCalledExactlyOnceWith(params, bridge)
+		expect(extension).not.toHaveBeenCalled()
+	}, 10000)
+
+	it('only falls back to the module for an unmatched legacy API call', async () => {
+		const container = createContainer({ mount })
+		const extension = vi.fn<ExtModuleHandler>(({ success }) => success?.({ source: 'extension' }))
+		container.registerExtModule('NetworkDiagnostics', extension)
+		const miniApp = await container.openApp({ appId: 'wx-legacy-extension', path: 'pages/index/index' })
+		miniApp.navigator.top!.messageInvoke('service', {
+			type: 'invokeAPI',
+			target: 'container',
+			body: {
+				name: 'NetworkDiagnostics_diagnosticsProbe',
+				extBridge: false,
+				params: {
+					module: 'NetworkDiagnostics',
+					evtId: 'business-event',
+					success: 'ordinary-success',
+					fail: 'ordinary-fail',
+				},
+			},
+		})
+		expect(extension).not.toHaveBeenCalled()
+		expect((await waitForTriggerCallback(0, 'ordinary-fail')).body.args).toEqual({
+			errMsg: 'NetworkDiagnostics_diagnosticsProbe:fail api is not supported',
+		})
+
+		miniApp.invokeApi('diagnosticsProbe', {
+			module: 'NetworkDiagnostics',
+			data: { probe: true },
+			success: 'extension-success',
+			complete: 'extension-complete',
+		})
+
+		expect(extension).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+			event: 'diagnosticsProbe',
+			data: { probe: true },
+		}))
 		expect((await waitForTriggerCallback(0, 'extension-success')).body.args).toEqual({ source: 'extension' })
 		expect((await waitForTriggerCallback(0, 'extension-complete')).body.args).toEqual({ source: 'extension' })
 	}, 10000)

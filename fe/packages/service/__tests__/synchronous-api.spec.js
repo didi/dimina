@@ -18,7 +18,7 @@ describe('desktop Worker synchronous API transport', () => {
 		expect(invokeSynchronousAPI({ ...message, body: { name: 'getStorage' } })).toEqual({ handled: false })
 	})
 
-	it('keeps module-qualified events off the synchronous host transport', () => {
+	it.each(['getStorageSync', 'canIUse', 'UDPSocket.send'])('keeps extension event %s off desktop sync', (name) => {
 		configure()
 		const xhr = vi.fn(class {
 			status = 200
@@ -30,11 +30,15 @@ describe('desktop Worker synchronous API transport', () => {
 		vi.stubGlobal('XMLHttpRequest', xhr)
 		expect(invokeSynchronousAPI({
 			...message,
-			body: { name: 'getStorageSync', params: { module: 'TestStorageModule', data: {} } },
+			body: { name, extBridge: true, params: { module: 'TestStorageModule', data: {} } },
 		})).toEqual({ handled: false })
 		expect(xhr).not.toHaveBeenCalled()
 	})
-	it('returns the host result before the caller continues', () => {
+
+	it.each([
+		message.body,
+		{ ...message.body, extBridge: false, params: { key: 'value', module: 'telemetry' } },
+	])('returns the synchronous host result for an ordinary call with $params', (body) => {
 		configure()
 		const open = vi.fn()
 		const send = vi.fn()
@@ -45,9 +49,9 @@ describe('desktop Worker synchronous API transport', () => {
 			setRequestHeader() {}
 			send = send
 		})
-		expect(invokeSynchronousAPI(message)).toEqual({ handled: true, value: { __diminaStorageResult: 1, record: { data: 'true', dataType: 'Boolean' } } })
+		expect(invokeSynchronousAPI({ ...message, body })).toEqual({ handled: true, value: { __diminaStorageResult: 1, record: { data: 'true', dataType: 'Boolean' } } })
 		expect(open).toHaveBeenCalledWith('POST', 'http://127.0.0.1:9000/private/sync', false)
-		expect(JSON.parse(send.mock.calls[0][0])).toEqual({ name: 'getStorageSync', params: { key: 'value' } })
+		expect(JSON.parse(send.mock.calls[0][0])).toEqual({ name: body.name, params: body.params })
 	})
 
 	it('throws host write failures instead of reporting a successful synchronous write', () => {

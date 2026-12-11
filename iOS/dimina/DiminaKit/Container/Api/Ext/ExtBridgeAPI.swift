@@ -9,12 +9,10 @@ import Foundation
 ///
 /// service 侧调用链：
 ///   `extBridge({ event, module, data, success, fail, complete })`
-///   → `invokeAPI(name=event, params={ module, data, success, fail, complete })`
+///   → `invokeAPI(name=event, extBridge=true, params={ module, data, success, fail, complete })`
 ///   → container: `methodName=event`, `param.module=模块名`
 ///
-/// 本类不通过 `@BridgeMethod` 注册固定方法名，
-/// 而是由 `DMPContainer.callBridgeMethod` 在未命中已知 API 时，
-/// 检测 `param` 中存在 `"module"` 字段后调用 `handleExtBridge`。
+/// `DMPContainer.callBridgeMethod` 优先处理显式扩展调用。旧消息在未命中标准 API 时按 `params.module` 查找模块。
 public class ExtBridgeAPI: DMPContainerApi {
 
     /// 处理一次性 extBridge 调用。

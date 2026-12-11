@@ -5,6 +5,7 @@
 //  Created by Lehem on 2025/4/22.
 //
 
+import CoreFoundation
 import Foundation
 
 class DMPChannelProxy {
@@ -98,11 +99,15 @@ class DMPChannelProxy {
                 }
 
                 let param: DMPBridgeParam = DMPBridgeParam(value: body.get("params") as Any)
+                let extBridge = (body.get("extBridge") as? NSNumber).flatMap {
+                    CFGetTypeID($0) == CFBooleanGetTypeID() ? $0.boolValue : nil
+                }
                 return container.callBridgeMethod(
                     methodName: name,
                     webViewId: webViewId,
                     param: param,
-                    app: app
+                    app: app,
+                    extBridge: extBridge
                 )
             } else if type == "domReady" {
                 DMPRuntimeDiagnostics.shared.launch("dom-ready", appId: app.getAppId(),

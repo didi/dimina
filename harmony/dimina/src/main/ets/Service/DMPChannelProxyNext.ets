@@ -87,13 +87,14 @@ export class DMPChannelProxyNext {
     } else if (target === 'container') {
       if (type === 'invokeAPI') {
         const name: string = body.get('name');
+        const extBridge = body.getBoolean('extBridge');
 
         if (typeof body.get('params') == 'string' || typeof body.get('params') == 'number' ||
           typeof body.get('params') == 'boolean' || Array.isArray(body.get('params'))) {
-          return app.container.callBridgeMethods(name, webViewId, body.get('params'), app)
+          return app.container.callBridgeMethods(name, webViewId, body.get('params'), app, extBridge)
         } else {
           return app.container.callBridgeMethods(name, webViewId,
-            DMPMap.createFromObject(body.get('params')), app)
+            DMPMap.createFromObject(body.get('params')), app, extBridge)
         }
       } else if (type === 'domReady') {
         DMPRuntimeDiagnostics.launch('dom-ready', app.appConfig.appId, pageRecord?.pagePath, String(webViewId))

@@ -41,7 +41,7 @@ test('Worker RPC and WebView proxy names remain callable across language boundar
 test('cross-thread DTO and plain JS message fields keep the same wire names', () => {
 	const messages = readFileSync(join(sdk, 'src/main/ets/Service/DMPSendableObjects.ets'), 'utf8')
 	for (const field of messages.matchAll(/^\s+(\w+)\??\s*:\s*[^\n]+/gm)) assert.ok(properties.has(field[1]), field[1])
-	for (const field of ['type', 'body', 'target']) assert.ok(properties.has(field), field)
+	for (const field of ['type', 'body', 'target', 'extBridge']) assert.ok(properties.has(field), field)
 	for (const field of ['bridgeId', 'pagePath']) assert.ok(properties.has(field), `resourceLoaded.${field}`)
 })
 test('native Node-API exports and returned frame fields keep their declared names', () => {

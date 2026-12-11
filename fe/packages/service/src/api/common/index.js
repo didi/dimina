@@ -76,24 +76,25 @@ const backgroundControlApis = new Set([
 	'restartMiniProgram', 'applyUpdate',
 ])
 
-function invokeMessage(name, params, target) {
-	const isBuiltIn = params?.module === undefined
-	if (isBuiltIn && backgroundControlApis.has(name)) {
+function invokeMessage(name, params, target, isExtBridge) {
+	if (!isExtBridge && backgroundControlApis.has(name)) {
 		for (const key of ['success', 'fail', 'complete']) callback.allowInBackground(params?.[key])
 	}
-	const systemInfoPage = isBuiltIn && (name === 'getSystemInfo' || name === 'getSystemInfoAsync') ? hostEnv.getPageId() : undefined
+	const systemInfoPage = !isExtBridge && (name === 'getSystemInfo' || name === 'getSystemInfoAsync') ? hostEnv.getPageId() : undefined
 	const msg = {
 		type: 'invokeAPI',
 		target,
 		body: {
 			name,
 			// Retained contexts and queries keep their owner after another page opens.
-			bridgeId: isBuiltIn && name === 'mapContext' ? params.mapBridgeId
-				: isBuiltIn && name === 'selectorQuery' ? params.selectorBridgeId : systemInfoPage ?? router.getPageInfo().id,
+			bridgeId: !isExtBridge && name === 'mapContext' ? params.mapBridgeId
+				: !isExtBridge && name === 'selectorQuery' ? params.selectorBridgeId : systemInfoPage ?? router.getPageInfo().id,
 			params,
 		},
 	}
 	if (target === 'container') {
+		// A false marker distinguishes ordinary module fields from legacy extension payloads.
+		if (isExtBridge || params?.module !== undefined) msg.body.extBridge = isExtBridge
 		return message.invoke(msg)
 	}
 	else {
@@ -101,7 +102,7 @@ function invokeMessage(name, params, target) {
 	}
 }
 
-export function invokePromiseAPI(name, params, target) {
+export function invokePromiseAPI(name, params, target, isExtBridge = false) {
 	return new Promise((resolve, reject) => {
 		let successId
 		let failId
@@ -120,7 +121,7 @@ export function invokePromiseAPI(name, params, target) {
 		params.success = successId
 		params.fail = failId
 		try {
-			invokeMessage(name, params, target)
+			invokeMessage(name, params, target, isExtBridge)
 		}
 		catch (error) {
 			cleanup()
@@ -203,9 +204,9 @@ function canPairSettlers({ success, fail, keep, evtId }) {
 	return (isFunction(success) || isAbsentSettler(success)) && (isFunction(fail) || isAbsentSettler(fail))
 }
 
-export function invokeAPI(name, data, target = 'container', allowPromise = true) {
+function invoke(name, data, target, allowPromise, isExtBridge) {
 	const resolveFromHostEnv = hostEnvResolvers[name]
-	if (target === 'container' && data?.module === undefined && resolveFromHostEnv) {
+	if (target === 'container' && !isExtBridge && resolveFromHostEnv) {
 		const cachedValue = resolveFromHostEnv()
 		if (cachedValue) {
 			return cachedValue
@@ -221,7 +222,7 @@ export function invokeAPI(name, data, target = 'container', allowPromise = true)
 	const disposableIds = []
 	if (data === undefined) {
 		if (allowPromise && canReturnPromise(name, data)) {
-			return invokePromiseAPI(name, {}, target)
+			return invokePromiseAPI(name, {}, target, isExtBridge)
 		}
 		params = data
 	}
@@ -288,13 +289,13 @@ export function invokeAPI(name, data, target = 'container', allowPromise = true)
 		delete rest.evtId
 		if (!keep && allowPromise && canReturnPromise(name, data)) {
 			params = { ...rest }
-			return invokePromiseAPI(name, params, target)
+			return invokePromiseAPI(name, params, target, isExtBridge)
 		}
 		params = rest
 	}
 
 	try {
-		return invokeMessage(name, params, target)
+		return invokeMessage(name, params, target, isExtBridge)
 	}
 	catch (error) {
 		for (const id of disposableIds) {
@@ -302,6 +303,14 @@ export function invokeAPI(name, data, target = 'container', allowPromise = true)
 		}
 		throw error
 	}
+}
+
+export function invokeAPI(name, data, target = 'container', allowPromise = true) {
+	return invoke(name, data, target, allowPromise, false)
+}
+
+export function invokeExtBridgeAPI(name, data) {
+	return invoke(name, data, 'container', true, true)
 }
 
 // SocketTask 的实例方法在微信中固定返回 void，不能因为调用方没传 success/fail 就走

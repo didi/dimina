@@ -20,23 +20,94 @@ function load(path, dependencies) {
   return module.exports
 }
 
-test('forwards a custom module request past the Worker API with the same name', async () => {
+async function bridgeFixture(modules = ['TestDeviceModule']) {
   const { DMPMap } = load('Utils/DMPMap.ts', { '@kit.ArkTS': {} })
   const util = load('Bridges/DMPTSUtil.ts', { '../Utils/DMPMap': { DMPMap }, '@kit.ArkTS': {} })
-  let invoke
+  const logger = { DMPLogger: { d() {}, e() {} } }
+  const tags = { Tags: {} }
+  const diagnostics = { DMPRuntimeDiagnostics: { beginCall() {}, recordCall() {} } }
   const workerCalls = []
-  const hostCalls = []
-  const requestModule = { request(params) { workerCalls.push(params); return 'worker' } }
-  const port = {
-    callGlobalCallObjectMethod(...args) { hostCalls.push(args); return 'host' },
+  const nativeCalls = []
+  const extensionCalls = []
+  const callbacks = []
+  const requestModule = {
+    request(params) { workerCalls.push(structuredClone(params.toJSON())); return 'worker' },
+    dispatchFileSystemManager(_name, params) { return this.request(params) },
   }
+  function succeed(callback) {
+    callback(new DMPMap({ ok: true }), util.DMPBridgeCallbackType.Success)
+    callback(new DMPMap(), util.DMPBridgeCallbackType.Complete)
+  }
+  const networkModule = {
+    getNetworkType(params, callback) {
+      nativeCalls.push(structuredClone(params.toJSON()))
+      succeed(callback)
+      return 'builtin'
+    },
+    canIUse(params, callback) { return this.getNetworkType(params, callback) },
+  }
+  const extTypes = load('Bridges/DMPExtModuleHandler.ets', { '../Utils/DMPMap': { DMPMap } })
+  const ext = load('Bridges/DMPContainerBridgesModule+Ext.ets', {
+    '../Utils/DMPMap': { DMPMap }, './DMPTSUtil': util, './DMPExtModuleHandler': extTypes,
+    './DMPContainerBridgesModule': { DMPContainerBridgesModule: class {} },
+    '../EventTrack/DMPLogger': logger, '../EventTrack/Tags': tags,
+  })
+  const handlers = new Map(modules.map(name => [name, (event, data, callback) => {
+    extensionCalls.push({ event, data: structuredClone(data.toJSON()), name })
+    callback.onSuccess(new DMPMap({ ok: true }))
+  }]))
+  const app = {
+    appIndex: 7,
+    appConfig: { appId: 'test-app' },
+    appModuleManager: {
+      getExtBridgeModule: () => extensionModule,
+      getModuleObjectByMethodNameAndModuleName: (name, module) =>
+        (name === 'getNetworkType' || name === 'canIUse') && module === 'DMPContainerBridgesModule' ? networkModule : null,
+    },
+    service: { fromContainerNext: data => callbacks.push(data.get('body').id) },
+    render: { fromWebviewNext: data => callbacks.push(data.get('body').id) },
+  }
+  const extensionModule = modules.length ? new ext.DMPContainerBridgesModuleExt(app, handlers) : null
+  // Wire the real bridge, container and channel classes through their cyclic imports.
+  const channel = {}
+  const bridges = load('Bridges/DMPBridges.ets', {
+    './DMPTSUtil': util, '../EventTrack/DMPRuntimeDiagnostics': diagnostics,
+    '../Utils/DMPMap': { DMPMap }, '../Service/DMPChannelProxyNext': channel,
+    '../EventTrack/DMPLogger': logger, '../EventTrack/Tags': tags,
+    './DMPContainerBridgesModule+Ext': ext,
+  })
+  const container = load('Container/DMPContainer.ets', {
+    '../Bridges/DMPBridges': bridges, '../EventTrack/DMPRuntimeDiagnostics': diagnostics,
+    '../Service/DMPChannelProxyNext': channel, '../Utils/DMPMap': { DMPMap },
+    '../Utils/DMPContextUtils': {}, '../Utils/DMPHostEnvBuilder': {},
+  })
+  Object.assign(channel, load('Service/DMPChannelProxyNext.ets', {
+    '../DApp/DMPAppManager': { DMPAppManager: { sharedInstance: () => ({ getApp: () => app }) } },
+    '../DApp/config/DMPLaunchConfig': {}, '../EventTrack/DMPLogger': logger,
+    '../EventTrack/DMPRuntimeDiagnostics': diagnostics, '../Utils/DMPMap': { DMPMap },
+    '../Container/DMPContainer': container, '../EventTrack/Tags': tags,
+  }))
+  app.container = new container.DMPContainer(app)
+  const { DMPWorkerCaller } = load('Service/DMPWorkerCaller.ets', {
+    './DMPChannelProxyNext': channel, '../Utils/DMPMap': { DMPMap },
+  })
+  const caller = new DMPWorkerCaller()
+  const port = {
+    callGlobalCallObjectMethod(receiver, method, _timeout, ...args) {
+      assert.equal(receiver, 'caller')
+      return caller[method](...args)
+    },
+  }
+  let invoke
   load('Service/DMPWorker.ets', {
     '@kit.BasicServicesKit': {}, '@kit.ArkTS': { worker: { workerPort: port } },
     '../Bridges/DMPTSUtil': util, '../Utils/DMPMap': { DMPMap },
     '../Bridges/DMPWorkerModuleManager': { DMPWorkerModuleManager: class {
-      getModuleObjectByMethodNameAndModuleName(name) { return name === 'request' ? requestModule : null }
+      getModuleObjectByMethodNameAndModuleName(name) {
+        return name === 'request' || name === 'FileSystemManager.readFileSync' ? requestModule : null
+      }
     } },
-    '../EventTrack/DMPLogger': { DMPLogger: { d() {}, e() {} } }, '../EventTrack/Tags': { Tags: {} },
+    '../EventTrack/DMPLogger': logger, '../EventTrack/Tags': tags,
     './DMPJSEngine': { DMPJSEngine: class { initWithWorker(owner, callback) { invoke = callback } } },
     './DMPSendableObjects': {}, '../Utils/DMPContextUtils': { DMPWorkerContext: { sharedInstance: () => ({}) } },
     '../Bundle/Util/DMPFileUrlConvertor': { DMPVirtualFileConfig: { configure() {} } },
@@ -44,18 +115,83 @@ test('forwards a custom module request past the Worker API with the same name', 
   await port.onmessage({ data: { command: 'init', appIndex: 7 } })
   await port.onmessage({ data: { command: 'updateWorkerAppData', payload: { appData: {} } } })
 
-  const run = params => invoke(1, 0, JSON.stringify({ type: 'invokeAPI', target: 'container', body: { name: 'request', params } }))
-  const extension = { module: 'TestDeviceModule', data: { from: 'mini-program' }, success: 'success', fail: 'fail' }
-  assert.equal(run(extension), 'host')
-  assert.deepEqual(JSON.parse(JSON.stringify(hostCalls)), [
-    ['caller', 'toContainer', 0, 'invokeAPI', { name: 'request', params: extension }, 'container', 7],
-  ])
-  assert.equal(workerCalls.length, 0)
+  const run = (name, params, extBridge, target = 'container') => invoke(1, 0, JSON.stringify({
+    type: 'invokeAPI', target, body: { name, params, extBridge, bridgeId: 1 },
+  }))
+  return { run, workerCalls, nativeCalls, extensionCalls, callbacks }
+}
 
-  assert.equal(run({ url: 'https://example.com' }), 'worker')
-  for (const module of ['DMPContainerBridgesModule', 'DMServiceBridgeModule', 'DMWebViewBridgeModule']) {
-    assert.equal(run({ module, data: {} }), 'worker')
+const extension = {
+  module: 'TestDeviceModule', data: { from: 'mini-program' }, success: 'success', fail: 'fail', complete: 'complete',
+}
+const nativeAliases = ['DMPContainerBridgesModule', 'DMServiceBridgeModule', 'DMWebViewBridgeModule']
+
+test('forwards explicit extension events past a matching Worker API and returns host callbacks', async () => {
+  const { run, workerCalls, extensionCalls, callbacks } = await bridgeFixture()
+  run('request', extension, true)
+  assert.deepEqual(extensionCalls, [{ event: 'request', name: extension.module, data: extension.data }])
+  assert.deepEqual(callbacks, ['success', 'complete'])
+  assert.deepEqual(workerCalls, [])
+})
+
+test('keeps ordinary requests in the Worker when their options contain a business module', async () => {
+  const { run, workerCalls, extensionCalls } = await bridgeFixture()
+  const params = { url: 'https://example.com', module: extension.module }
+  assert.equal(run('request', params, false), 'worker')
+  assert.deepEqual(workerCalls, [params])
+  assert.deepEqual(extensionCalls, [])
+})
+
+test('passes business module options intact to main-thread builtins', async () => {
+  const { run, nativeCalls, extensionCalls, callbacks } = await bridgeFixture()
+  assert.equal(run('getNetworkType', extension, false), 'builtin')
+  assert.deepEqual(nativeCalls, [extension])
+  assert.deepEqual(extensionCalls, [])
+  assert.deepEqual(callbacks, ['success', 'complete'])
+})
+
+test('keeps legacy and native aliases on their original routes', async () => {
+  const { run, workerCalls, extensionCalls, callbacks } = await bridgeFixture()
+  assert.equal(run('request', { url: 'https://example.com' }), 'worker')
+  assert.equal(run('request', extension), 'worker')
+  for (const module of nativeAliases) {
+    assert.equal(run('request', { module, data: {} }), 'worker')
   }
-  assert.equal(workerCalls.length, 4)
-  assert.equal(hostCalls.length, 1)
+  assert.equal(workerCalls.length, 5)
+
+  run('getDeviceInfo', extension)
+  run('getDeviceInfo', extension, undefined, 'webview')
+  assert.deepEqual(extensionCalls, Array.from({ length: 2 }, () => ({
+    event: 'getDeviceInfo', name: extension.module, data: extension.data,
+  })))
+  assert.deepEqual(callbacks, ['success', 'complete', 'success', 'complete'])
+})
+
+test('uses the registered extension module verbatim for aliases and builtin event names', async () => {
+  const { run, workerCalls, nativeCalls, extensionCalls, callbacks } = await bridgeFixture(nativeAliases)
+  const events = ['request', 'canIUse', 'FileSystemManager.readFileSync']
+  for (const [index, module] of nativeAliases.entries()) {
+    run(events[index], { ...extension, module }, true)
+  }
+  assert.deepEqual(extensionCalls, nativeAliases.map((name, index) => ({ event: events[index], name, data: extension.data })))
+  assert.deepEqual(callbacks, Array.from({ length: 3 }, () => ['success', 'complete']).flat())
+  assert.deepEqual(workerCalls, [])
+  assert.deepEqual(nativeCalls, [])
+})
+
+test('fails missing explicit extension modules without invoking a same-named builtin', async () => {
+  const { run, workerCalls, nativeCalls, extensionCalls, callbacks } = await bridgeFixture()
+  run('request', { ...extension, module: 'MissingModule' }, true)
+  run('getNetworkType', { ...extension, module: 'DMWebViewBridgeModule' }, true)
+  assert.deepEqual(callbacks, ['fail', 'complete', 'fail', 'complete'])
+  assert.deepEqual(workerCalls, [])
+  assert.deepEqual(nativeCalls, [])
+  assert.deepEqual(extensionCalls, [])
+})
+
+test('fails an explicit extension call when no extension modules are installed', async () => {
+  const { run, workerCalls, callbacks } = await bridgeFixture([])
+  run('request', { ...extension, module: undefined }, true)
+  assert.deepEqual(callbacks, ['fail', 'complete'])
+  assert.deepEqual(workerCalls, [])
 })

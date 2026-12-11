@@ -825,15 +825,20 @@ static JSValue js_dimina_invoke(JSContext *ctx, JSValueConst this_val, int argc,
         JSValueGuard name(ctx, JS_IsObject(body.get()) ? JS_GetPropertyStr(ctx, body.get(), "name") : JS_UNDEFINED);
         if (name.isException()) return JS_EXCEPTION;
         if (JS_IsString(name.get())) {
-            auto method = dimina::bridge::readString(ctx, name.get());
+            const auto method = dimina::bridge::readString(ctx, name.get());
             if (method.compare(0, 18, u"FileSystemManager.") == 0) {
-                dimina::bridge::LocalFrame frame(env);
-                jobject message = dimina::bridge::toJava(env, dimina::bridge::fromJS(ctx, argv[0]));
-                jclass cls = env->GetObjectClass(instance->engineObj);
-                auto invoke = env->GetMethodID(cls, "invokeFromJS", "(Lorg/json/JSONObject;)Lcom/didi/dimina/engine/qjs/JSValue;");
-                jobject result = env->CallObjectMethod(instance->engineObj, invoke, message);
-                if (env->ExceptionCheck()) return throwJavaExceptionOrInternalError(ctx, env, "file invoke failed");
-                return convertJavaJSValueToQuickJS(env, ctx, result);
+                JSValueGuard extBridge(ctx, JS_GetPropertyStr(ctx, body.get(), "extBridge"));
+                if (extBridge.isException()) return JS_EXCEPTION;
+                // An extension can use a FileSystemManager.* event name without selecting the file transport.
+                if (!(JS_IsBool(extBridge.get()) && JS_ToBool(ctx, extBridge.get()))) {
+                    dimina::bridge::LocalFrame frame(env);
+                    jobject message = dimina::bridge::toJava(env, dimina::bridge::fromJS(ctx, argv[0]));
+                    jclass cls = env->GetObjectClass(instance->engineObj);
+                    auto invoke = env->GetMethodID(cls, "invokeFromJS", "(Lorg/json/JSONObject;)Lcom/didi/dimina/engine/qjs/JSValue;");
+                    jobject result = env->CallObjectMethod(instance->engineObj, invoke, message);
+                    if (env->ExceptionCheck()) return throwJavaExceptionOrInternalError(ctx, env, "file invoke failed");
+                    return convertJavaJSValueToQuickJS(env, ctx, result);
+                }
             }
         }
     } catch (const std::exception &error) {

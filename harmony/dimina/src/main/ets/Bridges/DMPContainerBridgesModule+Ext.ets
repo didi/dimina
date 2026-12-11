@@ -61,8 +61,8 @@ class ExtOnBridgeCallback extends DMPExtCallback {
  *
  * extBridge 调用链：
  *   extBridge({ event, module, data, success, fail, complete })
- *   → invokeAPI(name=event, params={ module, data, ... })
- *   → DMPBridges 检测到 params.module 且模块已注册 → handleExtBridge
+ *   → invokeAPI(name=event, extBridge=true, params={ module, data, ... })
+ *   → DMPBridges 按模块注册表派发 → handleExtBridge
  *
  * extOnBridge 调用链：
  *   extOnBridge({ module, event, callBack })
@@ -95,6 +95,13 @@ export class DMPContainerBridgesModuleExt extends DMPContainerBridgesModule {
     return this.extModules.has(moduleName);
   }
 
+  static failUnregisteredModule(moduleName: string, callback: DMPBridgeCallback): void {
+    const errMsg = `extBridge:fail module "${moduleName}" not registered`;
+    DMPLogger.e(Tags.BRIDGE, errMsg);
+    callback(new DMPMap({ errMsg }), DMPBridgeCallbackType.Fail);
+    callback(new DMPMap(), DMPBridgeCallbackType.Complete);
+  }
+
   /**
    * 处理 extBridge 一次性调用。
    *
@@ -106,11 +113,7 @@ export class DMPContainerBridgesModuleExt extends DMPContainerBridgesModule {
   handleExtBridge(event: string, data: DMPMap, callback: DMPBridgeCallback, moduleName: string) {
     const handler = this.extModules.get(moduleName);
     if (!handler) {
-      DMPLogger.e(Tags.BRIDGE, `extBridge:fail module "${moduleName}" not registered`);
-      const errMap = new DMPMap();
-      errMap.set('errMsg', `extBridge:fail module "${moduleName}" not registered`);
-      callback(errMap, DMPBridgeCallbackType.Fail);
-      callback(new DMPMap(), DMPBridgeCallbackType.Complete);
+      DMPContainerBridgesModuleExt.failUnregisteredModule(moduleName, callback);
       return;
     }
 

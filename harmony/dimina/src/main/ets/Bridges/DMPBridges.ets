@@ -56,7 +56,7 @@ export class DMPBridges {
 
   static callMethodsNext(methodName: string, webViewId: number,
     params: DMPMap | number | string | boolean | object, appIndex: number,
-    moduleManager: DMPModuleManager, call?: DiagnosticCall): number | string | boolean | object {
+    moduleManager: DMPModuleManager, call?: DiagnosticCall, extBridge?: boolean): number | string | boolean | object {
     const callback: DMPBridgeCallback = (args: DMPMap, cbType: DMPBridgeCallbackType,
       persistentCallbackId?: string) => {
       if (params instanceof DMPMap) {
@@ -95,7 +95,7 @@ export class DMPBridges {
         }
       }
     }
-    return DMPBridges.invokeContainerMethodInfo(methodName, webViewId, params, callback, moduleManager, call);
+    return DMPBridges.invokeContainerMethodInfo(methodName, webViewId, params, callback, moduleManager, call, extBridge);
   }
 
   /*
@@ -107,35 +107,39 @@ export class DMPBridges {
   * */
   private static invokeContainerMethodInfo(methodName: string, webViewId: number,
     params: DMPMap | number | string | boolean | object, callback: DMPBridgeCallback,
-    moduleManager: DMPModuleManager, call?: DiagnosticCall): number | string | boolean | object {
+    moduleManager: DMPModuleManager, call?: DiagnosticCall, extBridge?: boolean): number | string | boolean | object {
     const expectsCallback = call !== undefined && params instanceof DMPMap &&
       (params.hasKey('success') || params.hasKey('fail') || params.hasKey('complete'));
     let moduleName = 'DMPContainerBridgesModule';
     let invokeParams = params;
-    if (params instanceof DMPMap && params.get('module')) {
-      moduleName = params.get('module') as string
-      if (moduleName === 'DMServiceBridgeModule' || moduleName === 'DMWebViewBridgeModule') {
+    const qualifiedParams = extBridge !== false && params instanceof DMPMap &&
+      (extBridge === true || params.get('module')) ? params : undefined;
+    if (qualifiedParams) {
+      const requestedModule = qualifiedParams.getString('module');
+      moduleName = typeof requestedModule === 'string' ? requestedModule : '';
+      if (extBridge !== true && (moduleName === 'DMServiceBridgeModule' || moduleName === 'DMWebViewBridgeModule')) {
         moduleName = 'DMPContainerBridgesModule';
       }
-      invokeParams = DMPMap.createFromObject(params.get('data'))
-    }
+      const extensionData = DMPMap.createFromObject(qualifiedParams.get('data'));
+      invokeParams = extensionData;
 
-    // extBridge：params 中含 module 且该模块在 extModules 中注册
-    // 直接委托给 DMPContainerBridgesModuleExt.handleExtBridge
-    if (params instanceof DMPMap && params.get('module')) {
       const extMod = moduleManager.getExtBridgeModule();
       if (extMod && extMod.hasModule(moduleName)) {
         DMPLogger.d(Tags.BRIDGE, `extBridge: moduleName=${moduleName} event=${methodName}`);
-        extMod.handleExtBridge(methodName, invokeParams instanceof DMPMap ? invokeParams : new DMPMap(),
-          callback, moduleName);
+        extMod.handleExtBridge(methodName, extensionData, callback, moduleName);
         if (call && !expectsCallback) DMPRuntimeDiagnostics.recordCall(call, 'api-returned', 'no-callback');
         return new Object();
       }
     }
+    if (extBridge === true) {
+      DMPRuntimeDiagnostics.recordCall(call, 'api-failed', 'unregistered');
+      DMPContainerBridgesModuleExt.failUnregisteredModule(qualifiedParams ? moduleName : '', callback);
+      return new Object();
+    }
 
     // extOnBridge / extOffBridge：methodName 形如 `${module}_${event}`
     // FE 侧 extOnBridge 不传 module，而是将 apiName 设为 `${module}_${event}`
-    if (!(params instanceof DMPMap && params.get('module'))) {
+    if (extBridge !== false && !qualifiedParams) {
       const extMod = moduleManager.getExtBridgeModule();
       if (extMod) {
         const parsed = DMPBridges.parseExtEventName(methodName, extMod);

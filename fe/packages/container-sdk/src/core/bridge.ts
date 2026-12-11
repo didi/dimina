@@ -216,10 +216,14 @@ export class Bridge {
 		}
 		else if (target === 'container') {
 			if (type === 'invokeAPI') {
-				const { name, params } = body as { name: string, params?: Record<string, unknown> }
+				const { name, params, extBridge } = body as {
+					name: string
+					params?: Record<string, unknown>
+					extBridge?: boolean
+				}
 				// parent 是 miniApp 对象；带上调用方 bridge，让 hideHomeButton 这类
 				// 作用于"调用页自身"的 API 能定位到正确的页面
-				this.parent!.invokeApi(name, params, this)
+				this.parent!.invokeApi(name, params, this, extBridge)
 			}
 			else if (type === 'domReady') {
 				if (this.domReadyResourceLoadId !== this.resourceLoadId) this.recordLaunch('dom-ready')

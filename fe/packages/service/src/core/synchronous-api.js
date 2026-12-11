@@ -3,7 +3,7 @@
  * an endpoint keep their existing bridge. Blocking work stays off the UI thread.
  */
 export function invokeSynchronousAPI(msg) {
-	if (msg.type !== 'invokeAPI' || msg.target !== 'container' || msg.body?.params?.module !== undefined) {
+	if (msg.type !== 'invokeAPI' || msg.target !== 'container' || msg.body?.extBridge === true) {
 		return { handled: false }
 	}
 	const { name, params } = msg.body ?? {}

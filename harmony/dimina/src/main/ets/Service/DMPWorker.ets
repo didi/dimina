@@ -104,22 +104,19 @@ const serviceToContainer = (t: number, wid: number, msg: string | object, ab: Ar
       });
     }
 
-    if (target === 'container' && type === 'invokeAPI') {
+    // Explicit extension calls are resolved by the main thread for every event name.
+    if (target === 'container' && type === 'invokeAPI' && body['extBridge'] !== true) {
       const methodName: string = body['name'];
       const moduleName = 'DMPContainerBridgesModule';
       const rawParams: DMPBridgeParams | null | undefined = body['params'];
       const mapParams = typeof rawParams === 'object' && rawParams !== null
         ? DMPMap.createFromObject(rawParams as Object) : undefined;
-      const requestedModule = mapParams?.getString('module');
-      // Custom modules are registered on the main thread, even if their event matches a Worker API.
-      const isCustomModule = typeof requestedModule === 'string' && requestedModule.length > 0 &&
-        requestedModule !== moduleName && requestedModule !== 'DMServiceBridgeModule' && requestedModule !== 'DMWebViewBridgeModule';
       // Worker-owned APIs must participate in capability checks as well as dispatch.
       if (methodName === 'canIUse' && typeof rawParams === 'string' &&
         workerModuleManager?.getModuleObjectByMethodNameAndModuleName(rawParams, moduleName)) {
         return true;
       }
-      const obj = isCustomModule ? null : workerModuleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName);
+      const obj = workerModuleManager?.getModuleObjectByMethodNameAndModuleName(methodName, moduleName);
 
       if (obj) {
         const params: DMPBridgeParams = mapParams ?? rawParams ?? new Object();
