@@ -119,7 +119,7 @@ export class DMPBridges {
     const extMod = moduleManager?.getExtBridgeModule();
 
     if (extBridge === true) {
-      const requestedModule = params instanceof DMPMap ? params.get('module') : undefined;
+      const requestedModule: string | undefined = params instanceof DMPMap ? params.getString('module') : undefined;
       const moduleName = typeof requestedModule === 'string' ? requestedModule : '';
       const extensionData = params instanceof DMPMap ? DMPBridges.toExtensionData(params.get('data')) : new DMPMap();
       if (extMod && extMod.hasModule(moduleName)) {
@@ -133,7 +133,8 @@ export class DMPBridges {
       return new Object();
     }
 
-    const rawLegacyModule = extBridge === undefined && params instanceof DMPMap ? params.get('module') : undefined;
+    const rawLegacyModule: string | undefined = extBridge === undefined && params instanceof DMPMap
+      ? params.getString('module') : undefined;
     const legacyModule = typeof rawLegacyModule === 'string' && rawLegacyModule.length > 0 ? rawLegacyModule : undefined;
     const isNativeAlias = legacyModule === 'DMServiceBridgeModule' || legacyModule === 'DMWebViewBridgeModule';
 
