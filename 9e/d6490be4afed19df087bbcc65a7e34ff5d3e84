@@ -1,0 +1,23 @@
+harmony/dimina/src/main/ets/Bridges/DMPBridges.ets
+  edc741d872a0c40d 122,136-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "9ed6490be4afed19df087bbcc65a7e34ff5d3e84",
+  "prompts": {
+    "edc741d872a0c40d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f23-7744-71c3-be1f-187f69423abc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 237,
+      "total_deletions": 4,
+      "accepted_lines": 1929,
+      "overriden_lines": 0
+    }
+  }
+}
