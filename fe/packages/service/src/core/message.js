@@ -8,7 +8,7 @@ import { invokeSynchronousAPI } from './synchronous-api'
 
 // Resource/lifecycle control must remain live while business work is suspended.
 const controlMessages = new Set([
-	'appHide', 'appShow', 'stackHide', 'stackShow', 'pageHide', 'pageShow', 'pageUnload',
+	'appHide', 'appShow', 'stackHide', 'stackShow', 'pageHide', 'pageShow', 'pageUnload', 'tabSwitch',
 	'mU', 'mT', 'flushCallbacks', 'hostEnvUpdate', 'loadResource', 'resourceLoaded',
 	'pageAttached', 'pageReady', 'mC', 'mA', 'mR', 'mW', 'canvasCapabilities', 'canvasContextEvent', 'canvasTransfer', 'canvasTransferredDispose', 'resourceLoadFailed',
 	'fontFaceLoaded',

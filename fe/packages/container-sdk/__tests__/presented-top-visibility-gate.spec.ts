@@ -36,6 +36,7 @@ function createElement(): HTMLElement {
 
 function createBridge(pagePath: string): Bridge {
 	return {
+		id: `bridge:${pagePath}`,
 		opts: { pagePath },
 		destroy: vi.fn(),
 		start: vi.fn(),
@@ -120,7 +121,9 @@ describe('a backgrounded MiniApp must not surface a resolving bridge as visible 
 
 		await app.switchTab({ url: '/pages/profile', success: 's', fail: 'f', complete: 'c' })
 
-		expect(targetBridge.start).toHaveBeenCalledWith({ visible: false })
+		expect(targetBridge.start).toHaveBeenCalledWith({ visible: false, deferPageStack: true })
+		expect(app.jscore.postMessage).toHaveBeenCalledWith({ type: 'tabSwitch', body: { bridgeId: targetBridge.id } })
+		expect(targetBridge.pageShow).not.toHaveBeenCalled()
 		expect(fakeParent.updateStatusBarColor).not.toHaveBeenCalled()
 	})
 

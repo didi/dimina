@@ -72,7 +72,9 @@ function createApp(tabPaths: string[]): MiniApp {
 
 function callbackIds(app: MiniApp): unknown[] {
 	const postMessage = app.jscore.postMessage as unknown as ReturnType<typeof vi.fn>
-	return postMessage.mock.calls.map(([message]) => (message as { body: { id: unknown } }).body.id)
+	return postMessage.mock.calls
+		.filter(([message]) => message.type === 'triggerCallback')
+		.map(([message]) => message.body.id)
 }
 
 describe('switchTab() must not destroy anything until the target tab bridge is confirmed ready', () => {
@@ -95,6 +97,7 @@ describe('switchTab() must not destroy anything until the target tab bridge is c
 		await app.switchTab({ url: '/pages/profile', success: 'success-id', fail: 'fail-id', complete: 'complete-id' })
 
 		expect(callbackIds(app)).toEqual(['fail-id', 'complete-id'])
+		expect(app.jscore.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'tabSwitch' }))
 		expect(app.webviewAnimaEnd).toBe(true)
 
 		// crux：非 tab 页不应该被销毁——它此刻仍然合法地在栈里。

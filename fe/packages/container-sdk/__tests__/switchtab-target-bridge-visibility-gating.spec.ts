@@ -77,7 +77,9 @@ function createApp(tabPaths: string[]): MiniApp {
 
 function callbackIds(app: MiniApp): unknown[] {
 	const postMessage = app.jscore.postMessage as unknown as ReturnType<typeof vi.fn>
-	return postMessage.mock.calls.map(([message]) => (message as { body: { id: unknown } }).body.id)
+	return postMessage.mock.calls
+		.filter(([message]) => message.type === 'triggerCallback')
+		.map(([message]) => message.body.id)
 }
 
 describe('switchTab() must not let a freshly-created target tab bridge become visible-and-live before the switch has actually committed', () => {
@@ -112,7 +114,7 @@ describe('switchTab() must not let a freshly-created target tab bridge become vi
 		// 不因为此刻 isPresentedTop() 为 true 就直接置为可见——"真正可见"的职责
 		// 留给切换提交后才调用的 pageShow()。
 		expect(targetBridge.start).toHaveBeenCalledTimes(1)
-		expect(targetBridge.start).toHaveBeenCalledWith({ visible: false })
+		expect(targetBridge.start).toHaveBeenCalledWith({ visible: false, deferPageStack: true })
 		// 切换真正提交，pageShow() 必须被调用。
 		expect(targetBridge.pageShow).toHaveBeenCalledTimes(1)
 	})

@@ -79,7 +79,9 @@ function createApp(tabPaths: string[]): MiniApp {
 
 function callbackIds(app: MiniApp): unknown[] {
 	const postMessage = app.jscore.postMessage as unknown as ReturnType<typeof vi.fn>
-	return postMessage.mock.calls.map(([message]) => (message as { body: { id: unknown } }).body.id)
+	return postMessage.mock.calls
+		.filter(([message]) => message.type === 'triggerCallback')
+		.map(([message]) => message.body.id)
 }
 
 describe('switchTab() must not orphan a freshly-created target tab bridge when the post-create color push fails', () => {

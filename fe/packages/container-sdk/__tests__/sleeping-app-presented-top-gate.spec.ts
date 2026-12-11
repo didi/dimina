@@ -124,7 +124,7 @@ describe('a MiniApp must not be treated as presented-top while the whole Applica
 
 		await app.switchTab({ url: '/pages/profile', success: 's', fail: 'f', complete: 'c' })
 
-		expect(targetBridge.start).toHaveBeenCalledWith({ visible: false })
+		expect(targetBridge.start).toHaveBeenCalledWith({ visible: false, deferPageStack: true })
 		expect(fakeParent.updateStatusBarColor).not.toHaveBeenCalled()
 	})
 

@@ -8,6 +8,7 @@ import { emitGameTouch } from './core/game-events'
 import hostEnv from './core/host-env'
 import loader from './core/loader'
 import message from './core/message'
+import router from './core/router'
 import runtime from './core/runtime'
 import fonts from './core/font-face'
 import { pauseBackgroundWork, resumeBackgroundWork } from './core/background-scheduler'
@@ -131,6 +132,7 @@ class Service {
 		this.message.on('resourceLoadFailed', ({ bridgeId, pagePath, eventChannelId, errors = [] }) => {
 			takeOpenerEventChannel(eventChannelId)
 			fonts.removePage(bridgeId)
+			router.cancelTabSwitch(bridgeId)
 			console.error(`[service] resourceLoadFailed: bridgeId: ${bridgeId}, pagePath: ${pagePath}, errors: ${errors.join('; ')}`)
 		})
 
@@ -141,7 +143,7 @@ class Service {
 	onAppMsg() {
 		// 双线程资源就绪后创建首个页面实例
 		const startPage = (msg, openerEventChannel) => {
-			const { bridgeId, pagePath, query, resourceLoadId, stackId } = msg
+			const { bridgeId, pagePath, query, resourceLoadId, stackId, deferPageStack } = msg
 			if (runtime.isMiniGame()) {
 				return
 			}
@@ -163,6 +165,7 @@ class Service {
 				path: pagePath,
 				query,
 				stackId,
+				deferPageStack,
 				openerEventChannel,
 				deferInitialData: true,
 				deferPageLoad: true,
@@ -208,6 +211,10 @@ class Service {
 
 		this.message.on('stackHide', ({ stackId }) => {
 			runtime.stackHide(stackId)
+		})
+
+		this.message.on('tabSwitch', ({ bridgeId }) => {
+			runtime.switchTab(bridgeId)
 		})
 	}
 

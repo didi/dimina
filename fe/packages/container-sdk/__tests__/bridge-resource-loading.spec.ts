@@ -114,6 +114,22 @@ describe('Bridge resource loading protocol', () => {
 		await expect(ready).rejects.toThrow('bridge was destroyed before startup became ready')
 	})
 
+	it.each([
+		['routing', true, 1],
+		['routing', false, 0],
+		['exit', true, 0],
+	] as const)('reports %s teardown for a started, unready page with deferPageStack=%s', (reason, deferPageStack, expectedCount) => {
+		const { bridge, jscore } = createStartableBridge()
+		bridge.start({ visible: false, deferPageStack })
+		expect(bridge.isResourceLoaded()).toBe(false)
+
+		bridge.destroy(reason)
+		bridge.destroy(reason)
+
+		const unloads = jscore.postMessage.mock.calls.map(([message]) => message).filter(message => message.type === 'pageUnload')
+		expect(unloads).toEqual(expectedCount ? [{ type: 'pageUnload', body: { bridgeId: bridge.id } }] : [])
+	})
+
 	it('resets readiness and rejects the previous waiter when startup is superseded', async () => {
 		const { bridge } = createStartableBridge()
 		const firstReady = bridge.startAndWait()

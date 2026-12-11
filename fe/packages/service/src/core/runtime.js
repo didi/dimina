@@ -188,13 +188,17 @@ class Runtime {
 		router.popStack(stackId)
 	}
 
+	switchTab(bridgeId) {
+		router.switchTab(bridgeId, this.getPageInstance(bridgeId))
+	}
+
 	/**
 	 * 渲染层创建映射实例
 	 * [Render]componentCreated -> [Container]createInstance ->[Service]createInstance
 	 * @param {*} opts
 	 */
 	createInstance(opts) {
-		const { bridgeId, moduleId, path, query, eventAttr, pageId, parentId, ownerId, properties, propertyNames, targetInfo, stackId, openerEventChannel, isCustomTabBar = false, deferInitialData = false, deferPageLoad = false } = opts
+		const { bridgeId, moduleId, path, query, eventAttr, pageId, parentId, ownerId, properties, propertyNames, targetInfo, stackId, deferPageStack, openerEventChannel, isCustomTabBar = false, deferInitialData = false, deferPageLoad = false } = opts
 
 		const module = loader.getModuleByPath(path)
 		if (!module) {
@@ -224,7 +228,7 @@ class Runtime {
 			})
 			this.instances[bridgeId][moduleId] = component
 			if (!module.isComponent) {
-				router.push(component, stackId)
+				router.push(component, stackId, deferPageStack)
 			}
 			component.init({ deferInitialData, deferPageLoad })
 			const state = this.getPageState(bridgeId)
@@ -243,7 +247,7 @@ class Runtime {
 				openerEventChannel,
 			})
 			this.instances[bridgeId][moduleId] = page
-			router.push(page, stackId)
+			router.push(page, stackId, deferPageStack)
 			page.init({ deferInitialData, deferPageLoad })
 			const state = this.getPageState(bridgeId)
 			if (state.pendingShow && !state.hidden) {
@@ -718,6 +722,7 @@ class Runtime {
 		const instances = this.instances[bridgeId]
 
 		if (!instances) {
+			router.remove(bridgeId)
 			return
 		}
 		const state = this.getPageState(bridgeId)

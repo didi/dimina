@@ -1,0 +1,14 @@
+<view>{{title}}</view>
+<view id="visits">Visits: {{visits}}</view>
+<view id="shown-stack">{{shownStack}}</view>
+<view id="callback-stack">{{callbackStack}}</view>
+<view id="late-page-stack">{{latePageStack}}</view>
+<view>{{skipped}}</view>
+<view>Count: {{count}}</view>
+<view>Loads: {{loads}}</view>
+<button bindtap="increment">Increment</button>
+<button bindtap="openDetail">Open detail</button>
+<button bindtap="restart">Restart</button>
+<button bindtap="goTab" data-tab="A">Go A</button>
+<button bindtap="goTab" data-tab="B">Go B</button>
+<button bindtap="goTab" data-tab="C">Go C</button>

@@ -16,6 +16,7 @@ export type PageStateTeardown = 'routing' | 'exit'
 
 export interface BridgeStartOptions {
 	visible?: boolean
+	deferPageStack?: boolean
 }
 
 export class Bridge {
@@ -42,6 +43,7 @@ export class Bridge {
 	} | null
 	private unsubscribeServiceInvoke: (() => void) | null
 	private unsubscribeServicePublish: (() => void) | null
+	private deferPageStack = false
 	launchFailure?: LaunchFailure
 
 	private recordLaunch(phase: LaunchPhase): void {
@@ -199,6 +201,9 @@ export class Bridge {
 				transMsg.body.eventChannelId = this.opts.eventChannelId
 				delete this.opts.eventChannelId
 			}
+			if (transMsg.type === 'resourceLoaded' && this.deferPageStack) {
+				transMsg.body.deferPageStack = true
+			}
 			this.jscore.postMessage(transMsg)
 			if (transMsg.type === 'resourceLoaded') {
 				this.#flushPageVisibility()
@@ -229,6 +234,7 @@ export class Bridge {
 	 */
 	start(options: BridgeStartOptions = {}): void {
 		this.#rejectStartupReady(new Error('startup was superseded'))
+		this.deferPageStack = options.deferPageStack ?? false
 		this.serviceResource = false
 		this.renderResource = false
 		this.resourceLoadedForwarded = false
@@ -475,6 +481,7 @@ export class Bridge {
 	destroy(reason: PageStateTeardown = 'routing'): void {
 		const wasResourceLoaded = this.isResourceLoaded()
 		const hasPageSnapshot = this.resourceLoadId !== null && this.parent?.parent?.shell?.useLayoutGeometry
+		const hasDeferredPage = this.resourceLoadId !== null && this.deferPageStack
 		const { eventChannelId } = this.opts
 		delete this.opts.eventChannelId
 		this.#rejectStartupReady(new Error('bridge was destroyed before startup became ready'))
@@ -484,6 +491,7 @@ export class Bridge {
 		this.renderResource = false
 		this.resourceLoadedForwarded = false
 		this.resourceLoadId = null
+		this.deferPageStack = false
 		this.domReadyResourceLoadId = null
 		this.desiredPageVisible = null
 		this.sentPageVisible = null
@@ -491,7 +499,7 @@ export class Bridge {
 		this.unsubscribeServicePublish?.()
 		this.unsubscribeServiceInvoke = null
 		this.unsubscribeServicePublish = null
-		if ((wasResourceLoaded || hasPageSnapshot || eventChannelId) && reason === 'routing') {
+		if ((wasResourceLoaded || hasPageSnapshot || hasDeferredPage || eventChannelId) && reason === 'routing') {
 			this.jscore.postMessage({
 				type: 'pageUnload',
 				body: {

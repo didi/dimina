@@ -983,17 +983,21 @@ export class MiniApp {
 			this.navigator.pushPage(entryPageBridge)
 
 			// 入口若是 tab 页：登记到 tab 池并设为当前 tab、显示 TabBar
-			if (this._isTabBarPage(entryPagePath)) {
+			const isTabPage = this._isTabBarPage(entryPagePath)
+			if (isTabPage) {
 				const normalizedPath = this._normalizePagePath(entryPagePath)
 				this.navigator.setTabBridge(normalizedPath, entryPageBridge)
-				this.navigator.setActiveTabPath(normalizedPath)
+				this.selectTabPage(normalizedPath, entryPageBridge)
 				this._setTabBarVisible(true)
 				this._updateTabBarSelection(normalizedPath)
 			}
 
 			const isRestoringPageStack = (this.appInfo.restoreStack?.length ?? 0) > 1
 			failure = 'page-startup'
-			const startOptions = { visible: !isRestoringPageStack && this.isPresentedTop() }
+			const startOptions = {
+				visible: !isRestoringPageStack && this.isPresentedTop(),
+				...(isTabPage && { deferPageStack: true }),
+			}
 			if (isRestoringPageStack) {
 				// 恢复栈时根页会被后续页面覆盖；替换 runtime 仍需先确认根页完整就绪，
 				// 普通冷启动则直接开始加载，最终由真实栈顶页的 domReady 关闭遮罩。
@@ -1540,10 +1544,11 @@ export class MiniApp {
 				this.navigator.pushPage(bridge)
 
 				// 入口若是 tab 页：登记到 pool 并显示 TabBar
-				if (this._isTabBarPage(pagePath)) {
+				const isTabPage = this._isTabBarPage(pagePath)
+				if (isTabPage) {
 					const normalizedPath = this._normalizePagePath(pagePath)
 					this.navigator.setTabBridge(normalizedPath, bridge)
-					this.navigator.setActiveTabPath(normalizedPath)
+					this.selectTabPage(normalizedPath, bridge)
 					this._setTabBarVisible(true)
 					this._updateTabBarSelection(normalizedPath)
 				}
@@ -1560,7 +1565,7 @@ export class MiniApp {
 				// 里 entryPageBridge.start({ visible: !isRestoringPageStack })
 				// 同一条「显式算出可见性再启动」的模式，不能让新页面在后台被
 				// 当成可见页启动、抢发 pageShow。
-				bridge.start({ visible: this.isPresentedTop() })
+				bridge.start({ visible: this.isPresentedTop(), ...(isTabPage && { deferPageStack: true }) })
 				this.safeSyncUrl()
 
 				// 设置 z-index
@@ -1766,6 +1771,12 @@ export class MiniApp {
 		}
 	}
 
+	private selectTabPage(pagePath: string, bridge: Bridge): void {
+		this.navigator.setActiveTabPath(pagePath)
+		// 路由栈与前后台生命周期独立，后台切换也要同步到 Service。
+		this.jscore.postMessage({ type: 'tabSwitch', body: { bridgeId: bridge.id } })
+	}
+
 	/**
 	 * 跳转到 tabBar 页面，并关闭其他所有非 tabBar 页面。
 	 * 参考鸿蒙 DMPNavigator.switchTab + DMPTabBarContainerView 的“按需创建 + 持久缓存”模型：
@@ -1851,7 +1862,7 @@ export class MiniApp {
 				// 立刻 start() 让它开始加载资源（避免孤儿），但显式不可见——是否真的可见
 				// 由下面第 5 步统一通过 pageShow() 决定，不能在这里就假设这次切换一定会
 				// 完整提交成功（配色更新等后续步骤仍可能失败）。
-				targetBridge.start({ visible: false })
+				targetBridge.start({ visible: false, deferPageStack: true })
 			}
 
 			// 目标 bridge 已确认就绪（此刻若是新建的也已经登记+start 过）：现在才提交
@@ -1902,7 +1913,7 @@ export class MiniApp {
 			if (!this.navigator.getStack().includes(targetBridge)) {
 				this.navigator.pushPage(targetBridge)
 			}
-			this.navigator.setActiveTabPath(targetPath)
+			this.selectTabPage(targetPath, targetBridge)
 			if (this.isPresentedTop()) {
 				targetBridge.pageShow()
 			}

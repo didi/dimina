@@ -1,0 +1,10 @@
+{
+  "pages": ["pages/a/index", "pages/b/index", "pages/c/index", "pages/detail/index"],
+  "tabBar": {
+    "list": [
+      { "pagePath": "pages/a/index", "text": "A" },
+      { "pagePath": "pages/b/index", "text": "B" },
+      { "pagePath": "pages/c/index", "text": "C" }
+    ]
+  }
+}

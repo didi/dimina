@@ -5,6 +5,22 @@ import { createAppConfigResponse, ENTRY_PAGE_PATH } from './fixtures/app-config.
 import { FakeWorker, resetFakeWorker, setAutoRuntimeReady } from './fixtures/fake-worker.js'
 import { installFetchMock } from './fixtures/mock-fetch.js'
 
+const OTHER_TAB_PATH = 'pages/other/index'
+const DETAIL_PAGE_PATH = 'pages/detail/index'
+
+function installTabAppFetchMock(): void {
+	const { fetchMock } = installFetchMock()
+	const config = createAppConfigResponse([OTHER_TAB_PATH, DETAIL_PAGE_PATH])
+	const payload = {
+		app: {
+			...config.app,
+			tabBar: { list: [{ pagePath: ENTRY_PAGE_PATH, text: 'Home' }, { pagePath: OTHER_TAB_PATH, text: 'Other' }] },
+		},
+		modules: { ...config.modules, [OTHER_TAB_PATH]: {}, [DETAIL_PAGE_PATH]: {} },
+	}
+	fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) })
+}
+
 function messagesOfType(worker: FakeWorker, type: string): Array<Record<string, unknown>> {
 	return worker.postMessage.mock.calls
 		.map(([message]: [Record<string, unknown>]) => message)
@@ -103,35 +119,31 @@ describe('mini program container navigation APIs', () => {
 	}, 15000)
 
 	it('unloads multiple pages top-down and resumes only the active tab through the service bridge', async () => {
-		const { fetchMock } = installFetchMock()
-		const otherTabPath = 'pages/other/index'
-		const detailPath = 'pages/detail/index'
-		const config = createAppConfigResponse()
-		const payload = {
-			app: {
-				...config.app,
-				pages: [...config.app.pages, otherTabPath, detailPath],
-				tabBar: { list: [{ pagePath: ENTRY_PAGE_PATH, text: 'Home' }, { pagePath: otherTabPath, text: 'Other' }] },
-			},
-			modules: { ...config.modules, [otherTabPath]: {}, [detailPath]: {} },
-		}
-		fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload) })
+		installTabAppFetchMock()
 
 		const container = createContainer({ mount, appTransitions: false })
 		const app = await container.openApp({ appId: 'multi-back-app', path: ENTRY_PAGE_PATH })
 		await markTopBridgeReady(app)
 		const home = app.navigator.top!
-		await app.switchTab({ url: `/${otherTabPath}` })
+		const worker = app.jscore.worker as unknown as FakeWorker
+		await app.switchTab({ url: `/${OTHER_TAB_PATH}` })
 		await markTopBridgeReady(app)
 		const other = app.navigator.top!
-		await app.switchTab({ url: `/${ENTRY_PAGE_PATH}` })
-		await app.navigateTo({ url: `/${detailPath}?level=1` })
+		expect(messagesOfType(worker, 'resourceLoaded')).toContainEqual(expect.objectContaining({
+			body: expect.objectContaining({ bridgeId: other.id, deferPageStack: true }),
+		}))
+		worker.postMessage.mockClear()
+		await app.switchTab({ url: `/${ENTRY_PAGE_PATH}`, success: 'tab-success', complete: 'tab-complete' })
+		expect(worker.postMessage.mock.calls.map(([message]) => message.type)).toEqual([
+			'pageHide', 'tabSwitch', 'pageShow', 'triggerCallback', 'triggerCallback',
+		])
+		expect(messagesOfType(worker, 'tabSwitch')).toEqual([{ type: 'tabSwitch', body: { bridgeId: home.id } }])
+		await app.navigateTo({ url: `/${DETAIL_PAGE_PATH}?level=1` })
 		await markTopBridgeReady(app)
 		const middle = app.navigator.top!
-		await app.navigateTo({ url: `/${detailPath}?level=2` })
+		await app.navigateTo({ url: `/${DETAIL_PAGE_PATH}?level=2` })
 		await markTopBridgeReady(app)
 		const top = app.navigator.top!
-		const worker = app.jscore.worker as unknown as FakeWorker
 		worker.postMessage.mockClear()
 		worker.onmessage?.({ data: {
 			method: 'invoke', type: 'invokeAPI', target: 'container',
@@ -141,7 +153,7 @@ describe('mini program container navigation APIs', () => {
 
 		expect(app.navigator.getStack()).toEqual([home])
 		expect(app.navigator.activeTabPath).toBe(ENTRY_PAGE_PATH)
-		expect(app.navigator.getTabBridge(otherTabPath)).toBe(other)
+		expect(app.navigator.getTabBridge(OTHER_TAB_PATH)).toBe(other)
 		expect(worker.postMessage.mock.calls.map(([message]) => message)
 			.filter(({ type }) => ['pageShow', 'pageHide', 'pageUnload'].includes(type)))
 			.toEqual([
@@ -149,6 +161,39 @@ describe('mini program container navigation APIs', () => {
 				{ type: 'pageUnload', body: { bridgeId: middle.id } },
 				{ type: 'pageShow', body: { bridgeId: home.id } },
 			])
+	}, 15000)
+
+	it('selects tab roots before initial and reLaunch resource loading', async () => {
+		installTabAppFetchMock()
+		const container = createContainer({ mount, appTransitions: false })
+		const app = await container.openApp({ appId: 'tab-root-loading', path: ENTRY_PAGE_PATH })
+		await markTopBridgeReady(app)
+		const worker = app.jscore.worker as unknown as FakeWorker
+		const home = app.navigator.top!
+		const assertTabStartup = (bridgeId: string) => {
+			const posted = worker.postMessage.mock.calls.map(([message]) => message)
+			const commit = posted.findIndex(message => message.type === 'tabSwitch' && message.body.bridgeId === bridgeId)
+			const load = posted.findIndex(message => message.type === 'loadResource' && message.body.bridgeId === bridgeId)
+			expect(commit).toBeGreaterThanOrEqual(0)
+			expect(load).toBeGreaterThan(commit)
+			expect(messagesOfType(worker, 'resourceLoaded')).toContainEqual(expect.objectContaining({
+				body: expect.objectContaining({ bridgeId, deferPageStack: true }),
+			}))
+		}
+		assertTabStartup(home.id)
+
+		worker.postMessage.mockClear()
+		app.reLaunch({ url: `/${OTHER_TAB_PATH}` })
+		await vi.waitFor(() => expect(app.navigator.top?.opts.pagePath).toBe(OTHER_TAB_PATH))
+		await markTopBridgeReady(app)
+		assertTabStartup(app.navigator.top!.id)
+
+		worker.postMessage.mockClear()
+		app.reLaunch({ url: `/${DETAIL_PAGE_PATH}` })
+		await vi.waitFor(() => expect(app.navigator.top?.opts.pagePath).toBe(DETAIL_PAGE_PATH))
+		await markTopBridgeReady(app)
+		expect(messagesOfType(worker, 'tabSwitch')).toEqual([])
+		expect(messagesOfType(worker, 'resourceLoaded')[0].body).not.toHaveProperty('deferPageStack')
 	}, 15000)
 
 	it('navigateToMiniProgram opens the target entry with scene 1037 and referrerInfo when path is omitted', async () => {
