@@ -1,0 +1,87 @@
+iOS/dimina/DiminaKit/Service/DMPEngineInvoke.swift
+  edc741d872a0c40d 41-44,51-53
+android/dimina/src/main/kotlin/com/didi/dimina/api/ext/ExtBridgeApi.kt
+  edc741d872a0c40d 17,20-21
+fe/packages/container-sdk/__tests__/container-register-api.spec.ts
+  edc741d872a0c40d 96-100,103,107-138,140-174,176-200,208
+iOS/dimina/DiminaKit/Container/DMPChannelProxy.swift
+  edc741d872a0c40d 8,102-104,109-110
+shared/jssdk/config.json
+  edc741d872a0c40d 2-3
+android/dimina/src/main/kotlin/com/didi/dimina/core/MiniApp.kt
+  edc741d872a0c40d 410-411,420,432-433,438
+harmony/dimina/src/main/ets/Bridges/DMPBridges.ets
+  edc741d872a0c40d 59,98,110,115-120,123-124,129,134-138,142
+harmony/scripts/ext-bridge-worker.test.mjs
+  edc741d872a0c40d 23,26-28,30-94,96-99,101,106-108,110,118-174,176-196
+android/dimina/src/main/kotlin/com/didi/dimina/api/ApiRegistry.kt
+  edc741d872a0c40d 67,69-72,78-79,84-88
+android/dimina/src/main/kotlin/com/didi/dimina/core/Bridge.kt
+  edc741d872a0c40d 545
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  edc741d872a0c40d 808,812-814,826,4234,4239,4242-4243
+iOS/DiminaKitTests/DMPExtBridgeRoutingTests.swift
+  edc741d872a0c40d 1-98
+harmony/scripts/bridge-obfuscation.test.mjs
+  edc741d872a0c40d 44
+fe/packages/service/src/api/common/index.js
+  edc741d872a0c40d 79-80,83,90-91,96-97,105,124,207,209,225,292,298,308-313
+fe/packages/container-sdk/src/core/bridge.ts
+  edc741d872a0c40d 219-223,226
+android/dimina/src/androidTest/java/com/didi/dimina/core/ExtensionRoutingTest.kt
+  edc741d872a0c40d 1-106
+fe/packages/container-sdk/src/core/appManager.ts
+  edc741d872a0c40d 67
+android/engine_qjs/src/main/cpp/qjs.cpp
+  edc741d872a0c40d 828,830-841
+harmony/dimina/consumer-rules.txt
+  edc741d872a0c40d 61
+iOS/dimina/DiminaKit/Container/Api/Ext/ExtBridgeAPI.swift
+  edc741d872a0c40d 12,15
+fe/packages/service/src/api/core/ext/index.js
+  edc741d872a0c40d 2,23
+harmony/dimina/src/main/cpp/js_thread.cpp
+  edc741d872a0c40d 251,253-257
+fe/packages/service/__tests__/api-common.spec.js
+  edc741d872a0c40d 94-108
+fe/packages/service/__tests__/synchronous-api.spec.js
+  edc741d872a0c40d 21,33,37-41,52,54
+docs/API-Reference.md
+  edc741d872a0c40d 533-534
+harmony/dimina/src/main/ets/Service/DMPChannelProxyNext.ets
+  edc741d872a0c40d 90,94,97
+iOS/dimina.xcodeproj/project.pbxproj
+  edc741d872a0c40d 32,81,215,421
+harmony/dimina/src/main/ets/Container/DMPContainer.ets
+  edc741d872a0c40d 102-103,106
+fe/packages/service/__tests__/system-info.spec.js
+  edc741d872a0c40d 24,109,116-144
+iOS/dimina/DiminaKit/Container/DMPContainer.swift
+  edc741d872a0c40d 150-154,178-179,191,193,208
+fe/packages/service/src/core/synchronous-api.js
+  edc741d872a0c40d 6
+harmony/dimina/src/main/ets/Bridges/DMPContainerBridgesModule+Ext.ets
+  edc741d872a0c40d 64-65,98-104,116
+harmony/dimina/src/main/ets/Service/DMPWorker.ets
+  edc741d872a0c40d 107-108,119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "659978690ea08cae9c7b3a8327a8624675fd4a9b",
+  "prompts": {
+    "edc741d872a0c40d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a25f23-7744-71c3-be1f-187f69423abc",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 5295,
+      "total_deletions": 4090,
+      "accepted_lines": 2903,
+      "overriden_lines": 0
+    }
+  }
+}
