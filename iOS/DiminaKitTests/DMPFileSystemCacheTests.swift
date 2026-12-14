@@ -1,5 +1,6 @@
 import XCTest
 import JavaScriptCore
+import ZIPFoundation
 @testable import dimina
 
 final class DMPFileSystemCacheTests: XCTestCase {
@@ -28,6 +29,7 @@ final class DMPFileSystemCacheTests: XCTestCase {
         let config = installed.appendingPathComponent("config.json")
         let service = installed.appendingPathComponent("main/assets/service.js")
         let frame = installed.appendingPathComponent("main/pageFrame.html")
+        let render = installed.appendingPathComponent("main/assets/pageFrame.js")
         try files.createDirectory(at: source, withIntermediateDirectories: true)
         try files.copyItem(at: bundle.appendingPathComponent("main.zip"), to: archive)
         let first = Data(#"{"versionCode":1}"#.utf8)
@@ -46,7 +48,7 @@ final class DMPFileSystemCacheTests: XCTestCase {
         try Data(contentsOf: bundle.appendingPathComponent("main.zip")).write(to: archive)
         DMPResourceManager.installSdk(from: source, to: installed)
         XCTAssertEqual(try Data(contentsOf: config), second)
-        for entry in [frame, service] {
+        for entry in [frame, service, render] {
             try files.removeItem(at: entry)
             DMPResourceManager.installSdk(from: source, to: installed)
             XCTAssertTrue(files.fileExists(atPath: entry.path))
@@ -54,6 +56,60 @@ final class DMPFileSystemCacheTests: XCTestCase {
         try first.write(to: source.appendingPathComponent("config.json"))
         DMPResourceManager.installSdk(from: source, to: installed)
         XCTAssertEqual(try Data(contentsOf: config), second)
+    }
+
+    func testSDKChecksRenderDependenciesBeforeReplacementAndReuse() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let source = root.appendingPathComponent("source")
+        let installed = root.appendingPathComponent("installed")
+        let archive = source.appendingPathComponent("main.zip")
+        let main = root.appendingPathComponent("main")
+        let dependency = "main/assets/chunk-\(UUID().uuidString).js"
+        let contents = [
+            "main/pageFrame.html": #"<script type="module" src="/assets/pageFrame.js"></script>"#,
+            "main/assets/service.js": "service()",
+            "main/assets/pageFrame.js": "import './\((dependency as NSString).lastPathComponent)'",
+            dependency: "render()",
+        ]
+        try files.createDirectory(at: source, withIntermediateDirectories: true)
+        try files.createDirectory(at: main.appendingPathComponent("assets"), withIntermediateDirectories: true)
+        for (path, content) in contents {
+            try Data(content.utf8).write(to: root.appendingPathComponent(path))
+        }
+        func install(_ version: Int) throws {
+            let config: [String: Any] = ["versionCode": version, "files": contents.mapValues { $0.utf8.count }]
+            try JSONSerialization.data(withJSONObject: config).write(to: source.appendingPathComponent("config.json"))
+            DMPResourceManager.installSdk(from: source, to: installed)
+        }
+        let original = Data(try XCTUnwrap(contents[dependency]).utf8)
+        let built = root.appendingPathComponent(dependency)
+        let cached = installed.appendingPathComponent(dependency)
+        try files.zipItem(at: main, to: archive)
+        try install(1)
+        XCTAssertEqual(try Data(contentsOf: cached), original)
+
+        // This archive can be extracted successfully, but cannot run the Render module.
+        try files.removeItem(at: built)
+        try files.removeItem(at: archive)
+        try files.zipItem(at: main, to: archive)
+        try install(2)
+        let config = installed.appendingPathComponent("config.json")
+        XCTAssertEqual(DMPFileUtil.loadJSONFromFile(filePath: config.path)?["versionCode"] as? Int, 1)
+        XCTAssertEqual(try Data(contentsOf: cached), original)
+
+        try original.write(to: built)
+        try files.removeItem(at: archive)
+        try files.zipItem(at: main, to: archive)
+        try install(2)
+        XCTAssertEqual(DMPFileUtil.loadJSONFromFile(filePath: config.path)?["versionCode"] as? Int, 2)
+        try files.removeItem(at: cached)
+        try install(2)
+        XCTAssertEqual(try Data(contentsOf: cached), original)
+        try Data("x".utf8).write(to: cached)
+        try install(2)
+        XCTAssertEqual(try Data(contentsOf: cached), original)
     }
 
     func testReadsPackagedWasmAndBrotliWithoutAllowingWritesOrTraversal() throws {

@@ -18,7 +18,7 @@ shared/
 ```
 
 - `jsapp/`：编译后的小程序包。每个目录以 `appId` 命名，并包含包配置和同名 zip。
-- `jssdk/`：Service、Render 与相关前端运行时的打包产物。
+- `jssdk/` 保存 Service、Render 与相关前端运行时的打包产物。`config.json` 中的 `files` 由 `generate:sdk` 生成，记录 ZIP 内每个文件的相对路径和解压后的字节数，供 iOS 校验安装结果。
 
 ## 生成资源
 

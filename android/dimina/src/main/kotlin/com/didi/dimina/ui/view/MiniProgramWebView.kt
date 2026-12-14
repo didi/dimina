@@ -10,6 +10,7 @@ import androidx.core.view.SoftwareKeyboardControllerCompat
 @SuppressLint("ViewConstructor")
 internal class MiniProgramWebView(context: Context) : WebView(context) {
     var renderBridgeCleanup: (() -> Unit)? = null
+    var renderMessages: RenderMessageQueue? = null
 
     fun clearRenderBridge() {
         renderBridgeCleanup?.invoke()

@@ -56,6 +56,50 @@ describe('system info viewport coordinates', () => {
 		miniApp.destroy()
 	}, 10000)
 
+	it.each([false, true])('releases window callbacks on unsubscribe (fixedViewport=%s)', async (fixedViewport) => {
+		const container = createContainer({ mount, shell: { fixedViewport } })
+		const app = await container.openApp({ appId: 'wx-window-unsubscribe', path: 'pages/index/index' })
+		const post = vi.spyOn(app.jscore, 'postMessage')
+		const resize = () => {
+			post.mockClear()
+			if (fixedViewport) app.notifyViewportChange()
+			else globalThis.dispatchEvent(new Event('resize'))
+			return post.mock.calls.filter(([msg]) => msg.type === 'triggerCallback')
+		}
+		try {
+			app.onWindowResize({ success: 'first' })
+			app.onWindowResize({ success: 'second' })
+			app.offWindowResize({ callbackId: 'first' })
+			expect(resize()).toMatchObject([[{ body: { id: 'second' } }]])
+			app.offWindowResize()
+			expect(resize()).toEqual([])
+			if (!fixedViewport) expect(post).not.toHaveBeenCalled()
+			app.onWindowResize({ success: 'again' })
+			expect(resize()).toMatchObject([[{ body: { id: 'again' } }]])
+		}
+		finally {
+			app.destroy()
+		}
+	}, 10000)
+
+	it('unsubscribes the last window listener even after the calling page bridge has gone', async () => {
+		const app = await createContainer({ mount }).openApp({ appId: 'wx-window-unload', path: 'pages/index/index' })
+		try {
+			app.onWindowResize({ success: 'gone' })
+			const worker = app.jscore.worker!
+			worker.onmessage?.(new MessageEvent('message', { data: {
+				method: 'invoke', type: 'invokeAPI', target: 'container',
+				body: { name: 'offWindowResize', bridgeId: 'unloaded-page', params: { callbackId: 'gone' } },
+			} }))
+			const post = vi.spyOn(app.jscore, 'postMessage')
+			globalThis.dispatchEvent(new Event('resize'))
+			expect(post).not.toHaveBeenCalled()
+		}
+		finally {
+			app.destroy()
+		}
+	}, 10000)
+
 	it('reports the current desktop page viewport and the full desktop window separately', () => {
 		const app = Object.create(MiniApp.prototype) as MiniApp
 		app.el = document.createElement('div')

@@ -32,6 +32,69 @@ describe('invokeAPI promise-like behavior', () => {
 		expect(listener.mock.calls).toEqual(changes.map(change => [change]))
 	})
 
+	it('removes window listeners individually or together, including pending events', async () => {
+		const { bridge, callback } = await loadCommonApi()
+		const { onWindowResize, offWindowResize } = await import('../src/api/core/ui/window/index.js')
+		const first = vi.fn()
+		const second = vi.fn()
+		onWindowResize(first)
+		onWindowResize(first)
+		onWindowResize(second)
+		const { success } = bridge.invoke.mock.calls[0][0].body.params
+		callback.invoke(success, 1)
+		offWindowResize(first)
+		callback.invoke(success, 2)
+		offWindowResize()
+		callback.invoke(success, 3)
+		expect(first.mock.calls).toEqual([[1]])
+		expect(second.mock.calls).toEqual([[1], [2]])
+		expect(bridge.invoke).toHaveBeenCalledTimes(2)
+		expect(bridge.invoke.mock.calls[1][0].body).toMatchObject({ name: 'offWindowResize', params: { callbackId: success } })
+		expect(callback.callbacks).not.toHaveProperty(success)
+	})
+
+	it('releases only the unloaded page’s window listeners, even for shared functions', async () => {
+		const { bridge, callback } = await loadCommonApi()
+		const { onWindowResize } = await import('../src/api/core/ui/window/index.js')
+		const { invokeSafely } = await import('../src/core/safe-callback.js')
+		const app = vi.fn()
+		const shared = vi.fn()
+		const page = vi.fn()
+		invokeSafely({ bridgeId: 'a' }, () => {
+			onWindowResize(shared)
+			invokeSafely({}, () => onWindowResize(app))
+			onWindowResize(page)
+		})
+		invokeSafely({ bridgeId: 'b' }, () => onWindowResize(shared))
+		const ids = new Set(bridge.invoke.mock.calls.map(([msg]) => msg.body.params.success))
+		const resize = value => ids.forEach(id => callback.invoke(id, value))
+		resize(1)
+		bridge.onMessage({ type: 'pageUnload', body: { bridgeId: 'a' } })
+		resize(2)
+		bridge.onMessage({ type: 'pageUnload', body: { bridgeId: 'b' } })
+		resize(3)
+		expect(page.mock.calls).toEqual([[1]])
+		expect(shared.mock.calls).toEqual([[1], [2]])
+		expect(app.mock.calls).toEqual([[1], [2], [3]])
+	})
+
+	it('detaches the final page listener and starts fresh when the page reopens', async () => {
+		const { bridge, callback } = await loadCommonApi()
+		const { onWindowResize } = await import('../src/api/core/ui/window/index.js')
+		const { invokeSafely } = await import('../src/core/safe-callback.js')
+		const page = vi.fn()
+		for (const bridgeId of ['first', 'second']) {
+			invokeSafely({ bridgeId }, () => onWindowResize(page))
+			const { success } = bridge.invoke.mock.calls.at(-1)[0].body.params
+			callback.invoke(success, bridgeId)
+			bridge.onMessage({ type: 'pageUnload', body: { bridgeId } })
+			expect(bridge.invoke.mock.calls.at(-1)[0].body).toMatchObject({ name: 'offWindowResize', params: { callbackId: success } })
+			expect(callback.callbacks).not.toHaveProperty(success)
+			callback.invoke(success, 'late')
+		}
+		expect(page.mock.calls).toEqual([['first'], ['second']])
+	})
+
 	it('resolves with the success callback payload', async () => {
 		const { bridge, callback, invokeAPI } = await loadCommonApi()
 

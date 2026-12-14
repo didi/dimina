@@ -2038,6 +2038,11 @@ class Runtime {
 	updateModules(opts) {
 		const { bridgeId, updates = [], callbackIds = [] } = opts
 		updates.forEach(update => this.updateModule(update))
+		// A nested write can change a bound dataset or mark without changing its
+		// object identity. Vue may skip updated, so join the same pending commit.
+		if (updates.some(update => update.changes?.some(({ path }) => path.length > 1))) {
+			this.queueWxmlTree(bridgeId)
+		}
 
 		if (callbackIds.length > 0) {
 			nextTick(() => {

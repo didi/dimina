@@ -2606,8 +2606,7 @@ export class MiniApp {
 			}
 		}
 		this._extSubscriptions.clear()
-		globalThis.removeEventListener?.('resize', this.handleWindowResize)
-		this.windowResizeCallbacks.clear()
+		this.offWindowResize()
 		for (const handler of this._networkStatusHandlers.values()) {
 			globalThis.removeEventListener?.('online', handler)
 			globalThis.removeEventListener?.('offline', handler)
@@ -2887,6 +2886,12 @@ export class MiniApp {
 		this.windowResizeCallbacks.set(opts.success, onResize)
 		// Scaled hosts report logical changes through notifyViewportChange.
 		if (!this.parent?.shell?.fixedViewport) globalThis.addEventListener?.('resize', this.handleWindowResize)
+	}
+
+	offWindowResize({ callbackId }: { callbackId?: CallbackId } = {}): void {
+		if (callbackId !== undefined) this.windowResizeCallbacks.delete(callbackId)
+		else this.windowResizeCallbacks.clear()
+		if (!this.windowResizeCallbacks.size) globalThis.removeEventListener?.('resize', this.handleWindowResize)
 	}
 
 	private handleWindowResize = (): void => {

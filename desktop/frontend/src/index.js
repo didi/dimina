@@ -177,7 +177,8 @@ async function openMiniProgram(bootstrap) {
 			if (lastHeight === root.clientHeight) return
 			lastHeight = root.clientHeight
 		}
-		app.notifyViewportChange()
+		// restartMiniProgram replaces the app instance without replacing the window.
+		application.getActiveView()?.notifyViewportChange?.()
 	})
 	observer.observe(root)
 	window.addEventListener('pagehide', () => observer.disconnect(), { once: true })

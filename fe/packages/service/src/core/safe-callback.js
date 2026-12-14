@@ -4,6 +4,10 @@ import hostEnv from './host-env'
 
 const reportingErrors = new WeakSet()
 
+// Only callbacks invoked for a page or component own page-scoped subscriptions.
+// App callbacks can run while the first page is loading or another page is visible.
+export let callbackBridgeId
+
 function reportCallbackError(ctx, error, label) {
 	if (ctx && (typeof ctx === 'object' || typeof ctx === 'function') && !reportingErrors.has(ctx)) {
 		reportingErrors.add(ctx)
@@ -37,8 +41,10 @@ export function invokeSafely(ctx, callback, args = [], label = 'callback', repor
 		return undefined
 	}
 
+	const previous = callbackBridgeId
 	try {
-		return hostEnv.withPage(ctx?.bridgeId, () => callback.apply(ctx, args))
+		callbackBridgeId = ctx?.bridgeId
+		return hostEnv.withPage(callbackBridgeId, () => callback.apply(ctx, args))
 	}
 	catch (error) {
 		if (reportToComponent) {
@@ -49,6 +55,9 @@ export function invokeSafely(ctx, callback, args = [], label = 'callback', repor
 			console.error(`[service] ${label} error:`, error)
 		}
 		return undefined
+	}
+	finally {
+		callbackBridgeId = previous
 	}
 }
 

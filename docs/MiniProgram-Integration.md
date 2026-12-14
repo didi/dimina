@@ -72,7 +72,7 @@ native-package/
 | 平台 | `<appId>/` 的上级目录 | 启动方式 |
 | --- | --- | --- |
 | Android | 宿主模块 `app/src/main/assets/jsapp/` | [Android SDK](../android/README.md#步骤-4-启动小程序) 中的 `startMiniProgram` |
-| iOS | 本地 Swift Package 的 `iOS/dimina/Resources/JsApp.bundle/` | 按 [iOS SDK](../iOS/README.md#快速接入) 同步 JSSDK、添加本地 Package，再调用 `app.launch` |
+| iOS | 宿主的 `JsApp.bundle/`，或本地 Swift Package 的 `iOS/dimina/Resources/JsApp.bundle/` | 按 [iOS SDK](../iOS/README.md#快速接入) 添加 Swift Package，再调用 `app.launch`。当前版本自动打包 JSSDK |
 | HarmonyOS | 宿主模块 `entry/src/main/resources/rawfile/jsapp/` | [Harmony SDK](../harmony/dimina/README.md#步骤-5创建小程序并启动) 中的路由绑定、包加载与 `launch` |
 
 其他宿主与扩展安装方式：

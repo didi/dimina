@@ -597,6 +597,10 @@ class NativeComponentHost(
     private inner class EmbeddedWebViewBridge(
         private val messageHandler: (JSONObject) -> Unit,
     ) {
+        // Capture the owning page's queue at mount. A pooled WebView may later
+        // be assigned a new queue, which must never receive this guest's work.
+        private val messages = (webView as? MiniProgramWebView)?.renderMessages
+
         @Suppress("unused")
         @JavascriptInterface
         fun invoke(message: String) {
@@ -609,7 +613,8 @@ class NativeComponentHost(
             // Component attributes and release state are owned by the UI thread.
             activity.runOnUiThread {
                 try {
-                    messageHandler(parsed)
+                    if (messages == null) messageHandler(parsed)
+                    else messages.postEmbedded { messageHandler(parsed) }
                 } catch (e: Exception) {
                     LogUtils.e(TAG, "Embedded web-view bridge failed: ${e.message}")
                 }

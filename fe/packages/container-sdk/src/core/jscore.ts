@@ -92,6 +92,13 @@ export class JSCore {
 				}
 				return
 			}
+			// pageUnload runs after the page bridge has unsubscribed. The window
+			// subscription belongs to this worker, so release it at the app level.
+			if (msg.type === 'invokeAPI' && msg.target === 'container' && msg.body?.name === 'offWindowResize'
+				&& !msg.body.extBridge && !this.parent.apiRegistry.offWindowResize) {
+				this.parent.offWindowResize(msg.body.params as { callbackId?: string })
+				return
+			}
 			this.event.emit(msg.method as keyof JSCoreEvents, msg as unknown as BridgeMessage)
 		}
 		// Worker 已崩溃或消息无法反序列化时，ACK 永远不会到达。此时

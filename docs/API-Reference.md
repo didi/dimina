@@ -237,6 +237,7 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 
 重点能力与宿主前提说明：
 
+- **窗口尺寸**在 Web 和桌面端可通过 `wx.onWindowResize(listener)` 监听。`wx.offWindowResize(listener)` 移除指定监听，省略参数时移除全部监听。桌面端固定宽度模式下，仅改变缩放比例不会触发回调。
 - **软键盘高度**：`wx.onKeyboardHeightChange` 在软键盘高度变化时回调 `{ height }`，收起时高度为 `0`；`wx.offKeyboardHeightChange` 接收原监听函数，省略参数时移除全部监听。Web 端根据浏览器可视视口估算高度，需浏览器在键盘弹出/收起时更新可视视口。
 - **地图**：`createMapContext` 通过共享 Render 路由到宿主选择的 provider。移动端需接入可选原生 provider 模块，Web 需配置 JS provider；未配置时调用会失败。详见[地图接入](./Map-Integration.md)。
 - **蓝牙权限**：宿主需声明系统权限（仓库示例已补齐 Android 蓝牙/定位权限、iOS 蓝牙用途说明和 HarmonyOS `ohos.permission.ACCESS_BLUETOOTH`，集成 SDK 的宿主应用需提供等价配置）。
@@ -336,6 +337,8 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | hideNavigationBarLoading         | ✓       | ✓   | ✓       | ✓   |
 |               | enableAlertBeforeUnload          | ✓       | ✓   | ✓       | ✓   |
 |               | disableAlertBeforeUnload         | ✓       | ✓   | ✓       | ✓   |
+| 界面 - 窗口   | onWindowResize                   | ✗       | ✗   | ✗       | ✓   |
+|               | offWindowResize                  | ✗       | ✗   | ✗       | ✓   |
 | 界面 - 滚动   | pageScrollTo                     | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 下拉刷新 | startPullDownRefresh             | ✓       | ✓   | ✓       | ✓   |
 | 界面 - 下拉刷新 | stopPullDownRefresh              | ✓       | ✓   | ✓       | ✓   |

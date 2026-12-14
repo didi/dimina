@@ -36,7 +36,7 @@ async function zipDirectory(sourceDir, outputFile) {
 	})
 }
 
-async function updateConfigVersion() {
+async function updateConfigVersion(files) {
 	const configPath = path.join(sharedJssdkDir, 'config.json')
 	try {
 		// 确保config.json存在
@@ -45,6 +45,7 @@ async function updateConfigVersion() {
 			const defaultConfig = {
 				versionCode: 1,
 				versionName: '1.0.0',
+				files,
 			}
 			await fsExtra.writeJson(configPath, defaultConfig, { spaces: 2 })
 			console.log('创建了新的配置文件')
@@ -59,6 +60,7 @@ async function updateConfigVersion() {
 		const versionParts = config.versionName.split('.')
 		versionParts[2] = (Number.parseInt(versionParts[2]) + 1).toString()
 		config.versionName = versionParts.join('.')
+		config.files = files
 
 		// 写入更新后的配置
 		await fsExtra.writeJson(configPath, config, { spaces: 2 })
@@ -90,10 +92,14 @@ async function generateSdk() {
 
 		// 按构建清单复制原生运行时所需的文件，保留它们相对于 dist 的路径。
 		const manifest = await fsExtra.readJson(path.join(distDir, '.vite/manifest.json'))
+		// Record the uncompressed sizes, including hashed imports, so native
+		// loaders can check an installed runtime without unpacking the ZIP.
+		const files = {}
 		for (const file of getNativeSdkFiles(manifest)) {
 			const target = path.join(mainDir, file)
 			await fsExtra.ensureDir(path.dirname(target))
 			await fsExtra.copyFile(path.join(distDir, file), target)
+			files[`main/${file}`] = (await fsExtra.stat(target)).size
 		}
 
 		// 压缩目录
@@ -103,7 +109,7 @@ async function generateSdk() {
 		// 更新配置版本，仅当shared目录存在时
 		let updatedConfig
 		if (sharedJssdkExists) {
-			updatedConfig = await updateConfigVersion()
+			updatedConfig = await updateConfigVersion(files)
 
 			// 复制 main.zip 到 shared/jssdk 目录
 			await fsExtra.copy(zipPath, path.join(sharedJssdkDir, 'main.zip'))

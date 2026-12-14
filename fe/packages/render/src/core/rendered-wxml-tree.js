@@ -46,10 +46,16 @@ function selectorNode(record) {
 function eventNode(record) {
 	const { scopeId, composedParentId, componentId, shadowRootId, tag, nativeId, nativeMountToken, nativeMountStartedAt } = record
 	Object.assign(record, readAttributes(record.props))
+	// Service dispatches custom events synchronously and cannot measure their
+	// targets. Keep layout reads off ordinary selectors and unbound wrappers.
+	const eventAttr = eventBindings(record.props)
+	const needsOffset = componentId || record.virtual || tag === 'web-view' || Object.keys(eventAttr).length
+	const root = needsOffset && record.roots.find(element => element.nodeType === 1)
 	return {
 		...selectorNode(record), scopeId, composedParentId, componentId, shadowRootId, tag,
 		nativeId, nativeMountToken, nativeMountStartedAt,
-		dataset: record.dataset, marks: record.marks, eventAttr: eventBindings(record.props),
+		dataset: record.dataset, marks: record.marks, eventAttr,
+		...(needsOffset && { offsetLeft: root?.offsetLeft || 0, offsetTop: root?.offsetTop || 0 }),
 	}
 }
 

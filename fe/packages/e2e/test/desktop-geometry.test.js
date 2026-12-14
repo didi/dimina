@@ -169,6 +169,51 @@ test('fits a desktop mini program to the window width and resizes its logical he
 	})
 })
 
+test('delivers logical viewport changes to the replacement app after a desktop restart', async () => {
+	const contextOptions = { viewport: { width: 414, height: 736 } }
+	await withMiniProgram({ ...desktopOptions, projectRoot: fixedViewportProject, contextOptions }, async ({ page, currentPage }) => {
+		await currentPage().getByRole('button', { name: 'Inspect grid' }).waitFor()
+		const original = page.workers()[0]
+		const replaced = original.waitForEvent('close')
+		await original.evaluate(() => { wx.restartMiniProgram({ path: '/pages/fit/index' }) })
+		await replaced
+		await readReport(currentPage(), '#report', /"viewport":/)
+		for (const height of [850, 910]) {
+			await page.setViewportSize({ width: 414, height })
+			const report = await readReport(currentPage(), '#report', new RegExp(`"screenHeight":${height},`))
+			const size = { windowWidth: 414, windowHeight: height - 64 }
+			assert.equal(report.windowHeight, size.windowHeight)
+			assert.deepEqual(report.size, size)
+			assert.deepEqual(await readReport(currentPage(), '#window-resize', new RegExp(`"windowHeight":${size.windowHeight}\\b`)), size)
+			assert.equal(await page.workers()[0].evaluate(() => wx.getWindowInfo().windowHeight), size.windowHeight)
+		}
+	})
+})
+
+test('drops unloaded page listeners and honors offWindowResize in onUnload while preserving app listeners', async () => {
+	await withMiniProgram({ ...desktopOptions, projectRoot: geometryProject }, async ({ page, currentPage }) => {
+		const open = currentPage().getByRole('button', { name: 'Open detail' })
+		await open.waitFor()
+		const worker = page.workers()[0]
+		assert.equal(await worker.evaluate(() => typeof wx.offWindowResize), 'function')
+		for (const width of [410, 420]) {
+			await open.click()
+			await currentPage().locator('#window-resize-geometry').filter({ hasText: /^ready$/ }).waitFor()
+			await page.setViewportSize({ width, height: 710 })
+			await readReport(currentPage(), '#window-resize-geometry', new RegExp(`"windowWidth":${width}`))
+			await page.locator('.dimina-native-webview__navigation-left-btn:visible').click()
+			await open.waitFor()
+			await page.setViewportSize({ width: width + 1, height: 700 })
+			await readReport(currentPage(), '#resize-geometry', new RegExp(`"windowWidth":${width + 1}`))
+		}
+		assert.deepEqual(await worker.evaluate(() => getApp().resizeWidths), {
+			app: [410, 411, 420, 421],
+			temporary: [410],
+			detail: [410, 420],
+		})
+	})
+})
+
 test('keeps the desktop drag strip above mini programs and out of the game canvas', async () => {
 	await withMiniProgram({ ...desktopOptions, projectRoot: geometryProject }, async ({ page, currentPage }) => {
 		await currentPage().getByText('Custom tab', { exact: true }).waitFor()

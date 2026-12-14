@@ -7,33 +7,27 @@
 
 import Foundation
 import SwiftUI
+import ZIPFoundation
 
 class DMPResourceManager {
     private init() {}
 
     public static func prepareApp(appId: String) {
         let bundlePath = DMPSandboxManager.appBundlePath(appId)
-        // A Swift package can contain a placeholder bundle or only some of the host's apps.
-        guard let source = jsappBundles.compactMap({ $0.resourceURL?.appendingPathComponent(appId) })
-            .first(where: { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config.json").path) })
-        else {
+        guard let source = bundledApp(appId: appId) else {
             DMPLogger.debug("JSApp Bundle中不存在应用: \(appId)")
             return
         }
-        let sourcePath = source.path
-        let sourceConfigPath = source.appendingPathComponent("config.json").path
+        let sourcePath = source.directory.path
 
         if FileManager.default.fileExists(atPath: bundlePath) {
             let config = DMPFileUtil.loadJSONFromFile(
                 filePath: DMPSandboxManager.appBundleConfigPath(appId: appId))
             let versionCodeOld = config?["versionCode"] as? Int ?? 0
 
-            let configBundle = DMPFileUtil.loadJSONFromFile(
-                filePath: sourceConfigPath)
-            let versionCodeNew = configBundle?["versionCode"] as? Int ?? 0
-
-            if (config?["hostManaged"] as? Bool == true &&
-                (try? DMPRemoteUpdateManager.shared.getAppVersionInfo(appId: appId)) != nil) || versionCodeOld >= versionCodeNew {
+            let hostManaged = config?["hostManaged"] as? Bool == true &&
+                (try? DMPRemoteUpdateManager.shared.getAppVersionInfo(appId: appId)) != nil
+            if hostManaged || (versionCodeOld >= source.versionCode && hasAppFiles(at: URL(fileURLWithPath: bundlePath))) {
                 DMPLogger.debug("App 目标路径已存在，跳过复制操作")
                 return
             }
@@ -62,6 +56,10 @@ class DMPResourceManager {
             DMPLogger.debug("解压\(appId).zip失败")
             return
         }
+        guard hasAppFiles(at: URL(fileURLWithPath: stagingPath)) else {
+            DMPLogger.debug("JSApp 缺少入口文件: \(appId)")
+            return
+        }
 
         do {
             try DMPFileUtil.replaceDirectory(
@@ -79,6 +77,26 @@ class DMPResourceManager {
 
     private static let sdkInstallLock = NSLock()
 
+    private static func hasRuntime(at root: URL, config: [String: Any]) -> Bool {
+        let entries = ["main/pageFrame.html", "main/assets/pageFrame.js", "main/assets/service.js"]
+        // Older packages predate the build's list of Render dependencies.
+        guard let manifest = config["files"] as? [String: Int] else {
+            return config["files"] == nil && entries.allSatisfy { isFile(root.appendingPathComponent($0)) }
+        }
+        guard entries.allSatisfy({ (manifest[$0] ?? 0) > 0 }) else { return false }
+        return manifest.allSatisfy { path, size in
+            path.hasPrefix("main/") && !path.split(separator: "/").contains("..")
+                && isFile(root.appendingPathComponent(path), size: size)
+        }
+    }
+
+    private static func isFile(_ url: URL, size: Int? = nil) -> Bool {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let actual = attributes[.size] as? Int else { return false }
+        return size.map { actual == $0 } ?? (actual > 0)
+    }
+
     public static func prepareSdk() {
         guard let source = sdkResources else {
             DMPLogger.debug("无法获取 JSSDK 资源路径")
@@ -93,21 +111,17 @@ class DMPResourceManager {
         defer { sdkInstallLock.unlock() }
 
         let files = FileManager.default
-        func version(at root: URL) -> Int? {
-            let path = root.appendingPathComponent("config.json").path
-            return DMPFileUtil.loadJSONFromFile(filePath: path)?["versionCode"] as? Int
-        }
-        func hasRuntime(at root: URL) -> Bool {
-            files.fileExists(atPath: root.appendingPathComponent("main/pageFrame.html").path)
-                && files.fileExists(atPath: root.appendingPathComponent("main/assets/service.js").path)
-        }
-        guard let bundled = version(at: source) else { return }
-        if hasRuntime(at: destination), let installed = version(at: destination), installed >= bundled {
+        guard let config = DMPFileUtil.loadJSONFromFile(filePath: source.appendingPathComponent("config.json").path),
+              let bundled = config["versionCode"] as? Int else { return }
+        let installedConfig = destination.appendingPathComponent("config.json").path
+        if files.fileExists(atPath: installedConfig),
+           let current = DMPFileUtil.loadJSONFromFile(filePath: installedConfig),
+           let installed = current["versionCode"] as? Int, installed >= bundled,
+           hasRuntime(at: destination, config: installed == bundled ? config : current) {
             return
         }
 
-        // Keep the version and both runtime entry points together. Never unpack
-        // over the running SDK or replace a working installation with a partial one.
+        // Validate the staged runtime before replacing a working installation.
         let staging = destination.deletingLastPathComponent().appendingPathComponent(".sdk-\(UUID().uuidString)")
         defer { DMPFileUtil.removeItem(at: staging.path) }
         guard DMPFileUtil.copyContents(from: source.path, to: staging.path, excludeItems: ["main.zip"]) else { return }
@@ -116,8 +130,8 @@ class DMPResourceManager {
            !DMPFileUtil.unzipFile(at: archive.path, to: staging.path, overwrite: false) {
             return
         }
-        guard hasRuntime(at: staging) else {
-            DMPLogger.debug("JSSDK 缺少运行时入口文件")
+        guard hasRuntime(at: staging, config: config) else {
+            DMPLogger.debug("JSSDK 运行时文件不完整")
             return
         }
         do {
@@ -166,79 +180,79 @@ class DMPResourceManager {
         #endif
     }()
 
+    private struct BundledApp {
+        let directory: URL
+        let versionCode: Int
+        let config: DMPAppConfig?
+    }
 
-    /// 获取所有JSAppBundle下的config.json文件
-    /// - Returns: DMPAppConfig数组
+    private static let appEntries = ["main/app-config.json", "main/logic.js"]
+
+    private static func hasAppFiles(at directory: URL) -> Bool {
+        appEntries.allSatisfy { isFile(directory.appendingPathComponent($0)) }
+    }
+
+    private static func hasAppPayload(at directory: URL, appId: String, checkEntries: Bool) -> Bool {
+        let zip = directory.appendingPathComponent("\(appId).zip")
+        guard FileManager.default.fileExists(atPath: zip.path) else { return hasAppFiles(at: directory) }
+        guard let archive = try? Archive(url: zip, accessMode: .read, pathEncoding: nil) else { return false }
+        // Scanning a ZIP is linear in its entry count. Only do it to choose between
+        // conflicting sources. Every extracted package is checked before publication.
+        return !checkEntries || appEntries.allSatisfy { path in
+            guard let entry = archive[path] else { return false }
+            return entry.type == .file && entry.uncompressedSize > 0
+        }
+    }
+
+    // Listing, cross-app navigation and installation must agree on the same bundle.
+    private static func bundledApp(appId: String) -> BundledApp? {
+        guard !appId.isEmpty, appId != ".", appId != "..", !appId.contains("/") else { return nil }
+        let candidates = jsappBundles.compactMap { $0.resourceURL?.appendingPathComponent(appId) }
+            .filter { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config.json").path) }
+        var legacy: BundledApp?
+        for directory in candidates {
+            let path = directory.appendingPathComponent("config.json").path
+            guard let metadata = DMPFileUtil.loadJSONFromFile(filePath: path),
+                  metadata["appId"] == nil || metadata["appId"] as? String == appId,
+                  let version = metadata["versionCode"] as? Int, version >= 0,
+                  hasAppPayload(at: directory, appId: appId, checkEntries: candidates.count > 1) else { continue }
+
+            guard let name = metadata["name"] as? String,
+                  let entry = metadata["path"] as? String, !entry.isEmpty,
+                  let versionName = metadata["versionName"] as? String else {
+                // An explicit host launch can supply the missing display fields.
+                if legacy == nil {
+                    legacy = BundledApp(directory: directory, versionCode: version, config: nil)
+                }
+                continue
+            }
+            var config = DMPAppConfig(appName: name, appId: appId)
+            config.path = entry
+            config.versionCode = version
+            config.versionName = versionName
+            config.color = Color(red: .random(in: 0...1), green: .random(in: 0...1), blue: .random(in: 0...1))
+            config.icon = name.isEmpty ? "?" : String(name.prefix(1))
+            return BundledApp(directory: directory, versionCode: version, config: config)
+        }
+        return legacy
+    }
+
     static func getDMPAppConfigs() -> [DMPAppConfig] {
         var seen = Set<String>()
-        return jsappBundles.compactMap(\.resourcePath)
-            .flatMap { appConfigs(at: $0) }
-            .filter { seen.insert($0.appId).inserted }
-    }
-
-    private static func appConfigs(at jsappPath: String) -> [DMPAppConfig] {
-        var appItems = [DMPAppConfig]()
-        do {
-            // 直接获取bundle中所有应用目录
-            let folderContents = try FileManager.default.contentsOfDirectory(atPath: jsappPath)
-
-            for folder in folderContents {
-                let folderPath = (jsappPath as NSString).appendingPathComponent(folder)
-                var isDir: ObjCBool = false
-
-                if FileManager.default.fileExists(atPath: folderPath, isDirectory: &isDir),
-                    isDir.boolValue
-                {
-                    // 检查应用目录中的config.json文件
-                    let configPath = (folderPath as NSString).appendingPathComponent("config.json")
-
-                    if FileManager.default.fileExists(atPath: configPath) {
-                        // 读取并解析config.json
-                        if let jsonObject = DMPFileUtil.loadJSONFromFile(filePath: configPath),
-                            let name = jsonObject["name"] as? String,
-                            let path = jsonObject["path"] as? String,
-                            let versionCode = jsonObject["versionCode"] as? Int,
-                            let versionName = jsonObject["versionName"] as? String
-                        {
-
-                            // 生成应用图标颜色和文字
-                            let randomColor = Color(
-                                red: Double.random(in: 0...1),
-                                green: Double.random(in: 0...1),
-                                blue: Double.random(in: 0...1)
-                            )
-                            let icon = name.isEmpty ? "?" : String(name.prefix(1))
-
-                            // 创建DMPAppConfig并添加到列表
-                            var appItem = DMPAppConfig(
-                                appName: name, appId: folder
-                            )
-                            appItem.path = path
-                            appItem.versionCode = versionCode
-                            appItem.versionName = versionName
-                            appItem.color = randomColor
-                            appItem.icon = icon
-
-                            appItems.append(appItem)
-                        }
-                    }
+        var configs = [DMPAppConfig]()
+        for bundle in jsappBundles {
+            guard let path = bundle.resourcePath,
+                  let folders = try? FileManager.default.contentsOfDirectory(atPath: path) else { continue }
+            for appId in folders where seen.insert(appId).inserted {
+                if let config = bundledApp(appId: appId)?.config {
+                    configs.append(config)
                 }
             }
-        } catch {
-            DMPLogger.debug("读取JSAppBundle目录失败: \(error)")
         }
-
-        return appItems
+        return configs
     }
 
-    /// Resolve a launchable mini program from the app bundle. Cross-app
-    /// navigation deliberately uses this source of truth instead of inventing
-    /// a config from the caller-provided appId.
     static func getDMPAppConfig(appId: String) -> DMPAppConfig? {
-        let normalizedAppId = appId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !normalizedAppId.isEmpty else {
-            return nil
-        }
-        return getDMPAppConfigs().first(where: { $0.appId == normalizedAppId })
+        bundledApp(appId: appId.trimmingCharacters(in: .whitespacesAndNewlines))?.config
     }
 }

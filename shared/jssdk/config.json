@@ -1,4 +1,11 @@
 {
-  "versionCode": 105,
-  "versionName": "1.0.104"
+  "versionCode": 106,
+  "versionName": "1.0.105",
+  "files": {
+    "main/assets/pageFrame.js": 804161,
+    "main/assets/pageFrame.css": 32027,
+    "main/assets/common-BTTPdr2x.js": 11020,
+    "main/pageFrame.html": 384,
+    "main/assets/service.js": 466642
+  }
 }

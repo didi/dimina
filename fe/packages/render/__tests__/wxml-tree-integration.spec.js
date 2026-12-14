@@ -224,6 +224,57 @@ it('publishes a popup commit once before its callback without measuring or resen
 	expect(page.selectAllComponents('.option')).toEqual([])
 })
 
+it('commits nested dataset and mark writes even when Vue reuses the bound objects', async () => {
+	globalThis.__wxmlEventLog = []
+	const pagePath = 'pages/event-data/index'
+	const leafPath = '/components/event-data/index'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { leaf: leafPath } }))
+	write(pagePath + '.wxml', `<view data-parent="{{parent}}" mark:step="{{step}}" bindchange="onChange">
+		<leaf id="leaf" data-info="{{info}}"/>
+	</view>`)
+	write(pagePath + '.js', `Page({
+		data: { parent: { index: 1 }, step: { index: 1 }, info: { index: 1 } },
+		onChange(e) {
+			globalThis.__wxmlEventLog.push([e.target.dataset.info.index, e.currentTarget.dataset.parent.index, e.mark.step.index])
+		}
+	})`)
+	write(leafPath + '.json', '{"component":true}')
+	write(leafPath + '.wxml', '<view/>')
+	write(leafPath + '.js', 'Component({})')
+	const page = await openPage(pagePath, 'event-data', [leafPath])
+	const leaf = page.selectComponent('#leaf')
+	for (const path of ['parent.index', 'step.index', 'info.index']) {
+		await new Promise(resolve => page.setData({ [path]: 2 }, () => {
+			leaf.triggerEvent('change', {}, { bubbles: true })
+			resolve()
+		}))
+	}
+	expect(globalThis.__wxmlEventLog).toEqual([[1, 2, 1], [1, 2, 2], [2, 2, 2]])
+	page.setData({ 'info.index': 3 })
+	await vi.waitFor(() => expect(leaf.dataset.info.index).toBe(3))
+})
+
+it('preserves distinct component and ancestor offsets when a custom event bubbles', async () => {
+	globalThis.__wxmlEventLog = []
+	const pagePath = 'pages/event-offset/index'
+	const leafPath = '/components/event-offset/index'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { leaf: leafPath } }))
+	write(pagePath + '.wxml', '<view id="parent" bindchange="onChange"><leaf id="leaf" bindchange="onChange"/></view>')
+	write(pagePath + '.js', `Page({
+		onChange({ target, currentTarget }) {
+			globalThis.__wxmlEventLog.push([target.offsetLeft, target.offsetTop, currentTarget.id, currentTarget.offsetLeft, currentTarget.offsetTop])
+		}
+	})`)
+	write(leafPath + '.json', '{"component":true}')
+	write(leafPath + '.wxml', '<view/>')
+	write(leafPath + '.js', 'Component({})')
+	vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function () { return this.id === 'parent' ? 15 : 3 })
+	vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(function () { return this.id === 'parent' ? 36 : 7 })
+	const page = await openPage(pagePath, 'event-offset', [leafPath])
+	page.selectComponent('#leaf').triggerEvent('change', {}, { bubbles: true })
+	expect(globalThis.__wxmlEventLog).toEqual([[3, 7, 'leaf', 3, 7], [3, 7, 'parent', 15, 36]])
+})
+
 it('keeps component hosts and their event ancestors current across attribute and structure changes', async () => {
 	globalThis.__wxmlEventLog = []
 	const pagePath = 'pages/patch/index'

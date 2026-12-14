@@ -1,14 +1,35 @@
-import { invokeAPI } from '@/api/common'
+import message from '../../../../core/message'
+import { callbackBridgeId, invokeSafely } from '../../../../core/safe-callback'
+import { createNativeEvent } from '../../network/socket/shared'
+
+const resize = createNativeEvent('onWindowResize', 'offWindowResize')
+const owners = new Map()
+
+function emitResize(event) {
+	for (const listener of [...owners.keys()]) invokeSafely(undefined, listener, [event], 'onWindowResize')
+}
 
 /**
  * 监听窗口尺寸变化事件
  * https://developers.weixin.qq.com/miniprogram/dev/api/ui/window/wx.onWindowResize.html
  */
 export function onWindowResize(listener) {
-	if (listener) {
-		invokeAPI('onWindowResize', {
-			success: listener,
-			keep: true,
-		})
-	}
+	if (typeof listener !== 'function') return
+	resize.on(emitResize)
+	if (!owners.has(listener)) owners.set(listener, new Set())
+	// A shared function can be registered by multiple pages and by the app (undefined).
+	owners.get(listener).add(callbackBridgeId)
 }
+
+export function offWindowResize(listener) {
+	if (listener === undefined) owners.clear()
+	else owners.delete(listener)
+	if (!owners.size) resize.off(emitResize)
+}
+
+message.on('pageUnload', ({ bridgeId }) => {
+	if (bridgeId === undefined) return
+	for (const [listener, ids] of owners) {
+		if (ids.delete(bridgeId) && !ids.size) offWindowResize(listener)
+	}
+})

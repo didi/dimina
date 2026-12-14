@@ -61,7 +61,9 @@ xcodebuild -resolvePackageDependencies -project Host.xcodeproj -scheme Host
 cp -R /path/to/native-package/wx0123456789abcdef iOS/dimina/Resources/JsApp.bundle/
 ```
 
-SDK 按 `appId` 查找小程序。Swift Package 内有对应的 `<appId>/config.json` 时优先使用包内资源，缺少时读取宿主的 `JsApp.bundle`。同一 `appId` 在应用列表中只显示一次。
+SDK 按 `appId` 查找小程序。Swift Package 和宿主的 `JsApp.bundle` 都有同名应用时，优先使用 Swift Package 中配置完整、入口文件有效的包。如果配置不可用、`appId` 与目录名不一致，或 `main/logic.js`、`main/app-config.json` 缺失或为空，SDK 会继续查找宿主包。应用列表、跨小程序跳转和安装使用相同的选择规则，同一 `appId` 只显示一次。
+
+旧包可以省略配置中的 `appId`，此时使用目录名。只有版本号、缺少展示或入口信息的旧包仍可由宿主显式启动，不会覆盖配置完整的同名包。通过 `installMiniProgram` 安装且有效的宿主管理包不会被内置包替换。
 
 仓库示例工程会在构建时通过 `copy-shared-resources.sh` 从 `shared/jsapp/` 和 `shared/jssdk/` 同步资源，使用该示例时将业务包放入 `shared/jsapp/`。
 

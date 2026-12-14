@@ -48,6 +48,58 @@ final class DMPRemoteUpdateManagerTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: service, encoding: .utf8), "local")
     }
 
+    func testBundledAppUsesTheSameValidSourceForListingAndInstallation() throws {
+        let appId = "bundled-\(UUID().uuidString)"
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(appId)
+        let previous = DMPResourceManager.jsappBundles
+        defer {
+            DMPResourceManager.jsappBundles = previous
+            cleanup(appId: appId)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let package = root.appendingPathComponent("Package.bundle")
+        let host = root.appendingPathComponent("Host.bundle")
+        let local = package.appendingPathComponent(appId)
+        let metadata = #"{"name":"Host","path":"pages/index","versionName":"1.0","versionCode":1}"#
+        try write(metadata, to: host.appendingPathComponent("\(appId)/config.json").path)
+        try write("host", to: host.appendingPathComponent("\(appId)/main/logic.js").path)
+        try write("{}", to: host.appendingPathComponent("\(appId)/main/app-config.json").path)
+        try write("{}", to: local.appendingPathComponent("main/app-config.json").path)
+        DMPResourceManager.jsappBundles = try [package, host].map { try XCTUnwrap(Bundle(url: $0)) }
+
+        func assertFallsBackToHost(_ packageConfig: String) throws {
+            try write(packageConfig, to: local.appendingPathComponent("config.json").path)
+            XCTAssertEqual(DMPResourceManager.getDMPAppConfigs().map(\.appName), ["Host"])
+            XCTAssertEqual(DMPResourceManager.getDMPAppConfig(appId: appId)?.appName, "Host")
+            DMPResourceManager.prepareApp(appId: appId)
+            let installed = DMPSandboxManager.appServicePath(appId: appId)
+            XCTAssertEqual(try String(contentsOfFile: installed, encoding: .utf8), "host")
+            cleanup(appId: appId)
+        }
+        let higher = #"{"name":"Package","path":"pages/index","versionName":"2.0","versionCode":2}"#
+        try assertFallsBackToHost("{}")
+        try assertFallsBackToHost(higher)
+        try write("other", to: local.appendingPathComponent("main/logic.js").path)
+        try assertFallsBackToHost(#"{"appId":"other","name":"Package","path":"pages/index","versionName":"2.0","versionCode":2}"#)
+        let archive = local.appendingPathComponent("\(appId).zip")
+        let main = root.appendingPathComponent("main")
+        for empty in ["logic.js", "app-config.json"] {
+            try write(empty == "logic.js" ? "" : "local", to: main.appendingPathComponent("logic.js").path)
+            try write(empty == "app-config.json" ? "" : "{}", to: main.appendingPathComponent("app-config.json").path)
+            try FileManager.default.zipItem(at: main, to: archive)
+            try assertFallsBackToHost(higher)
+            try FileManager.default.removeItem(at: archive)
+        }
+
+        // Older explicit launches supplied the display fields through DMPAppConfig.
+        DMPResourceManager.jsappBundles = [try XCTUnwrap(Bundle(url: package))]
+        try write(config(appId: appId, versionCode: 3), to: local.appendingPathComponent("config.json").path)
+        try write("legacy", to: local.appendingPathComponent("main/logic.js").path)
+        DMPResourceManager.prepareApp(appId: appId)
+        let installed = DMPSandboxManager.appServicePath(appId: appId)
+        XCTAssertEqual(try String(contentsOfFile: installed, encoding: .utf8), "legacy")
+    }
+
     func testActivatePendingUpdateSwitchesPackageAndPreservesPersistentFiles() async throws {
         let appId = "test-\(UUID().uuidString)"
         let appPath = DMPSandboxManager.appBundlePath(appId)
