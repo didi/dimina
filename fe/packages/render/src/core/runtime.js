@@ -722,7 +722,7 @@ class Runtime {
 		this.renderedTrees = new Map()
 		this.wxmlSnapshots = new Map()
 		this.wxmlNativeIds = new WeakMap()
-		this.wxmlPublishPending = false
+		this.wxmlPublishPending = null
 		window.__diminaEventInfo = (target, currentTarget, moduleId, componentEvent) => this.nativeEventInfo(target, currentTarget, moduleId, componentEvent)
 		window.__diminaGetWxsScope = moduleId => this.resolveInstanceElementScope(this.instance.get(moduleId)) || document.body
 		this.setupData = new Map()
@@ -798,6 +798,7 @@ class Runtime {
 		this.canvasScopeQueues.clear()
 		this.resourceLoadIds.clear()
 		this.wxmlSnapshots.clear()
+		this.wxmlPublishPending = null
 		this.wxmlNativeIds = new WeakMap()
 	}
 
@@ -852,6 +853,8 @@ class Runtime {
 			this.app = null
 		}
 		if (pageLoad && !loader.activatePageStyles(pageLoad)) return
+		this.wxmlPublishPending = null
+		this.wxmlSnapshots.clear()
 		this.app = createApp(options.app)
 		const runtimeRef = this
 		this.app.config.globalProperties.$syncModel = function (path, value) {
@@ -1358,23 +1361,27 @@ class Runtime {
 	}
 
 	queueWxmlTree(bridgeId) {
-		if (this.wxmlPublishPending) return
-		this.wxmlPublishPending = true
-		nextTick(() => {
-			this.wxmlPublishPending = false
-			if (bridgeId === this.bridgeId) this.publishWxmlTree(bridgeId)
+		if (bridgeId !== this.bridgeId || this.wxmlPublishPending) return
+		const pending = nextTick(() => {
+			if (this.wxmlPublishPending === pending) this.publishWxmlTree(bridgeId)
 		})
+		this.wxmlPublishPending = pending
 	}
 
 	publishWxmlTree(bridgeId) {
-		const page = this.instance.get(this.pageId)?.$
-		if (!page || bridgeId !== this.bridgeId) return
-		const snapshot = collectRenderedWxmlTree(page, this.pageId, this.moduleIds, this.wxmlNativeIds, collectVNodeRootElements)
-		const signature = JSON.stringify(snapshot.records)
+		// Mount, query and setData callbacks can consume the same Vue commit
+		// before the queued mixin callback runs. Only the first needs a walk.
+		if (bridgeId !== this.bridgeId) return
 		const previous = this.wxmlSnapshots.get(bridgeId)
-		this.wxmlSnapshots.set(bridgeId, { ...snapshot, signature })
-		if (signature === previous?.signature) return
-		message.send({ type: 'mW', target: 'service', body: { bridgeId, nodes: snapshot.records } })
+		if (!this.wxmlPublishPending && previous) return
+		this.wxmlPublishPending = null
+		const page = this.instance.get(this.pageId)?.$
+		if (!page) return
+		const { snapshot, update } = collectRenderedWxmlTree(
+			page, this.pageId, this.moduleIds, this.wxmlNativeIds, collectVNodeRootElements, previous,
+		)
+		this.wxmlSnapshots.set(bridgeId, snapshot)
+		if (update) message.send({ type: 'mW', target: 'service', body: { bridgeId, ...update } })
 	}
 
 	nativeEventInfo(target, currentTarget, moduleId, componentEvent) {
@@ -1389,7 +1396,11 @@ class Runtime {
 		if (!start || !listener) return
 		const entry = snapshot.tree.eventPath(start, true).find(item => item.node.nodeId === listener.nodeId)
 		if (!entry) return
-		return { target: snapshot.tree.targetInfo(entry.target), mark: entry.mark }
+		const root = entry.target.roots?.find(element => element.nodeType === 1)
+		return {
+			target: { ...snapshot.tree.targetInfo(entry.target), offsetLeft: root?.offsetLeft || 0, offsetTop: root?.offsetTop || 0 },
+			mark: entry.mark,
+		}
 	}
 
 	createComponent(path, bridgeId, usingComponents, componentCache = new Map(), componentPlaceholder = {}) {

@@ -1,5 +1,7 @@
-import { getDataAttributes, uuid, WEB_VIEW_NATIVE_MOUNT_PROP, WxmlTree } from '@dimina/common'
+import { getDataAttributes, WEB_VIEW_NATIVE_MOUNT_PROP, WxmlTree } from '@dimina/common'
 import { normalizeClass } from 'vue'
+
+let nextNativeId = 0
 
 function eventBindings(props = {}) {
 	const events = {}
@@ -21,36 +23,76 @@ function declaringModule(context, moduleIds) {
 	return path && context.provides[path]?.id
 }
 
+function readAttributes(props) {
+	const dataset = getDataAttributes(props, value => value)
+	delete dataset.ddComponentHost
+	delete dataset.ddStyleIsolation
+	delete dataset.ddStyleHost
+	const marks = {}
+	for (const name in props) {
+		if (name.startsWith('mark:')) marks[name.slice(5)] = props[name]
+	}
+	return { dataset, marks }
+}
+
+// Builtins must remain in the selector tree, including wrappers and null
+// matches. Only custom event paths and web-views need event data in Service.
+function selectorNode(record) {
+	if (record.shadow) return record
+	const { nodeId, parentId, id, class: className, virtual, slotOrder } = record
+	return { nodeId, parentId, id, class: className, virtual, slotOrder }
+}
+
+function eventNode(record) {
+	const { scopeId, composedParentId, componentId, shadowRootId, tag, nativeId, nativeMountToken, nativeMountStartedAt } = record
+	Object.assign(record, readAttributes(record.props))
+	return {
+		...selectorNode(record), scopeId, composedParentId, componentId, shadowRootId, tag,
+		nativeId, nativeMountToken, nativeMountStartedAt,
+		dataset: record.dataset, marks: record.marks, eventAttr: eventBindings(record.props),
+	}
+}
+
+function diffRecords(records, previous) {
+	const changes = []
+	const byId = new Map()
+	let structural = previous?.records.length !== records.length
+	for (let i = 0; i < records.length; i++) {
+		const record = records[i]
+		const { nodeId, parentId, slotOrder } = record
+		byId.set(nodeId, record)
+		// Dataset and mark values can be mutated in place. Compare detached
+		// values on event paths only. Plain selectors need just scalar comparisons.
+		let node
+		if (record.onEventPath || record.tag === 'web-view') {
+			node = eventNode(record)
+			record.signature = JSON.stringify(node)
+		}
+		const old = previous?.byId.get(nodeId)
+		const moved = !old || old.parentId !== parentId || old.slotOrder !== slotOrder
+		if (moved || previous?.records[i]?.nodeId !== nodeId) structural = true
+		if (moved || old.virtual !== record.virtual || old.id !== record.id
+			|| old.class !== record.class || old.signature !== record.signature) {
+			changes.push(node || selectorNode(record))
+		}
+	}
+	let update
+	if (!previous) update = { nodes: changes }
+	else if (structural) update = { changes, order: [...byId.keys()] }
+	else if (changes.length) update = { changes }
+	return { byId, update }
+}
+
 /**
  * Read Vue's committed VNodes, not its flattened DOM. A custom component and its
  * internal root may share one element; fragments have no element at all. Keep
  * those WXML hosts and shadow roots as separate logical nodes.
  */
-export function collectRenderedWxmlTree(page, pageId, moduleIds, nativeIds, collectRoots) {
+export function collectRenderedWxmlTree(page, pageId, moduleIds, nativeIds, collectRoots, previous) {
 	const records = [{ nodeId: `s:${pageId}`, scopeId: pageId, shadow: true }]
-	const elements = new WeakMap()
-	const rendered = new Map()
+	const ancestors = [records[0]]
 	const visited = new Set()
-	const remember = (record, vnode) => {
-		record.roots = collectRoots(vnode)
-		const firstRoot = record.roots.find(element => element.nodeType === 1)
-		record.offsetLeft = firstRoot?.offsetLeft || 0
-		record.offsetTop = firstRoot?.offsetTop || 0
-		if (record.tag === 'web-view' && firstRoot?.hasAttribute('data-dimina-native-id')) {
-			record.nativeId = firstRoot.getAttribute('data-dimina-native-id')
-			const mount = firstRoot[WEB_VIEW_NATIVE_MOUNT_PROP]
-			record.nativeMountToken = mount?.token
-			record.nativeMountStartedAt = mount?.startedAt
-		}
-		for (const element of record.roots) {
-			if (element.nodeType !== 1) continue
-			const nodes = elements.get(element) || []
-			nodes.push(record)
-			elements.set(element, nodes)
-		}
-		rendered.set(record.nodeId, record)
-	}
-	const walk = (vnode, ancestors) => {
+	const walk = (vnode) => {
 		if (!vnode || typeof vnode !== 'object' || visited.has(vnode)) return
 		visited.add(vnode)
 		const component = vnode.component
@@ -58,7 +100,7 @@ export function collectRenderedWxmlTree(page, pageId, moduleIds, nativeIds, coll
 		const ownerId = declaringModule(vnode.ctx, moduleIds)
 		const slot = vnode.props?.diminaSlotBoundary === true
 		const declared = ownerId && (slot || componentId || vnode.type?.__tagName || typeof vnode.type === 'string')
-		let nextAncestors = ancestors
+		const depth = ancestors.length
 		if (declared && componentId !== pageId) {
 			const props = vnode.props || {}
 			let nodeId
@@ -67,16 +109,15 @@ export function collectRenderedWxmlTree(page, pageId, moduleIds, nativeIds, coll
 			else {
 				const identity = vnode.el || vnode
 				let id = nativeIds.get(identity)
-				if (!id) { id = `n:${uuid()}`; nativeIds.set(identity, id) }
+				if (!id) { id = `n:${++nextNativeId}`; nativeIds.set(identity, id) }
 				nodeId = id
 			}
-			const parent = [...ancestors].reverse().find(node => node.scopeId === ownerId)
-			const marks = Object.fromEntries(Object.entries(props).filter(([name]) => name.startsWith('mark:'))
-				.map(([name, value]) => [name.slice(5), value]))
+			let parentIndex = depth - 1
+			while (parentIndex >= 0 && ancestors[parentIndex].scopeId !== ownerId) parentIndex--
 			const record = {
 				nodeId,
-				parentId: parent?.nodeId || `s:${ownerId}`,
-				composedParentId: ancestors[ancestors.length - 1]?.nodeId,
+				parentId: ancestors[parentIndex]?.nodeId || `s:${ownerId}`,
+				composedParentId: ancestors[depth - 1].nodeId,
 				scopeId: ownerId,
 				componentId: componentId || undefined,
 				virtual: slot || undefined,
@@ -84,30 +125,68 @@ export function collectRenderedWxmlTree(page, pageId, moduleIds, nativeIds, coll
 				id: props.id || '',
 				class: normalizeClass(props.class),
 				tag: vnode.type?.__tagName || (typeof vnode.type === 'string' ? vnode.type : ''),
-				dataset: getDataAttributes(Object.fromEntries(Object.entries(props).filter(([name]) => (
-					!['data-dd-component-host', 'data-dd-style-isolation', 'data-dd-style-host'].includes(name)
-				))), value => value),
-				marks,
-				eventAttr: eventBindings(props),
-				properties: component?.props || {},
+				props,
+				properties: component?.props,
+				roots: collectRoots(vnode),
 			}
-			if (componentId) record.shadowRootId = `s:${componentId}`
+			if (record.tag === 'web-view') {
+				const root = record.roots.find(element => element.nodeType === 1)
+				if (root?.hasAttribute('data-dimina-native-id')) {
+					record.nativeId = root.getAttribute('data-dimina-native-id')
+					const mount = root[WEB_VIEW_NATIVE_MOUNT_PROP]
+					record.nativeMountToken = mount?.token
+					record.nativeMountStartedAt = mount?.startedAt
+				}
+			}
 			records.push(record)
-			remember(record, vnode)
-			nextAncestors = [...ancestors, record]
+			ancestors.push(record)
 			if (componentId) {
+				// Mark both physical and slotted ancestors, once per commit.
+				for (let i = depth; i >= 0 && !ancestors[i].onEventPath; i--) {
+					if (!ancestors[i].shadow) ancestors[i].onEventPath = true
+				}
+				record.shadowRootId = `s:${componentId}`
 				const shadow = { nodeId: record.shadowRootId, scopeId: componentId, shadow: true, hostId: nodeId }
 				records.push(shadow)
-				nextAncestors.push(shadow)
+				ancestors.push(shadow)
 			}
 		}
-		if (component) walk(component.subTree, nextAncestors)
-		else if (vnode.suspense) walk(vnode.suspense.activeBranch, nextAncestors)
-		else if (Array.isArray(vnode.children)) for (const child of vnode.children) walk(child, nextAncestors)
+		if (component) walk(component.subTree)
+		else if (vnode.suspense) walk(vnode.suspense.activeBranch)
+		else if (Array.isArray(vnode.children)) for (const child of vnode.children) walk(child)
+		ancestors.length = depth
 	}
-	walk(page?.subTree, records.slice(0, 1))
-	const tree = new WxmlTree(records)
-	return { tree, elements, rendered, records: records.map(({ roots, properties, ...record }) => record) }
+	walk(page?.subTree)
+	const { byId, update } = diffRecords(records, previous)
+	// Most commits have no DOM query or native event. Build the Render-only
+	// lookup indexes on first use, even when Service received no changes.
+	let tree, elements
+	const snapshot = {
+		records, byId,
+		get tree() {
+			if (!tree) {
+				for (const record of records) {
+					if (!record.shadow && !record.dataset) Object.assign(record, readAttributes(record.props))
+				}
+				tree = new WxmlTree(records)
+			}
+			return tree
+		},
+		get elements() {
+			if (!elements) {
+				elements = new WeakMap()
+				for (const record of records) {
+					for (const element of record.roots || []) {
+						const matches = elements.get(element) || []
+						matches.push(record)
+						elements.set(element, matches)
+					}
+				}
+			}
+			return elements
+		},
+	}
+	return { snapshot, update }
 }
 
 export function findRenderedNode(snapshot, element, scopeId) {

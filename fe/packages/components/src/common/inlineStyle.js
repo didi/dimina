@@ -56,13 +56,16 @@ function declarationOrder(css) {
 	return parseDeclarations(css).map(entry => entry.name)
 }
 
-function snapshot(style) {
+function snapshot(style, pendingNames) {
 	const declarations = new Map()
 	let hasPendingShorthand = false
 	for (const name of Array.from(style)) {
 		const declaration = readDeclaration(style, name)
 		if (declaration.value) declarations.set(name, declaration)
-		else hasPendingShorthand = true
+		else {
+			hasPendingShorthand = true
+			pendingNames?.add(name)
+		}
 	}
 	if (hasPendingShorthand) {
 		for (const name of declarationOrder(style.cssText)) {
@@ -121,6 +124,16 @@ function restoreTemplate(el, state) {
 function applyTemplate(el, state) {
 	const css = transformRpx(state.value)
 	if (typeof css !== 'string' || !css.trim()) return
+
+	// Without an underlying style, the target itself is the authored declaration
+	// block. Keep its CSSOM expansion for later WXS writes and template removal.
+	if (!el.style.length && !state.overwritten.size && !/rpx/i.test(state.value)) {
+		el.style.cssText = css
+		for (const [name, applied] of snapshot(el.style, state.pendingNames)) {
+			state.declarations.set(name, { applied })
+		}
+		return
+	}
 
 	const beforeKeys = new Set(Array.from(el.style))
 	const before = snapshot(el.style)

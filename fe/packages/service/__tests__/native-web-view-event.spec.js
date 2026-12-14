@@ -76,6 +76,25 @@ it('uses the handler and dataset from the latest committed WXML tree', async () 
 	expect(onMessage).not.toHaveBeenCalled()
 })
 
+it('drops stale native bindings when incremental updates replace attributes or remove a WebView', () => {
+	const node = {
+		nodeId: 'v:1', tag: 'web-view', scopeId: moduleId, nativeId: 'checkout',
+		nativeMountToken: 'first', eventAttr: { message: { bind: 'onMessage' } },
+	}
+	bindWebViews([node])
+	const binding = token => runtime.getNativeWebViewMessageBinding(bridgeId, moduleId, 'checkout', token)
+	expect(binding('first')?.methodName).toBe('onMessage')
+	runtime.wxmlTreeUpdated({ bridgeId, changes: [{ ...node, nativeMountToken: 'second', dataset: { step: 2 } }] })
+	expect(binding('first')).toBeUndefined()
+	expect(binding('second')?.currentTarget.dataset).toEqual({ step: 2 })
+	runtime.wxmlTreeUpdated({ bridgeId, changes: [{ nodeId: node.nodeId, tag: node.tag, scopeId: moduleId }] })
+	expect(binding('second')).toBeUndefined()
+	runtime.wxmlTreeUpdated({ bridgeId, changes: [node] })
+	expect(binding('first')?.methodName).toBe('onMessage')
+	runtime.wxmlTreeUpdated({ bridgeId, changes: [], order: [] })
+	expect(binding('first')).toBeUndefined()
+})
+
 it('keeps a delayed message with its host handler when the public id is reused', async () => {
 	const { onMessage, onUpdatedMessage } = bindWebViews([
 		{ nodeId: 'v:1', id: 'checkout', nativeId: 'checkout', nativeMountToken: 'mount-1', dataset: { old: true } },

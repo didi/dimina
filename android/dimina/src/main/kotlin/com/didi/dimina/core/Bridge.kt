@@ -104,8 +104,14 @@ class Bridge(
             if (supportsIsolatedRenderBridge()) {
                 val dispose = installIsolatedRenderBridge(options.webview,
                     invoke = { msg -> messageInvoke("render", msg) },
-                    publish = { msg -> messagePublish(msg) },
-                    touch = { msg -> parent.dispatchNativeComponentTouch(msg, this@Bridge) })
+                    publish = { msg, json, loadId ->
+                        // Worker admission must not race destroy/start on redirectTo.
+                        synchronized(this@Bridge) {
+                            if (loadId == resourceLoadId) messagePublish(msg, sourceJson = json)
+                        }
+                    },
+                    touch = { msg -> parent.dispatchNativeComponentTouch(msg, this@Bridge) },
+                    resourceLoadId = { resourceLoadId })
                 (options.webview as? MiniProgramWebView)?.renderBridgeCleanup = dispose
                 renderBridgeCleanup = dispose
             } else {
@@ -365,7 +371,12 @@ class Bridge(
     /**
      * 消息中转
      */
-    private fun messagePublish(msg: JSONObject, deadline: Long = Long.MAX_VALUE, admitted: ((String?) -> Unit)? = null) {
+    private fun messagePublish(
+        msg: JSONObject,
+        deadline: Long = Long.MAX_VALUE,
+        admitted: ((String?) -> Unit)? = null,
+        sourceJson: String? = null,
+    ) {
         if (destroyed) {
             admitted?.invoke("Canvas page has been disposed")
             return
@@ -380,8 +391,9 @@ class Bridge(
         val target = msg.getString("target")
         if (admitted != null && target != "render") { admitted("Invalid Canvas publication target"); return }
         if (target == "service") {
-            //  转发到逻辑线程
-            options.jscore.postMessage(msg.toString())
+            // Reuse the validated Render JSON. JsCore queues the string as data,
+            // so even large publications never need to be re-encoded here.
+            options.jscore.postMessage(sourceJson ?: msg.toString())
         } else if (target == "render") {
             if (RuntimeDiagnostics.enabled && msg.optString("type") == "firstRender" &&
                 body.optString("resourceLoadId") == resourceLoadId

@@ -281,10 +281,32 @@ class Runtime {
 		instance.__propBindingParentId__ = undefined
 	}
 
-	wxmlTreeUpdated({ bridgeId, nodes }) {
+	wxmlTreeUpdated({ bridgeId, nodes, changes, order }) {
 		if (!this.instances[bridgeId]) return
-		this.wxmlTrees.set(bridgeId, new WxmlTree(nodes))
-		for (const node of nodes) {
+		if (nodes) {
+			this.wxmlTrees.set(bridgeId, new WxmlTree(nodes))
+		}
+		else {
+			const tree = this.wxmlTrees.get(bridgeId)
+			if (!tree) return
+			if (order) {
+				// Reuse unchanged records in committed order, dropping removed nodes.
+				const updates = new Map(changes.map(node => [node.nodeId, node]))
+				const records = order.map(id => updates.get(id) || tree.nodes.get(id))
+				this.wxmlTrees.set(bridgeId, new WxmlTree(records))
+			}
+			else {
+				// Attribute-only updates keep all existing index references valid.
+				for (const node of changes) {
+					const current = tree.nodes.get(node.nodeId)
+					for (const key in current) {
+						if (!Object.hasOwn(node, key)) delete current[key]
+					}
+					Object.assign(current, node)
+				}
+			}
+		}
+		for (const node of nodes || changes) {
 			const instance = node.componentId && this.instances[bridgeId]?.[node.componentId]
 			if (!instance) continue
 			instance.id = node.id

@@ -3,9 +3,57 @@
 import { disableRpxPixelConversion, enableRpxPixelConversion } from '@dimina/common'
 import { createApp, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
 import { Components } from '../index.js'
+import { inlineStyleDirective } from '../src/common/inlineStyle.js'
 import { createComponentDescriptor } from '../src/common/wxsDescriptor.js'
 
 describe('WXML style directive', () => {
+	it('parses each plain popup option style only once, on the target element', () => {
+		const options = Array.from({ length: 80 }, () => document.createElement('div'))
+		const writes = vi.spyOn(CSSStyleDeclaration.prototype, 'cssText', 'set')
+		try {
+			for (const element of options) {
+				inlineStyleDirective.mounted(element, { value: 'color: red !important; padding: 8px' })
+			}
+			expect(writes).toHaveBeenCalledTimes(options.length)
+			expect(options[0].style.getPropertyPriority('color')).toBe('important')
+			expect(options[0].style.padding).toBe('8px')
+		}
+		finally {
+			writes.mockRestore()
+			for (const element of options) inlineStyleDirective.unmounted(element)
+		}
+	})
+
+	it('keeps later WXS writes when updating and removing a plain template style', async () => {
+		const host = document.createElement('div')
+		const externalStyle = ref('width: 20px; color: red; margin: 8px; padding: var(--pad); padding-right: 2px')
+		const app = createApp({
+			setup: () => () => withDirectives(h('div'), [[resolveDirective('c-style'), externalStyle.value]]),
+		})
+		Components(app)
+		app.mount(host)
+		try {
+			const element = host.firstElementChild
+			const script = createComponentDescriptor(element)
+			script.setStyle({ width: '20px', color: 'blue !important', marginLeft: '3px' })
+			externalStyle.value = 'height: 30px'
+			await nextTick()
+			expect(element.style.height).toBe('30px')
+			expect(Array.from(element.style).some(name => name.startsWith('padding'))).toBe(false)
+			expect(element.style.marginTop).toBe('')
+			expect(element.style.marginLeft).toBe('3px')
+			externalStyle.value = ''
+			await nextTick()
+			expect(element.style.height).toBe('')
+			expect(element.style.width).toBe('20px')
+			expect(element.style.color).toBe('blue')
+			expect(element.style.getPropertyPriority('color')).toBe('important')
+		}
+		finally {
+			app.unmount()
+		}
+	})
+
 	it('registers ComponentHost and keeps the legacy compiled tag as an alias', () => {
 		const app = createApp({ render: () => null })
 		Components(app)

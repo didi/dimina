@@ -166,6 +166,97 @@ it('uses the committed WXML tree across rendering, sync Service queries and layo
 	expect(visible[0].dataset).toEqual({})
 })
 
+it('publishes a popup commit once before its callback without measuring or resending the page', async () => {
+	const pagePath = 'pages/popup/index'
+	write(pagePath + '.json', '{}')
+	write(pagePath + '.wxml', `<view id="form">
+		<view wx:for="{{fields}}" wx:key="id" class="field" data-value="{{item.value}}"/>
+		<view wx:if="{{open}}" class="mask {{active ? 'active' : ''}}"/>
+		<view wx:if="{{open}}" id="sheet" class="sheet {{active ? 'active' : ''}}">
+			<view wx:for="{{rows}}" wx:key="*this" id="row-{{item}}" class="option" data-value="{{item}}"/>
+		</view>
+	</view>`)
+	write(pagePath + '.js', 'Page({data:{fields:Array.from({length:40},(_,id)=>({id,value:id})),open:false,active:false,rows:[]}})')
+	const page = await openPage(pagePath, 'popup-commit', [])
+	const collect = vi.spyOn(await import('../src/core/rendered-wxml-tree'), 'collectRenderedWxmlTree')
+	const left = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockReturnValue(11)
+	const top = vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(21)
+	const publish = window.DiminaRenderBridge.publish
+	async function update(data) {
+		publish.mockClear()
+		collect.mockClear()
+		const selected = await new Promise(resolve => page.setData(data, () => resolve(page.selectAllComponents('.active'))))
+		await Promise.resolve()
+		expect.soft(collect).toHaveBeenCalledTimes(1)
+		expect.soft(left).not.toHaveBeenCalled()
+		expect.soft(top).not.toHaveBeenCalled()
+		const messages = publish.mock.calls.map(([payload]) => JSON.parse(payload)).filter(msg => msg.type === 'mW')
+		expect(messages).toHaveLength(1)
+		return { selected, body: messages[0].body }
+	}
+	const rows = Array.from({ length: 80 }, (_, index) => index)
+	const mounted = await update({ open: true, rows })
+	expect(mounted.selected).toEqual([])
+	expect(page.selectAllComponents('.option')).toHaveLength(80)
+	expect.soft(JSON.stringify(mounted.body)).not.toContain('field')
+	const transition = await update({ active: true })
+	expect(transition.selected).toEqual([null, null])
+	expect.soft(transition.body.changes).toHaveLength(2)
+	expect.soft(transition.body.order).toBeUndefined()
+	expect.soft(JSON.stringify(transition.body)).not.toContain('option')
+	const row = document.getElementById('row-5')
+	const form = document.getElementById('form')
+	expect(render.nativeEventInfo(row, form, page.__id__).target).toEqual({
+		id: 'row-5', dataset: { value: 5 }, offsetLeft: 11, offsetTop: 21,
+	})
+	left.mockReturnValue(15)
+	expect(render.nativeEventInfo(row, form, page.__id__).target.offsetLeft).toBe(15)
+	left.mockClear()
+	top.mockClear()
+	publish.mockClear()
+	await new Promise(resolve => page.setData({ 'fields[0].value': 42 }, resolve))
+	expect(publish.mock.calls.some(([payload]) => JSON.parse(payload).type === 'mW')).toBe(false)
+	const field = document.querySelector('.field')
+	expect(render.nativeEventInfo(field, form, page.__id__).target.dataset).toEqual({ value: 42 })
+	left.mockClear()
+	top.mockClear()
+	expect((await update({ open: false })).selected).toEqual([])
+	expect(page.selectAllComponents('.option')).toEqual([])
+})
+
+it('keeps component hosts and their event ancestors current across attribute and structure changes', async () => {
+	globalThis.__wxmlEventLog = []
+	const pagePath = 'pages/patch/index'
+	const leafPath = '/components/patch/index'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { leaf: leafPath } }))
+	write(pagePath + '.wxml', `<view id="parent" mark:step="{{step}}" data-index="{{step}}" bindchange="onChange">
+		<leaf wx:if="{{show}}" id="{{name}}" data-info="{{info}}"/>
+	</view>`)
+	write(pagePath + '.js', `Page({
+		data:{show:true,name:'first',step:1,info:{index:1}},
+		onChange(e){globalThis.__wxmlEventLog.push([e.target.id,e.target.dataset.info.index,e.currentTarget.dataset.index,e.mark.step])}
+	})`)
+	write(leafPath + '.json', '{"component":true}')
+	write(leafPath + '.wxml', '<view/>')
+	write(leafPath + '.js', 'Component({})')
+	const page = await openPage(pagePath, 'patch-events', [leafPath])
+	const leaf = page.selectComponent('#first')
+	const update = data => new Promise(resolve => page.setData(data, resolve))
+	await update({ name: 'second', step: 2, 'info.index': 2 })
+	expect(page.selectComponent('#first')).toBeNull()
+	expect(page.selectComponent('#second')).toBe(leaf)
+	expect(leaf.dataset.info.index).toBe(2)
+	leaf.triggerEvent('change', {}, { bubbles: true })
+	await update({ show: false, step: 3 })
+	expect(page.selectAllComponents('#parent, #second')).toEqual([null])
+	await update({ show: true, step: 4 })
+	await vi.waitFor(() => expect(page.selectComponent('#second')).toBeTruthy())
+	const replacement = page.selectComponent('#second')
+	expect(replacement).not.toBe(leaf)
+	replacement.triggerEvent('change', {}, { bubbles: true })
+	expect(globalThis.__wxmlEventLog).toEqual([['second', 2, 2, 2], ['second', 2, 4, 4]])
+})
+
 it('dispatches movable-view scale with the owner and its WXML ancestor marks', async () => {
 	globalThis.__wxmlEventLog = []
 	vi.stubGlobal('ResizeObserver', class {
