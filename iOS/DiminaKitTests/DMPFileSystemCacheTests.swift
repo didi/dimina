@@ -3,6 +3,59 @@ import JavaScriptCore
 @testable import dimina
 
 final class DMPFileSystemCacheTests: XCTestCase {
+    func testBundledSDKKeepsItsVersionAndReusesTheInstalledRuntime() throws {
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "JsSdk", withExtension: "bundle"))
+        let config = try Data(contentsOf: source.appendingPathComponent("config.json"))
+        let installed = URL(fileURLWithPath: DMPSandboxManager.sdkConfigPath())
+        let service = DMPSandboxManager.sdkServicePath()
+        DMPResourceManager.prepareSdk()
+        XCTAssertEqual(try Data(contentsOf: installed), config)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: DMPSandboxManager.sdkPageFramePath()))
+        let files = FileManager.default
+        let inode = try XCTUnwrap(files.attributesOfItem(atPath: service)[.systemFileNumber] as? NSNumber)
+        DMPResourceManager.prepareSdk()
+        XCTAssertEqual(try files.attributesOfItem(atPath: service)[.systemFileNumber] as? NSNumber, inode)
+    }
+
+    func testSDKUpgradePreservesWorkingFilesOnFailureAndRepairsMissingEntries() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let source = root.appendingPathComponent("source")
+        let installed = root.appendingPathComponent("installed")
+        let bundle = try XCTUnwrap(Bundle.main.url(forResource: "JsSdk", withExtension: "bundle"))
+        let archive = source.appendingPathComponent("main.zip")
+        let config = installed.appendingPathComponent("config.json")
+        let service = installed.appendingPathComponent("main/assets/service.js")
+        let frame = installed.appendingPathComponent("main/pageFrame.html")
+        try files.createDirectory(at: source, withIntermediateDirectories: true)
+        try files.copyItem(at: bundle.appendingPathComponent("main.zip"), to: archive)
+        let first = Data(#"{"versionCode":1}"#.utf8)
+        let second = Data(#"{"versionCode":2}"#.utf8)
+        try first.write(to: source.appendingPathComponent("config.json"))
+        DMPResourceManager.installSdk(from: source, to: installed)
+        XCTAssertEqual(try Data(contentsOf: config), first)
+
+        let original = try Data(contentsOf: service)
+        try second.write(to: source.appendingPathComponent("config.json"))
+        try Data("invalid archive".utf8).write(to: archive)
+        DMPResourceManager.installSdk(from: source, to: installed)
+        XCTAssertEqual(try Data(contentsOf: config), first)
+        XCTAssertEqual(try Data(contentsOf: service), original)
+
+        try Data(contentsOf: bundle.appendingPathComponent("main.zip")).write(to: archive)
+        DMPResourceManager.installSdk(from: source, to: installed)
+        XCTAssertEqual(try Data(contentsOf: config), second)
+        for entry in [frame, service] {
+            try files.removeItem(at: entry)
+            DMPResourceManager.installSdk(from: source, to: installed)
+            XCTAssertTrue(files.fileExists(atPath: entry.path))
+        }
+        try first.write(to: source.appendingPathComponent("config.json"))
+        DMPResourceManager.installSdk(from: source, to: installed)
+        XCTAssertEqual(try Data(contentsOf: config), second)
+    }
+
     func testReadsPackagedWasmAndBrotliWithoutAllowingWritesOrTraversal() throws {
         let appId = "wasm-package-test-\(UUID().uuidString)"
         let env = DMPBridgeEnv(appIndex: 0, appId: appId, webViewId: 0)

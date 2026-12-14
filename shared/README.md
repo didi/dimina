@@ -39,7 +39,8 @@ pnpm generate:sdk
 | 平台 | 小程序资源 | JSSDK 资源 | 仓库内复制入口 |
 | --- | --- | --- | --- |
 | Android | `android/app/src/main/assets/jsapp/` | `android/dimina/src/main/assets/jssdk/` | `copySharedJsappToAssets`、`copySharedJssdkToAssets` Gradle 任务 |
-| iOS | `iOS/dimina/Resources/JsApp.bundle/` | `iOS/dimina/Resources/JsSdk.bundle/` | Xcode Build Phase 调用 `iOS/copy-shared-resources.sh` |
+| iOS 示例工程 | `iOS/dimina/Resources/JsApp.bundle/` | `iOS/dimina/Resources/JsSdk.bundle/` | Xcode Build Phase 调用 `iOS/copy-shared-resources.sh` |
+| iOS Swift Package | `iOS/dimina/Resources/JsApp.bundle/` | `shared/jssdk/` | `Package.swift` 直接打包共享 JSSDK，小程序包由宿主准备 |
 | Harmony | `harmony/entry/src/main/resources/rawfile/jsapp/` | `harmony/dimina/src/main/resources/rawfile/jssdk/` | `harmony/hvigorfile.ts` 配置阶段回调 |
 
 这些复制入口已经配置在仓库示例工程中，无需再次手动添加 Build Phase 或构建任务。

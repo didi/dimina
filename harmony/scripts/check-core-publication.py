@@ -19,5 +19,13 @@ with tarfile.open(archive) as har:
         member = har.getmember(path)
         assert member.isfile() and har.extractfile(member).read().strip(), f"empty or invalid {path}"
     assert har.extractfile("package/LICENSE").read() == (root / "dimina/LICENSE").read_bytes(), "license differs from source"
+    # The JSSDK can change independently of the native HAR version.
+    for filename in ("config.json", "main.zip"):
+        source = root.parent / "shared/jssdk" / filename
+        path = f"package/src/main/resources/rawfile/jssdk/{filename}"
+        assert path in har.getnames(), f"missing {path} in {archive}"
+        member = har.getmember(path)
+        assert member.isfile() and member.size > 0, f"empty or invalid {path}"
+        assert har.extractfile(member).read() == source.read_bytes(), f"{path} differs from shared/jssdk/{filename}"
     assert not metadata.get("metadata", {}).get("debug", False), "publish a release HAR"
-print(f"Validated {metadata['name']}@{metadata['version']}: release HAR with non-empty license and documentation")
+print(f"Validated {metadata['name']}@{metadata['version']}: release HAR with license, documentation and matching JSSDK")

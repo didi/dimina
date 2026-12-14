@@ -106,6 +106,8 @@ let package = Package(
                 "diminaApp.swift",
                 "Assets.xcassets",
                 "Preview Content",
+                // Only the Xcode sample stages a local copy in this bundle.
+                "Resources/JsSdk.bundle",
                 // Compiled by the optional DiminaMapAMap target, not the core SDK.
                 "DiminaKit/Map/DMPAMapProvider.swift",
             ],
@@ -115,7 +117,7 @@ let package = Package(
             resources: [
                 .process("Resources/Assets.xcassets"),
                 .copy("Resources/JsApp.bundle"),
-                .copy("Resources/JsSdk.bundle"),
+                .copy("../../shared/jssdk"),
             ]
         ),
         .binaryTarget(

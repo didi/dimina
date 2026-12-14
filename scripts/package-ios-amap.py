@@ -84,9 +84,9 @@ def package(version, output, cache):
         (package_root / "Package.swift").write_text(manifest)
         shutil.copytree(ROOT / "iOS/dimina", package_root / "iOS/dimina",
                         ignore=shutil.ignore_patterns(".DS_Store"))
-        # The manifest's native targets and their relative includes must remain
-        # inside the standalone package, along with the upstream license files.
-        for relative in ("third_party/wamr", "native/wasm", "native/canvas"):
+        # Keep the manifest's shared runtime, native includes and licenses
+        # at the same relative paths in the standalone package.
+        for relative in ("shared/jssdk", "third_party/wamr", "native/wasm", "native/canvas"):
             shutil.copytree(ROOT / relative, package_root / relative,
                             ignore=shutil.ignore_patterns(".DS_Store", ".build", ".swiftpm"))
         shutil.copy(ROOT / "iOS/MapAMap/README.md", package_root / "README.md")

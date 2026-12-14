@@ -13,16 +13,15 @@ class DMPResourceManager {
 
     public static func prepareApp(appId: String) {
         let bundlePath = DMPSandboxManager.appBundlePath(appId)
-        guard let resourcePath = DMPResourceManager.jsappBundle?.resourcePath else {
-            DMPLogger.debug("无法获取JSApp Bundle资源路径")
-            return
-        }
-        let sourcePath = (resourcePath as NSString).appendingPathComponent(appId)
-        let sourceConfigPath = (sourcePath as NSString).appendingPathComponent("config.json")
-        guard FileManager.default.fileExists(atPath: sourceConfigPath) else {
+        // A Swift package can contain a placeholder bundle or only some of the host's apps.
+        guard let source = jsappBundles.compactMap({ $0.resourceURL?.appendingPathComponent(appId) })
+            .first(where: { FileManager.default.fileExists(atPath: $0.appendingPathComponent("config.json").path) })
+        else {
             DMPLogger.debug("JSApp Bundle中不存在应用: \(appId)")
             return
         }
+        let sourcePath = source.path
+        let sourceConfigPath = source.appendingPathComponent("config.json").path
 
         if FileManager.default.fileExists(atPath: bundlePath) {
             let config = DMPFileUtil.loadJSONFromFile(
@@ -78,106 +77,82 @@ class DMPResourceManager {
         }
     }
 
+    private static let sdkInstallLock = NSLock()
+
     public static func prepareSdk() {
-        let sdkBundlePath = DMPSandboxManager.sdkBundlePath()
-        let bundle = DMPResourceManager.jssdkBundle
+        guard let source = sdkResources else {
+            DMPLogger.debug("无法获取 JSSDK 资源路径")
+            return
+        }
+        installSdk(from: source, to: URL(fileURLWithPath: DMPSandboxManager.sdkBundlePath()))
+    }
 
-        if FileManager.default.fileExists(atPath: sdkBundlePath) {
-            if let config = DMPFileUtil.loadJSONFromFile(filePath: DMPSandboxManager.sdkConfigPath())
-            {
-                let versionCodeOld = config["versionCode"] as? Int ?? 0
+    static func installSdk(from source: URL, to destination: URL) {
+        // Multiple mini programs can start concurrently and share one runtime.
+        sdkInstallLock.lock()
+        defer { sdkInstallLock.unlock() }
 
-                // 加载 bundle 下的 config.json
-                let resourcePath = (bundle?.resourcePath)!
-                let configBundle = DMPFileUtil.loadJSONFromFile(
-                    filePath: resourcePath + "/config.json")
-                let versionCodeNew = configBundle?["versionCode"] as? Int ?? 0
-
-                // 比较版本号
-                if versionCodeOld >= versionCodeNew {
-                    DMPLogger.debug("SDK目标路径已存在，跳过复制操作")
-                    return
-                }
-            }
+        let files = FileManager.default
+        func version(at root: URL) -> Int? {
+            let path = root.appendingPathComponent("config.json").path
+            return DMPFileUtil.loadJSONFromFile(filePath: path)?["versionCode"] as? Int
+        }
+        func hasRuntime(at root: URL) -> Bool {
+            files.fileExists(atPath: root.appendingPathComponent("main/pageFrame.html").path)
+                && files.fileExists(atPath: root.appendingPathComponent("main/assets/service.js").path)
+        }
+        guard let bundled = version(at: source) else { return }
+        if hasRuntime(at: destination), let installed = version(at: destination), installed >= bundled {
+            return
         }
 
-        // 确保目标目录存在
-        if DMPFileUtil.createDirectory(at: sdkBundlePath) {
-            // 复制JSSDK资源到沙盒路径
-            if let resourcePath = bundle?.resourcePath {
-                // 先复制其他资源文件（排除main.zip）
-                if DMPFileUtil.copyContents(from: resourcePath, to: sdkBundlePath, excludeItems: ["main.zip"])
-                {
-                    DMPLogger.debug("成功复制JSSDK资源到沙盒路径: \(sdkBundlePath)")
-                } else {
-                    DMPLogger.debug("复制JSSDK资源失败")
-                }
-
-                // 再检查是否存在main.zip文件并解压
-                let mainZipPath = (resourcePath as NSString).appendingPathComponent("main.zip")
-                if FileManager.default.fileExists(atPath: mainZipPath) {
-                    // 解压main.zip到目标路径
-                    if DMPFileUtil.unzipFile(at: mainZipPath, to: sdkBundlePath) {
-                        DMPLogger.debug("成功解压main.zip到沙盒路径: \(sdkBundlePath)")
-                    } else {
-                        DMPLogger.debug("解压main.zip失败")
-                    }
-                }
-
-                // 合并沙盒路径
-//                let sandboxPath = DMPSandboxManager.sandboxPath()
-//                // 如果 sandboxPath 不存在 assets 目录，并且也不存在 pageFrame.html，那么执行复制
-//                if !DMPFileUtil.fileExists(at: sandboxPath + "/assets")
-//                    || !DMPFileUtil.fileExists(at: sandboxPath + "/pageFrame.html")
-//                {
-//                    let mainPath = sdkBundlePath + "/main"
-//                    if DMPFileUtil.copyContents(from: mainPath, to: sandboxPath) {
-//                        DMPLogger.debug("成功复制main目录内容到沙盒路径: \(sandboxPath)")
-//                    } else {
-//                        DMPLogger.debug("复制main目录内容失败")
-//                    }
-//                }
+        // Keep the version and both runtime entry points together. Never unpack
+        // over the running SDK or replace a working installation with a partial one.
+        let staging = destination.deletingLastPathComponent().appendingPathComponent(".sdk-\(UUID().uuidString)")
+        defer { DMPFileUtil.removeItem(at: staging.path) }
+        guard DMPFileUtil.copyContents(from: source.path, to: staging.path, excludeItems: ["main.zip"]) else { return }
+        let archive = source.appendingPathComponent("main.zip")
+        if files.fileExists(atPath: archive.path),
+           !DMPFileUtil.unzipFile(at: archive.path, to: staging.path, overwrite: false) {
+            return
+        }
+        guard hasRuntime(at: staging) else {
+            DMPLogger.debug("JSSDK 缺少运行时入口文件")
+            return
+        }
+        do {
+            if files.fileExists(atPath: destination.path) {
+                _ = try files.replaceItemAt(destination, withItemAt: staging)
             } else {
-                DMPLogger.debug("无法获取JSSDK Bundle资源路径")
+                try files.moveItem(at: staging, to: destination)
             }
-        } else {
-            DMPLogger.debug("创建目标目录失败: \(sdkBundlePath)")
+        } catch {
+            DMPLogger.debug("安装 JSSDK 失败: \(error)")
         }
     }
 
-    // jsapp的Bundle
-    static var jsappBundle: Bundle? = {
+    static var jsappBundles: [Bundle] = {
         #if SWIFT_PACKAGE
-        if let bundleURL = Bundle.module.url(forResource: "JsApp", withExtension: "bundle") {
-            return Bundle(url: bundleURL)
+        let containers = [Bundle.module, Bundle.main]
+        #else
+        let containers = [Bundle.main]
+        #endif
+        return containers.compactMap { container in
+            container.url(forResource: "JsApp", withExtension: "bundle").flatMap { Bundle(url: $0) }
+        }
+    }()
+
+    private static let sdkResources: URL? = {
+        #if SWIFT_PACKAGE
+        if let resources = Bundle.module.url(forResource: "jssdk", withExtension: nil) {
+            return resources
         }
         #endif
 
-        guard let bundleURL = Bundle.main.url(forResource: "JsApp", withExtension: "bundle") else {
-            return nil
-        }
-        return Bundle(url: bundleURL)
+        let url = Bundle(for: DMPResourceManager.self).url(forResource: "DiminaJsSdk", withExtension: "bundle")
+            ?? Bundle.main.url(forResource: "JsSdk", withExtension: "bundle")
+        return url.flatMap { Bundle(url: $0)?.resourceURL }
     }()
-
-    // jssdk的Bundle
-    static var jssdkBundle: Bundle? = {
-        #if SWIFT_PACKAGE
-        if let bundleURL = Bundle.module.url(forResource: "JsSdk", withExtension: "bundle") {
-            return Bundle(url: bundleURL)
-        }
-        #endif
-
-        if let bundleURL = Bundle(for: DMPResourceManager.self).url(forResource: "DiminaJsSdk", withExtension: "bundle") {
-            return Bundle(url: bundleURL)
-        }
-
-        if let bundleURL = Bundle.main.url(forResource: "JsSdk", withExtension: "bundle") {
-            return Bundle(url: bundleURL)
-        }
-
-        return nil
-    }()
-
 
     public static var assetsBundle: Bundle? = {
         #if SWIFT_PACKAGE
@@ -195,14 +170,14 @@ class DMPResourceManager {
     /// 获取所有JSAppBundle下的config.json文件
     /// - Returns: DMPAppConfig数组
     static func getDMPAppConfigs() -> [DMPAppConfig] {
+        var seen = Set<String>()
+        return jsappBundles.compactMap(\.resourcePath)
+            .flatMap { appConfigs(at: $0) }
+            .filter { seen.insert($0.appId).inserted }
+    }
+
+    private static func appConfigs(at jsappPath: String) -> [DMPAppConfig] {
         var appItems = [DMPAppConfig]()
-
-        guard let jsappBundle = jsappBundle,
-            let jsappPath = jsappBundle.resourcePath
-        else {
-            return appItems
-        }
-
         do {
             // 直接获取bundle中所有应用目录
             let folderContents = try FileManager.default.contentsOfDirectory(atPath: jsappPath)

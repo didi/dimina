@@ -3,6 +3,51 @@ import ZIPFoundation
 @testable import dimina
 
 final class DMPRemoteUpdateManagerTests: XCTestCase {
+    func testBundledAppFallsBackToHostAndReusesInstalledVersion() throws {
+        let appId = "bundled-\(UUID().uuidString)"
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(appId)
+        let previous = DMPResourceManager.jsappBundles
+        defer {
+            DMPResourceManager.jsappBundles = previous
+            cleanup(appId: appId)
+            try? files.removeItem(at: root)
+        }
+        let package = root.appendingPathComponent("Package.bundle")
+        let host = root.appendingPathComponent("Host.bundle")
+        try write("", to: package.appendingPathComponent(".gitkeep").path)
+        let main = root.appendingPathComponent("main")
+        try write("host", to: main.appendingPathComponent("logic.js").path)
+        try write("{}", to: main.appendingPathComponent("app-config.json").path)
+        func metadata(_ version: Int) -> String {
+            """
+            {"appId":"\(appId)","name":"Example","path":"pages/index","versionName":"1.0","versionCode":\(version)}
+            """
+        }
+        try write(metadata(1), to: host.appendingPathComponent("\(appId)/config.json").path)
+        try files.zipItem(at: main, to: host.appendingPathComponent("\(appId)/\(appId).zip"))
+        DMPResourceManager.jsappBundles = try [package, host].map { try XCTUnwrap(Bundle(url: $0)) }
+
+        XCTAssertEqual(DMPResourceManager.getDMPAppConfig(appId: appId)?.versionCode, 1)
+        DMPResourceManager.prepareApp(appId: appId)
+        let installed = DMPSandboxManager.appBundleConfigPath(appId: appId)
+        XCTAssertEqual(try String(contentsOfFile: installed, encoding: .utf8), metadata(1))
+        let service = DMPSandboxManager.appServicePath(appId: appId)
+        XCTAssertEqual(try String(contentsOfFile: service, encoding: .utf8), "host")
+        let inode = try XCTUnwrap(files.attributesOfItem(atPath: service)[.systemFileNumber] as? NSNumber)
+        DMPResourceManager.prepareApp(appId: appId)
+        XCTAssertEqual(try files.attributesOfItem(atPath: service)[.systemFileNumber] as? NSNumber, inode)
+
+        // Local package overrides apply only to app IDs it actually contains.
+        let local = package.appendingPathComponent(appId)
+        try write(metadata(2), to: local.appendingPathComponent("config.json").path)
+        try write("local", to: local.appendingPathComponent("main/logic.js").path)
+        try write("{}", to: local.appendingPathComponent("main/app-config.json").path)
+        XCTAssertEqual(DMPResourceManager.getDMPAppConfigs().map(\.versionCode), [2])
+        DMPResourceManager.prepareApp(appId: appId)
+        XCTAssertEqual(try String(contentsOfFile: service, encoding: .utf8), "local")
+    }
+
     func testActivatePendingUpdateSwitchesPackageAndPreservesPersistentFiles() async throws {
         let appId = "test-\(UUID().uuidString)"
         let appPath = DMPSandboxManager.appBundlePath(appId)
@@ -122,9 +167,9 @@ final class DMPRemoteUpdateManagerTests: XCTestCase {
         try write(config(appId: appId, versionCode: 99), to: bundledApp.appendingPathComponent("config.json").path)
         try write("bundled", to: bundledApp.appendingPathComponent("main/logic.js").path)
         try write("{}", to: bundledApp.appendingPathComponent("main/app-config.json").path)
-        let previousBundle = DMPResourceManager.jsappBundle
-        defer { DMPResourceManager.jsappBundle = previousBundle }
-        DMPResourceManager.jsappBundle = try XCTUnwrap(Bundle(path: bundled.path))
+        let previousBundles = DMPResourceManager.jsappBundles
+        defer { DMPResourceManager.jsappBundles = previousBundles }
+        DMPResourceManager.jsappBundles = [try XCTUnwrap(Bundle(path: bundled.path))]
         DMPResourceManager.prepareApp(appId: appId)
         XCTAssertEqual(try manager.getAppVersionInfo(appId: appId)?["versionCode"] as? Int, 1)
     }

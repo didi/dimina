@@ -1,0 +1,11 @@
+<button bindtap="open">Open choices</button>
+<text>Selected: {{selected}}</text>
+<view wx:for="{{fields}}" wx:key="*this" class="field">Field {{item}}</view>
+<view wx:if="{{rows.length}}" class="popup">
+	<view id="mask" class="mask {{active ? 'active' : ''}}"></view>
+	<view id="sheet" class="sheet {{active ? 'active' : ''}}">
+		<scroll-view scroll-y style="height: 360px">
+			<view wx:for="{{rows}}" wx:key="*this" class="option" data-value="{{item}}" bindtap="select">Option {{item}}</view>
+		</scroll-view>
+	</view>
+</view>

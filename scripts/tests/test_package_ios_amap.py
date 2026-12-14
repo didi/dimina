@@ -18,7 +18,7 @@ SPEC.loader.exec_module(PACKAGER)
 
 
 class PackageSourcesTest(unittest.TestCase):
-    def test_release_archive_contains_wasm_targets_relative_includes_and_licenses(self):
+    def test_release_archive_contains_runtime_native_sources_and_licenses(self):
         with tempfile.TemporaryDirectory(prefix="dimina-map-package-test-") as temporary:
             work = Path(temporary)
             cache = work / "cache"
@@ -57,6 +57,8 @@ class PackageSourcesTest(unittest.TestCase):
 
             destination = work / "output/DiminaMapAMap-9.9.9"
             required = [
+                "shared/jssdk/config.json",
+                "shared/jssdk/main.zip",
                 "third_party/wamr/upstream/core/iwasm/common/wasm_c_api.c",
                 "third_party/wamr/apple_bridge/dimina_wasm.cpp",
                 "third_party/wamr/apple_bridge/include/dimina_wasm.h",
@@ -75,7 +77,7 @@ class PackageSourcesTest(unittest.TestCase):
             ]
             with zipfile.ZipFile(work / "output/DiminaMapAMap-9.9.9.zip") as archive:
                 for relative in required:
-                    self.assertTrue((destination / relative).is_file(), f"Missing SwiftPM source or license: {relative}")
+                    self.assertTrue((destination / relative).is_file(), f"Missing SwiftPM input: {relative}")
                     self.assertEqual((ROOT / relative).read_bytes(), archive.read(f"{destination.name}/{relative}"))
             # Keep the bridge's relative include targets valid after extraction.
             for relative, include in [

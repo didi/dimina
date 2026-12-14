@@ -44,7 +44,7 @@ flutter pub get
 flutter run -d <ios-device-or-simulator-id>
 ```
 
-Runner 通过本地 Swift Package 引用仓库根目录，使用同步后的 `JsApp.bundle` 和 `JsSdk.bundle`。真机运行前需要在 Xcode 配置业务团队签名。示例 `Info.plist` 提供了常用能力的权限文案，生产应用应按实际使用范围删减并本地化。
+Runner 通过本地 Swift Package 引用仓库根目录，使用同步后的 `JsApp.bundle`，并直接打包 `shared/jssdk/`。真机运行前需要在 Xcode 配置业务团队签名。示例 `Info.plist` 提供了常用能力的权限文案，生产应用应按实际使用范围删减并本地化。
 
 ## Harmony
 
