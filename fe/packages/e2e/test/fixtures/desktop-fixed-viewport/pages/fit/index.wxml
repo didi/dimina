@@ -1,0 +1,4 @@
+<view id="report">{{report}}</view>
+<view id="window-resize">{{windowResize}}</view>
+<view id="right" style="position: fixed; top: 0; right: 0; width: 16rpx; height: 100vh"></view>
+<view id="bottom" style="position: fixed; bottom: 0; left: 0; right: 0; height: 100rpx"></view>

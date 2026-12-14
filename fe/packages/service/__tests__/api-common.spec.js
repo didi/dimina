@@ -21,6 +21,17 @@ async function loadCommonApi() {
 }
 
 describe('invokeAPI promise-like behavior', () => {
+	it('keeps the window resize listener for successive viewport changes', async () => {
+		const { bridge, callback } = await loadCommonApi()
+		const { onWindowResize } = await import('../src/api/core/ui/window/index.js')
+		const listener = vi.fn()
+		onWindowResize(listener)
+		const { success } = bridge.invoke.mock.calls[0][0].body.params
+		const changes = [474, 275, 672].map(windowHeight => ({ size: { windowWidth: 414, windowHeight } }))
+		for (const change of changes) callback.invoke(success, change)
+		expect(listener.mock.calls).toEqual(changes.map(change => [change]))
+	})
+
 	it('resolves with the success callback payload', async () => {
 		const { bridge, callback, invokeAPI } = await loadCommonApi()
 

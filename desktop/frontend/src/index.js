@@ -77,7 +77,10 @@ async function openMiniProgram(bootstrap) {
 		root.classList.add('runtime--fixed')
 		document.body.classList.add('desktop-fixed-viewport')
 		const fitViewport = () => {
-			const scale = Math.min(window.innerWidth / width, window.innerHeight / height)
+			const { innerWidth, innerHeight } = window
+			if (!innerWidth || !innerHeight) return
+			const scale = innerWidth / width
+			root.style.setProperty('--desktop-viewport-height', `${innerHeight / scale}px`)
 			root.style.setProperty('--desktop-viewport-scale', scale)
 		}
 		fitViewport()
@@ -155,6 +158,7 @@ async function openMiniProgram(bootstrap) {
 	let currentApp
 	const pendingEvents = []
 	window.mygo.on('desktop:event', event => currentApp ? dispatchRuntimeEvent(currentApp, event) : pendingEvents.push(event))
+	let lastHeight = fixedViewport ? root.clientHeight : undefined
 	let app
 	try {
 		app = await container.openApp({ appId: bootstrap.app.appId, path: bootstrap.app.path })
@@ -167,11 +171,16 @@ async function openMiniProgram(bootstrap) {
 	finally {
 		if (pendingReports.size) await Promise.all(pendingReports)
 	}
-	if (!fixedViewport) {
-		const observer = new ResizeObserver(() => app.notifyViewportChange())
-		observer.observe(root)
-		window.addEventListener('pagehide', () => observer.disconnect(), { once: true })
-	}
+	const observer = new ResizeObserver(() => {
+		// A proportional window resize changes only the scale, not the page layout.
+		if (fixedViewport) {
+			if (lastHeight === root.clientHeight) return
+			lastHeight = root.clientHeight
+		}
+		app.notifyViewportChange()
+	})
+	observer.observe(root)
+	window.addEventListener('pagehide', () => observer.disconnect(), { once: true })
 	await desktop.runtimeReady()
 }
 

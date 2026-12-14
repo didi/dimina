@@ -23,7 +23,7 @@ export interface ShellAdapter {
 	updateStatusBarColor?: (color: string) => void
 	/** Report the container's screen, page viewport and capsule using the host layout. */
 	useLayoutGeometry?: boolean
-	/** The host scales a fixed logical viewport as its physical window changes. */
+	/** The host scales a fixed logical width and notifies the app of logical viewport changes. */
 	fixedViewport?: boolean
 }
 

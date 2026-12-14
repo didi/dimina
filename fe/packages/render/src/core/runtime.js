@@ -3191,7 +3191,11 @@ class Runtime {
 		if (fields.dataset) data.dataset = {}
 		if (fields.mark) data.mark = {}
 		if (fields.rect) Object.assign(data, { left: 0, top: 0, right: 0, bottom: 0 })
-		if (fields.size) Object.assign(data, { width: viewport.clientWidth || body.clientWidth, height: viewport.clientHeight || body.clientHeight })
+		if (fields.size) {
+			// A zero-height iframe can still have a non-empty, scrollable body.
+			const root = viewport.clientWidth || viewport.clientHeight ? viewport : body
+			Object.assign(data, { width: root.clientWidth, height: root.clientHeight })
+		}
 		if (fields.scrollOffset) Object.assign(data, {
 			scrollLeft: viewport.scrollLeft || body.scrollLeft,
 			scrollTop: viewport.scrollTop || body.scrollTop,

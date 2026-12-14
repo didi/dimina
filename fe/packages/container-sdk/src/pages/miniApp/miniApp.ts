@@ -307,7 +307,7 @@ export class MiniApp {
 	private readonly networkTasks = new Map<string, AbortController>()
 	/** 维护第三方扩展的持续订阅，key: `${module}_${event}`，value: unsubscribe 函数 */
 	_extSubscriptions: Map<string, (() => void) | null>
-	_windowResizeHandlers: Set<() => void>
+	private readonly windowResizeCallbacks = new Map<CallbackId, ApiCallback>()
 	_networkStatusHandlers: Map<CallbackId, () => void>
 	_wakeLockSentinel: WakeLockSentinelLike | null
 	_wakeLockRequest: Promise<void> | null
@@ -379,7 +379,6 @@ export class MiniApp {
 		})
 		this.webLocation = new WebLocation(this.el.ownerDocument, (id, data) => this.createCallbackFunction(id)?.(data))
 		this._extSubscriptions = new Map()
-		this._windowResizeHandlers = new Set()
 		this._networkStatusHandlers = new Map()
 		this._wakeLockSentinel = null
 		this._wakeLockRequest = null
@@ -2607,10 +2606,8 @@ export class MiniApp {
 			}
 		}
 		this._extSubscriptions.clear()
-		for (const handler of this._windowResizeHandlers) {
-			globalThis.removeEventListener?.('resize', handler)
-		}
-		this._windowResizeHandlers.clear()
+		globalThis.removeEventListener?.('resize', this.handleWindowResize)
+		this.windowResizeCallbacks.clear()
 		for (const handler of this._networkStatusHandlers.values()) {
 			globalThis.removeEventListener?.('online', handler)
 			globalThis.removeEventListener?.('offline', handler)
@@ -2884,26 +2881,25 @@ export class MiniApp {
 	}
 
 	onWindowResize(opts: { success?: CallbackId } = {}): void {
-		if (this.parent?.shell?.fixedViewport) return
-
 		const onResize = this.createCallbackFunction(opts.success)
-		if (!onResize || !globalThis.addEventListener) {
-			return
-		}
+		if (!onResize) return
 
-		const handler = () => {
-			const snapshot = this.getHostEnvSnapshot()
-			const { windowWidth, windowHeight, deviceOrientation = 'portrait' } = snapshot.systemInfo
-			const bridgeId = this.parent?.shell?.useLayoutGeometry ? this.navigator.top?.id : undefined
-			this.jscore.postMessage({ type: 'hostEnvUpdate', body: bridgeId ? { ...snapshot, bridgeId } : snapshot })
-			onResize({
-				size: { windowWidth, windowHeight },
-				deviceOrientation,
-			})
+		this.windowResizeCallbacks.set(opts.success, onResize)
+		// Scaled hosts report logical changes through notifyViewportChange.
+		if (!this.parent?.shell?.fixedViewport) globalThis.addEventListener?.('resize', this.handleWindowResize)
+	}
+
+	private handleWindowResize = (): void => {
+		const snapshot = this.getHostEnvSnapshot()
+		const bridgeId = this.parent?.shell?.useLayoutGeometry ? this.navigator.top?.id : undefined
+		this.jscore.postMessage({ type: 'hostEnvUpdate', body: bridgeId ? { ...snapshot, bridgeId } : snapshot })
+		this.emitWindowResize(snapshot.systemInfo)
+	}
+
+	private emitWindowResize({ windowWidth, windowHeight, deviceOrientation }: ReturnType<MiniApp['getSystemInfoSync']>): void {
+		for (const onResize of this.windowResizeCallbacks.values()) {
+			onResize({ size: { windowWidth, windowHeight }, deviceOrientation })
 		}
-		this._windowResizeHandlers ??= new Set()
-		this._windowResizeHandlers.add(handler)
-		globalThis.addEventListener('resize', handler)
 	}
 
 	getMenuButtonBoundingClientRect() {
@@ -2945,7 +2941,7 @@ export class MiniApp {
 
 	/** Hosts call this after their viewport changes; update sync snapshots before page callbacks. */
 	notifyViewportChange(): void {
-		if (this._destroyed || this.parent?.shell?.fixedViewport) return
+		if (this._destroyed) return
 		const useLayoutGeometry = this.parent?.shell?.useLayoutGeometry
 		const activeBridge = this.navigator.top
 		const activeHostEnv = this.getHostEnvSnapshot()
@@ -2953,6 +2949,7 @@ export class MiniApp {
 			type: 'hostEnvUpdate',
 			body: useLayoutGeometry ? { ...activeHostEnv, bridgeId: activeBridge?.id } : activeHostEnv,
 		})
+		if (this.parent?.shell?.fixedViewport) this.emitWindowResize(activeHostEnv.systemInfo)
 		for (const bridge of new Set([...this.navigator.getStack(), ...this.navigator.getTabBridges()])) {
 			if (bridge.destroyed) continue
 			// Cached tabs with display:none have no layout to measure until the next pageShow.
@@ -3067,11 +3064,13 @@ export class MiniApp {
 		// switchTab can hide the iframe before Service's onHide sends its async query.
 		const lastViewport = page?.lastViewport
 		const width = viewportWidth || lastViewport?.width || this.el.clientWidth || 375
-		const height = viewportHeight || lastViewport?.height || this.el.clientHeight || 667
+		// A laid-out page can have zero height when the bars occupy the entire window.
+		const hasLayout = useLayoutGeometry && viewport && viewport.clientWidth > 0
+		const height = hasLayout ? viewport.clientHeight : viewportHeight || lastViewport?.height || this.el.clientHeight || 667
 		const statusBarHeight = this._getStatusBarRect().height || 0
 		const screenWidth = useLayoutGeometry ? this.el.clientWidth || width : width
 		const screenHeight = useLayoutGeometry ? this.el.clientHeight || height : height
-		const viewportTop = viewportHeight ? viewport?.offsetTop : lastViewport?.top
+		const viewportTop = hasLayout || viewportHeight ? viewport?.offsetTop : lastViewport?.top
 		const safeAreaTop = useLayoutGeometry
 			? Math.min(screenHeight, Math.max(statusBarHeight, viewportTop ?? 0))
 			: statusBarHeight

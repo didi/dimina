@@ -8,8 +8,9 @@ Page({
 			this.setData({ gridHeight: height })
 		}).exec()
 	},
-	onResize() {
+	onResize({ size }) {
 		this.pageResizes++
+		this.setData({ report: JSON.stringify({ size }) })
 	},
 	inspect() {
 		wx.createSelectorQuery().select('#grid').boundingClientRect(({ height }) => {

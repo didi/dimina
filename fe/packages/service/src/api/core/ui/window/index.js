@@ -8,6 +8,7 @@ export function onWindowResize(listener) {
 	if (listener) {
 		invokeAPI('onWindowResize', {
 			success: listener,
+			keep: true,
 		})
 	}
 }

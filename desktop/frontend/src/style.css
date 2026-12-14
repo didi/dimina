@@ -61,10 +61,11 @@ button {
 	overflow:hidden;
 }
 .runtime--fixed {
-	inset:50% auto auto 50%;
+	inset:0 auto auto 0;
 	width:var(--desktop-viewport-width);
 	height:var(--desktop-viewport-height);
-	transform:translate(-50%,-50%) scale(var(--desktop-viewport-scale,1));
+	transform-origin:top left;
+	transform:scale(var(--desktop-viewport-scale,1));
 	clip-path:inset(0);
 }
 .desktop-window-drag-region {

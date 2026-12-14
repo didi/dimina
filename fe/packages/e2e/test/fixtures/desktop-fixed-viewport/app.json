@@ -1,5 +1,5 @@
 {
-  "pages": ["pages/grid/index", "pages/other/index"],
+  "pages": ["pages/grid/index", "pages/other/index", "pages/fit/index"],
   "tabBar": {
     "list": [
       { "pagePath": "pages/grid/index", "text": "Grid" },

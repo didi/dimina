@@ -36,26 +36,46 @@ async function inspectGrid(frame, count) {
 	}), report)
 }
 
-test('scales a fixed desktop viewport without reflowing its rpx grid or notifying resize listeners', async () => {
-	await withMiniProgram({ ...desktopOptions, projectRoot: fixedViewportProject }, async ({ page, currentPage }) => {
+test('keeps the rpx grid and tab bar at their logical size while scaling the desktop window', async () => {
+	const contextOptions = { viewport: { width: 414, height: 736 } }
+	await withMiniProgram({ ...desktopOptions, projectRoot: fixedViewportProject, contextOptions }, async ({ page, currentPage }) => {
 		const initial = await inspectGrid(currentPage(), 1)
 		assert.equal(initial.boxHeight, initial.gridHeight)
 		assert.ok(initial.gridHeight > 0)
+		const tabBar = page.locator('.dimina-mini-app__tabbar')
+		const tabBarHeight = await tabBar.evaluate(element => element.offsetHeight)
+		assert.ok(tabBarHeight > 0)
 		const resizedWindows = [
+			{ width: 360, height: 640 },
 			{ width: 414, height: 780 },
 			{ width: 360, height: 840 },
 			{ width: 640, height: 620 },
 		]
+		let windowHeight
 		for (const [index, resizedWindow] of resizedWindows.entries()) {
 			await page.setViewportSize(resizedWindow)
+			const scale = resizedWindow.width / 414
+			const screenHeight = Math.round(resizedWindow.height / scale)
+			windowHeight = screenHeight - initial.safeArea.top - tabBarHeight
+			// The first resize preserves the aspect ratio and only changes the scale.
+			if (index === 0) {
+				await page.waitForFunction(width => Math.abs(document.getElementById('root').getBoundingClientRect().width - width) < 0.05, resizedWindow.width)
+			}
+			else {
+				const event = await readReport(currentPage(), '#grid-report', /"size":/)
+				assert.deepEqual(event.size, { windowWidth: 414, windowHeight })
+			}
 			const resized = await inspectGrid(currentPage(), index + 2)
 			assert.equal(resized.gridHeight, resized.boxHeight, 'the once-measured box still fits its rpx grid')
-			assert.deepEqual(resized, initial)
-			const scale = Math.min(resizedWindow.width / 414, resizedWindow.height / 736)
+			assert.deepEqual(resized, {
+				...initial, screenHeight, windowHeight, innerHeight: windowHeight,
+				safeArea: { ...initial.safeArea, bottom: screenHeight, height: screenHeight - initial.safeArea.top },
+				pageResizes: index, windowResizes: index,
+			})
 			const bounds = await page.locator(webviewFrame).boundingBox()
-			assert.ok(Math.abs(bounds.width - scale * 414) < 0.05)
-			assert.ok(Math.abs(bounds.height - scale * initial.innerHeight) < 0.05)
-			assert.ok(Math.abs(bounds.x - (resizedWindow.width - bounds.width) / 2) < 0.05)
+			assert.ok(Math.abs(bounds.width - resizedWindow.width) < 0.05)
+			assert.ok(Math.abs(bounds.height / scale - windowHeight) <= 0.5)
+			assert.ok(Math.abs(bounds.x) < 0.05)
 			const strip = await page.locator('.desktop-window-drag-region').boundingBox()
 			const appRegion = await page.evaluate(({ x, y, width, height }) => {
 				const target = document.elementFromPoint(x + width / 2, y + height / 2)
@@ -74,37 +94,78 @@ test('scales a fixed desktop viewport without reflowing its rpx grid or notifyin
 		assert.equal(initial.pageResizes, 0)
 		assert.equal(initial.windowResizes, 0)
 
-		const tabBar = page.locator('.dimina-mini-app__tabbar')
-		const tabBarHeight = await tabBar.evaluate(element => element.offsetHeight)
-		assert.ok(tabBarHeight > 0)
 		assert.equal(initial.windowHeight, initial.screenHeight - initial.safeArea.top - tabBarHeight)
 		await tabBar.getByText('Other', { exact: true }).click()
 		await currentPage().getByText('Other tab').waitFor()
-		assert.equal(await currentPage().locator('body').evaluate(() => window.innerHeight), initial.windowHeight)
+		assert.equal(await currentPage().locator('body').evaluate(() => window.innerHeight), windowHeight)
 		await tabBar.getByText('Grid', { exact: true }).click()
 		const inspectButton = currentPage().getByRole('button', { name: 'Inspect grid' })
-		assert.equal(await inspectButton.evaluate(() => window.innerHeight), initial.windowHeight)
+		assert.equal(await inspectButton.evaluate(() => window.innerHeight), windowHeight)
 
 		await page.setViewportSize({ width: 414, height: 1000 })
-		await page.waitForFunction(height => document.getElementById('root').getBoundingClientRect().height === height, initial.screenHeight)
+		await page.waitForFunction(() => document.getElementById('root').clientHeight === 1000)
 		const menu = page.locator('.dimina-mini-app-menu')
 		const readStage = () => menu.evaluate((element) => {
 			const stage = document.getElementById('root')
-			const { left, right, bottom, top } = stage.getBoundingClientRect()
+			const { top } = stage.getBoundingClientRect()
 			return {
 				top,
 				scrollTop: stage.scrollTop,
 				appTop: element.closest('.dimina-mini-app').getBoundingClientRect().top,
-				hitsMenuInGutter: element.contains(document.elementFromPoint((left + right) / 2, bottom + 20)),
+				hitsClosedMenu: element.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 1)),
 			}
 		})
 		await inspectButton.focus()
 		const stage = await readStage()
-		assert.equal(stage.hitsMenuInGutter, false, 'the closed capsule menu does not receive hits in the letterbox')
+		assert.equal(stage.hitsClosedMenu, false)
 		await page.keyboard.press('Tab')
 		assert.deepEqual(await readStage(), stage, 'Tab does not shift the fixed stage')
 		await page.locator('.dimina-mini-app-navigation__actions-variable').click()
 		await menu.getByRole('button', { name: '取消' }).click()
+	})
+})
+
+test('fits a desktop mini program to the window width and resizes its logical height', async () => {
+	const sizes = [
+		{ width: 508, height: 660 },
+		{ width: 900, height: 736 },
+		{ width: 414, height: 736 },
+		{ width: 414, height: 1000 },
+		{ width: 360, height: 840 },
+		{ width: 2760, height: 400 }, // The navigation area takes the entire logical height.
+		{ width: 508, height: 660 },
+	]
+	await withMiniProgram({
+		...desktopOptions,
+		projectRoot: fixedViewportProject,
+		pagePath: 'pages/fit/index',
+		contextOptions: { viewport: sizes[0] },
+	}, async ({ page }) => {
+		// A zero-height frame is still attached and must receive the next resize.
+		const frame = page.frameLocator(webviewFrame)
+		for (const [i, { width, height }] of sizes.entries()) {
+			const scale = width / 414
+			const screenHeight = Math.round(height / scale)
+			const windowHeight = Math.max(0, screenHeight - 64)
+			const size = { windowWidth: 414, windowHeight }
+			if (i) await page.setViewportSize({ width, height })
+			const report = await readReport(frame, '#report', i ? new RegExp(`"screenHeight":${screenHeight},`) : /"viewport":/)
+			assert.deepEqual(report, {
+				...size, screenWidth: 414, screenHeight, menuWidth: 80,
+				viewport: { width: 414, height: windowHeight },
+				...(i && { size }),
+			})
+			if (i) assert.deepEqual(await readReport(frame, '#window-resize', new RegExp(`"windowHeight":${windowHeight}\\b`)), size)
+			const stage = await page.locator('#root').boundingBox()
+			assert.ok(Math.abs(stage.width - width) < 0.05 && Math.abs(stage.height - height) < 0.05)
+			if (!windowHeight) continue
+			const right = await frame.locator('#right').boundingBox()
+			const bottom = await frame.locator('#bottom').boundingBox()
+			assert.ok(Math.abs(right.x + right.width - width) < 0.05)
+			assert.ok(Math.abs(right.height / scale - windowHeight) < 1)
+			assert.ok(Math.abs(bottom.y + bottom.height - height) < 1)
+			assert.ok(Math.abs(bottom.height / scale - 55) < 0.05)
+		}
 	})
 })
 

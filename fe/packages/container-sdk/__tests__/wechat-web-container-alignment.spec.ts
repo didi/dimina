@@ -26,7 +26,6 @@ function createBareMiniApp() {
 	app.tabBarApiVisible = true
 	app.customTabBar = false
 	app._alertBeforeUnloadMessages = new Map()
-	app.callbacks = new Map()
 	const callbackEvents: Array<{ id: string, data: unknown }> = []
 	app.jscore = {
 		postMessage: vi.fn((msg: { type: string, body?: { id?: string, args?: unknown } }) => {
@@ -50,11 +49,10 @@ function createBareMiniApp() {
 	app.appInfo = { appId: 'wx-test', scene: 1001 } as unknown as MiniAppType['appInfo']
 	app.parent = {
 		updateStatusBarColor: vi.fn(),
+		syncUrl: vi.fn(),
 		getActiveView: () => app,
 		isSleeping: false,
 	} as unknown as MiniAppType['parent']
-	app.safeSyncUrl = vi.fn()
-	app.isPresentedTop = () => true
 	return { app, callbackEvents }
 }
 
