@@ -1,0 +1,27 @@
+fe/packages/e2e/test/smoke.test.js
+  65562e4df7d4f319 25-62
+scripts/tests/test_ios_jssdk.py
+  65562e4df7d4f319 1-27
+harmony/scripts/check-core-publication.py
+  65562e4df7d4f319 22-29,31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "841a33844572bfbdc3f72ef5df7345dd12997392",
+  "prompts": {
+    "65562e4df7d4f319": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2735d-9902-7f73-b564-f85f9bb2ce72",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 926,
+      "total_deletions": 1,
+      "accepted_lines": 2035,
+      "overriden_lines": 13
+    }
+  }
+}
