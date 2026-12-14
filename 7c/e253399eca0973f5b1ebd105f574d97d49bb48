@@ -1,0 +1,33 @@
+fe/packages/components/__tests__/style-directive.spec.js
+  65562e4df7d4f319 6,10-56
+shared/jssdk/config.json
+  65562e4df7d4f319 2-3
+fe/packages/service/__tests__/native-web-view-event.spec.js
+  65562e4df7d4f319 79-97
+fe/packages/render/__tests__/wxml-tree-integration.spec.js
+  65562e4df7d4f319 169-259
+fe/packages/render/src/core/runtime.js
+  65562e4df7d4f319 725,801,856-857,1364-1366,1368,1372-1374,1376-1384,1399-1403
+fe/packages/render/src/core/rendered-wxml-tree.js
+  65562e4df7d4f319 1,4-5,26-85,91,93,95,103,112,115-116,119-120,128-139,142,144-148,151,154-187,189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "7ce253399eca0973f5b1ebd105f574d97d49bb48",
+  "prompts": {
+    "65562e4df7d4f319": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2735d-9902-7f73-b564-f85f9bb2ce72",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1225,
+      "total_deletions": 124,
+      "accepted_lines": 1444,
+      "overriden_lines": 3
+    }
+  }
+}
