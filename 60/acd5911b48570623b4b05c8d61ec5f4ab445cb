@@ -1,0 +1,79 @@
+iOS/dimina/DiminaKit/Bundle/DMPResourceManager.swift
+  65562e4df7d4f319 10,17,21,28-30,59-62,80-99,114-120,124,133-134,183-187,189-192,195-225,227,229-235,237-238,240-252,256
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/NativeComponentHost.kt
+  65562e4df7d4f319 600-603,616-617
+iOS/README.md
+  65562e4df7d4f319 64-66
+iOS/DiminaKitTests/DMPFileSystemCacheTests.swift
+  65562e4df7d4f319 3,32,51,61-112
+fe/packages/container-sdk/src/core/jscore.ts
+  65562e4df7d4f319 95-101
+shared/README.md
+  65562e4df7d4f319 21
+fe/packages/compiler/src/common/compatibility-reference.js
+  65562e4df7d4f319 137-138,415,447
+fe/packages/container-sdk/src/pages/miniApp/miniApp.ts
+  65562e4df7d4f319 2609,2891-2894
+fe/packages/e2e/test/fixtures/desktop-geometry/pages/detail/index.js
+  65562e4df7d4f319 7,12-14
+shared/jssdk/config.json
+  65562e4df7d4f319 2-10
+fe/scripts/generate-sdk.js
+  65562e4df7d4f319 39,48,63,95-97,102,112
+fe/packages/container-sdk/__tests__/system-info-viewport.spec.ts
+  65562e4df7d4f319 59-102
+fe/packages/e2e/test/desktop-geometry.test.js
+  65562e4df7d4f319 172-216
+desktop/frontend/src/index.js
+  65562e4df7d4f319 180-181
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/RenderMessageQueue.kt
+  65562e4df7d4f319 1-82
+scripts/tests/test_ios_jssdk.py
+  65562e4df7d4f319 7,14-22
+android/dimina/src/test/java/com/didi/dimina/ui/view/RenderMessageQueueTest.kt
+  65562e4df7d4f319 1-94
+fe/packages/render/src/core/rendered-wxml-tree.js
+  65562e4df7d4f319 49-53,57-58
+iOS/diminaTests/DMPRemoteUpdateManagerTests.swift
+  65562e4df7d4f319 51-102
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/RenderFrameBridge.kt
+  65562e4df7d4f319 31-33,39,61-62
+fe/packages/service/src/core/safe-callback.js
+  65562e4df7d4f319 7-10,44,46-47,59-60
+fe/packages/render/__tests__/wxml-tree-integration.spec.js
+  65562e4df7d4f319 227-277
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/MiniProgramWebView.kt
+  65562e4df7d4f319 13
+docs/API-Reference.md
+  65562e4df7d4f319 240,340-341
+fe/packages/render/src/core/runtime.js
+  65562e4df7d4f319 2041-2045
+fe/packages/service/src/api/core/ui/window/index.js
+  65562e4df7d4f319 1-10,17-21,23-35
+docs/MiniProgram-Integration.md
+  65562e4df7d4f319 75
+fe/packages/e2e/test/fixtures/desktop-geometry/app.js
+  65562e4df7d4f319 1-8
+fe/packages/service/__tests__/api-common.spec.js
+  65562e4df7d4f319 35-97
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "60acd5911b48570623b4b05c8d61ec5f4ab445cb",
+  "prompts": {
+    "65562e4df7d4f319": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2735d-9902-7f73-b564-f85f9bb2ce72",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 3172,
+      "total_deletions": 1199,
+      "accepted_lines": 4724,
+      "overriden_lines": 0
+    }
+  }
+}
