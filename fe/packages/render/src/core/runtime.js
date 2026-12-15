@@ -1606,10 +1606,12 @@ class Runtime {
 
 					const pendingAssignments = []
 					const assignmentRevision = shallowRef()
+					const serviceSyncedProperties = new Set()
 					const bindingDirective = vueInstance.appContext.directives['c-prop-bindings']
 					const vnodeBinding = vueInstance.vnode.dirs?.find(binding => binding.dir === bindingDirective)
 					const registerAssignments = bindings => that.registerPropertyAssignments(
 						ownerId, moduleId, module.propertySchemas, bindings, (assignment) => {
+							for (const name of assignment.names) serviceSyncedProperties.delete(name)
 							if (assignment.replay && pendingAssignments.length === 0) {
 								const updates = Object.fromEntries(assignment.values)
 								previousNormalizedProps = { ...previousNormalizedProps, ...updates }
@@ -1619,6 +1621,10 @@ class Runtime {
 								pendingAssignments.push(assignment)
 								triggerRef(assignmentRevision)
 							}
+						},
+						(names) => {
+							for (const name of names) serviceSyncedProperties.add(name)
+							triggerRef(assignmentRevision)
 						},
 					)
 					let unregisterAssignments = registerAssignments(vnodeBinding?.value)
@@ -1729,10 +1735,15 @@ class Runtime {
 					watch(
 						[propertySnapshots, assignmentRevision],
 						([{ values: newProps, reactiveNames }]) => {
+							const syncedProperties = new Set(serviceSyncedProperties)
+							serviceSyncedProperties.clear()
 							const assignments = pendingAssignments.splice(0)
 							const groups = assignments.map(() => ({ data: {}, assigned: new Set() }))
 							const latest = groups.at(-1) || { data: {} }
 							for (const [name, value] of Object.entries(newProps)) {
+								// Service has already sent the filtered value in this batch.
+								// Keep that data and do not echo the raw parent property back.
+								if (syncedProperties.has(name)) continue
 								const previous = previousNormalizedProps[name]
 								// A new snapshot represents an object assignment, even when its contents are equal.
 								const changed = reactiveNames.has(name) ? value !== previous : !deepEqual(value, previous)
@@ -1870,7 +1881,7 @@ class Runtime {
 		this.schedulePageReRender()
 	}
 
-	registerPropertyAssignments(ownerId, moduleId, schemas, bindings, notify) {
+	registerPropertyAssignments(ownerId, moduleId, schemas, bindings, notify, onServiceSynced) {
 		if (!bindings || !schemas) return
 		const ownerBindings = this.propertyAssignments.get(ownerId) || new Map()
 		const registrations = []
@@ -1910,7 +1921,7 @@ class Runtime {
 					entries = new PropertyBindingBucket()
 					ownerBindings.set(path[0], entries)
 				}
-				const entry = { moduleId, prop, path, readPath, binding, schema: schemas[prop], registrationOrder, notify: notifyInTemplateOrder }
+				const entry = { moduleId, prop, path, readPath, binding, schema: schemas[prop], registrationOrder, notify: notifyInTemplateOrder, onServiceSynced }
 				entries.add(entry)
 				registrations.push(entry)
 			}
@@ -1933,14 +1944,23 @@ class Runtime {
 		const ownerBindings = this.propertyAssignments.get(ownerId)
 		if (!ownerBindings) return
 		let affected
+		let serviceSynced
 		let resolvedBindings
 		let keyIndexes
 		for (const path of paths) {
 			const bucket = ownerBindings.get(path[0])
 			if (!bucket) continue
 			for (const entry of bucket.candidates(path)) {
-				const { moduleId, prop, notify, binding } = entry
-				if (synced?.[moduleId]?.includes(prop)) continue
+				const { moduleId, prop, notify, binding, onServiceSynced } = entry
+				if (synced?.[moduleId]?.includes(prop)) {
+					if (onServiceSynced) {
+						serviceSynced ||= new Map()
+						const names = serviceSynced.get(onServiceSynced) || new Set()
+						names.add(prop)
+						serviceSynced.set(onServiceSynced, names)
+					}
+					continue
+				}
 				let resolved
 				if (binding.renderOnly) {
 					resolvedBindings ||= new Map()
@@ -1975,6 +1995,7 @@ class Runtime {
 				match.entries.set(prop, { entry, resolved })
 			}
 		}
+		for (const [notify, names] of serviceSynced || []) notify([...names])
 		if (!affected) return
 		const ordered = [...affected.values()]
 		const groupOrders = new Map()

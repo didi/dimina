@@ -576,3 +576,49 @@ it('writes model values back to the owning page and component in Service', async
 		expect(component.data.name).toBe('component edited')
 	})
 })
+
+
+async function openSyncedJsonProbe(name, filter) {
+	const pagePath = `pages/${name}/index`
+	const componentPath = `/components/${name}/index`
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { 'type-probe': componentPath } }))
+	write(pagePath + '.wxml', '<type-probe id="typed" payload="{{asObject ? {} : []}}"/>')
+	write(pagePath + '.js', 'Page({data:{asObject:true}})')
+	write(componentPath + '.json', '{"component":true}')
+	write(componentPath + '.wxml', '<view><text id="kind">{{payload.items ? "normalized" : payload.length === undefined ? "object" : "array"}}</text></view>')
+	write(componentPath + '.js', `Component({properties:{payload:{
+		type: Object,
+		${filter}
+		observer(value) {
+			this.kinds = this.kinds || []
+			this.kinds.push(Array.isArray(value) ? 'array' : 'object')
+		}
+	}}})`)
+	const page = await openPage(pagePath, name, [componentPath])
+	const child = page.selectComponent('#typed')
+	expect(page.__childPropsBindings__[child.__id__].payload.renderOnly).toBeFalsy()
+	expect(document.getElementById('kind')?.textContent).toBe('object')
+	child.kinds = []
+	return { page, child }
+}
+
+it('keeps the filtered child value when a synced JSON binding changes type', async () => {
+	const { page, child } = await openSyncedJsonProbe('json-filter',
+		'filter(value) { return Array.isArray(value) ? { items: value } : value },')
+	await new Promise(resolve => page.setData({ asObject: false }, resolve))
+	expect(child.data.payload).toEqual({ items: [] })
+	expect(document.getElementById('kind')?.textContent).toBe('normalized')
+})
+
+it.each([false, true])('ignores a stale JSON echo after two synced updates (filter: %s)', async (filtered) => {
+	const { page, child } = await openSyncedJsonProbe(`json-echo-${filtered}`,
+		filtered ? 'filter(value) { return value },' : '')
+	page.setData({ asObject: false })
+	expect(child.kinds).toEqual(['array'])
+	// Flush the first Service batch without waiting for its Render response.
+	await Promise.resolve()
+	await new Promise(resolve => page.setData({ asObject: true }, resolve))
+	expect(document.getElementById('kind')?.textContent).toBe('object')
+	expect.soft(child.data.payload).toEqual({})
+	expect(child.kinds).toEqual(['array', 'object'])
+})
