@@ -61,6 +61,15 @@ describe('mini-program property semantics', () => {
 		expect(resolvePropertyValue(normalizePropertyDefinition(Array), arraySubclass)).toBe(arraySubclass)
 	})
 
+	it.each([Object, null])('preserves array and object values for the %s property type', (type) => {
+		const schema = normalizePropertyDefinition(type)
+		const arrayValue = []
+		const objectValue = {}
+
+		expect(resolvePropertyValue(schema, arrayValue)).toBe(arrayValue)
+		expect(resolvePropertyValue(schema, objectValue)).toBe(objectValue)
+	})
+
 	it('accepts native arrays passed from another JavaScript realm', () => {
 		const foreignArray = runInNewContext('[{ title: "首页" }]')
 

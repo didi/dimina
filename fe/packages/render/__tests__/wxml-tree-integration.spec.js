@@ -105,6 +105,49 @@ async function openPage(pagePath, bridgeId, componentPaths) {
 	return service.getPageInstance(bridgeId)
 }
 
+it.each([
+	['Object', false],
+	['Object', true],
+	['generic', false],
+	['generic', true],
+])('updates the JSON type of a stable-key %s property in a loop (initial object: %s)', async (schema, initialAsObject) => {
+	const pagePath = `pages/json-type/${schema}-${initialAsObject}/index`
+	const componentPath = `/components/json-type/${schema}-${initialAsObject}/index`
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { 'type-probe': componentPath } }))
+	write(pagePath + '.wxml', '<type-probe wx:for="{{rows}}" wx:key="id" id="typed" payload="{{item.asObject ? {} : []}}"/>')
+	write(pagePath + '.js', `Page({data:{rows:[{id:'stable',asObject:${initialAsObject}}]}})`)
+	write(componentPath + '.json', '{"component":true}')
+	write(componentPath + '.wxml', '<view><text id="json-type">{{payload == null ? "unset" : payload.length === undefined ? "object" : "array"}}</text></view>')
+	write(componentPath + '.js', `Component({properties:{payload:{type:${schema === 'Object' ? 'Object' : 'null'},observer(value){
+		this.__jsonKinds = this.__jsonKinds || []
+		this.__jsonKinds.push(Array.isArray(value) ? 'array' : 'object')
+	}}}})`)
+	const page = await openPage(pagePath, `json-type-${schema}-${initialAsObject}`, [componentPath])
+	const component = page.selectComponent('#typed')
+	const initialKind = initialAsObject ? 'object' : 'array'
+	await vi.waitFor(() => expect(document.getElementById('json-type')?.textContent).toBe(initialKind))
+	expect(Array.isArray(component.data.payload)).toBe(!initialAsObject)
+	expect(page.__childPropsBindings__[component.__id__].payload.renderOnly).toBe(true)
+	const initialObservers = component.__jsonKinds.slice()
+	const publish = window.DiminaRenderBridge.publish
+	publish.mockClear()
+
+	const expectedKind = initialAsObject ? 'array' : 'object'
+	await new Promise(resolve => page.setData({ 'rows[0].asObject': !initialAsObject }, resolve))
+	expect(page.selectComponent('#typed')).toBe(component)
+	expect(Array.isArray(component.data.payload)).toBe(initialAsObject)
+	expect(component.data.payload).toEqual(initialAsObject ? [] : {})
+	expect(document.getElementById('json-type')?.textContent).toBe(expectedKind)
+	expect(component.__jsonKinds).toEqual([...initialObservers, expectedKind])
+	const updates = publish.mock.calls.map(([payload]) => JSON.parse(payload))
+		.filter(message => message.type === 't' && message.body.moduleId === component.__id__ && message.body.methodName === 'tO')
+	expect(updates).toHaveLength(1)
+	expect(updates[0].body.event).toEqual({ payload: initialAsObject ? [] : {} })
+
+	await new Promise(resolve => page.setData({ 'rows[0].asObject': !initialAsObject }, resolve))
+	expect(component.__jsonKinds).toEqual([...initialObservers, expectedKind])
+})
+
 it('uses the committed WXML tree across rendering, sync Service queries and layout queries', async () => {
 	globalThis.__wxmlEventLog = []
 	const pagePath = 'pages/wxml-tree/index'
@@ -532,4 +575,50 @@ it('writes model values back to the owning page and component in Service', async
 		expect(page.data.form.name).toBe('page edited')
 		expect(component.data.name).toBe('component edited')
 	})
+})
+
+
+async function openSyncedJsonProbe(name, filter) {
+	const pagePath = `pages/${name}/index`
+	const componentPath = `/components/${name}/index`
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { 'type-probe': componentPath } }))
+	write(pagePath + '.wxml', '<type-probe id="typed" payload="{{asObject ? {} : []}}"/>')
+	write(pagePath + '.js', 'Page({data:{asObject:true}})')
+	write(componentPath + '.json', '{"component":true}')
+	write(componentPath + '.wxml', '<view><text id="kind">{{payload.items ? "normalized" : payload.length === undefined ? "object" : "array"}}</text></view>')
+	write(componentPath + '.js', `Component({properties:{payload:{
+		type: Object,
+		${filter}
+		observer(value) {
+			this.kinds = this.kinds || []
+			this.kinds.push(Array.isArray(value) ? 'array' : 'object')
+		}
+	}}})`)
+	const page = await openPage(pagePath, name, [componentPath])
+	const child = page.selectComponent('#typed')
+	expect(page.__childPropsBindings__[child.__id__].payload.renderOnly).toBeFalsy()
+	expect(document.getElementById('kind')?.textContent).toBe('object')
+	child.kinds = []
+	return { page, child }
+}
+
+it('keeps the filtered child value when a synced JSON binding changes type', async () => {
+	const { page, child } = await openSyncedJsonProbe('json-filter',
+		'filter(value) { return Array.isArray(value) ? { items: value } : value },')
+	await new Promise(resolve => page.setData({ asObject: false }, resolve))
+	expect(child.data.payload).toEqual({ items: [] })
+	expect(document.getElementById('kind')?.textContent).toBe('normalized')
+})
+
+it.each([false, true])('ignores a stale JSON echo after two synced updates (filter: %s)', async (filtered) => {
+	const { page, child } = await openSyncedJsonProbe(`json-echo-${filtered}`,
+		filtered ? 'filter(value) { return value },' : '')
+	page.setData({ asObject: false })
+	expect(child.kinds).toEqual(['array'])
+	// Flush the first Service batch without waiting for its Render response.
+	await Promise.resolve()
+	await new Promise(resolve => page.setData({ asObject: true }, resolve))
+	expect(document.getElementById('kind')?.textContent).toBe('object')
+	expect.soft(child.data.payload).toEqual({})
+	expect(child.kinds).toEqual(['array', 'object'])
 })
