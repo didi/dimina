@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { camelCaseToUnderscore, get, parsePath, set, toCamelCase, transformRpx } from '../src/core/utils'
+import { camelCaseToUnderscore, deepEqual, get, parsePath, set, toCamelCase, transformRpx } from '../src/core/utils'
+
+describe('JSON value equality', () => {
+	it.each([
+		['empty values', [], {}],
+		['matching enumerable values', [1], { 0: 1 }],
+		['nested values', { payload: [] }, { payload: {} }],
+	])('distinguishes arrays from objects with %s', (_name, arrayValue, objectValue) => {
+		expect(deepEqual(arrayValue, objectValue)).toBe(false)
+		expect(deepEqual(objectValue, arrayValue)).toBe(false)
+	})
+
+	it('keeps equal JSON arrays and objects equal', () => {
+		expect(deepEqual([], [])).toBe(true)
+		expect(deepEqual({}, {})).toBe(true)
+		expect(deepEqual({ payload: [1, { label: 'same' }] }, { payload: [1, { label: 'same' }] })).toBe(true)
+		expect(deepEqual([1, 2], [1, 3])).toBe(false)
+	})
+})
 
 describe('自定义数据转换', () => {
 	it('连字符写法会转换成驼峰写法', () => {
