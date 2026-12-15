@@ -1,5 +1,21 @@
 # Changelog
 
+## [v1.9.4-beta.2] 2026-12-15
+
+### 新增
+
+- Android 的 `web-view` 支持双指缩放网页，默认隐藏屏幕上的缩放按钮（#437）。
+
+### 修复
+
+- 修复 Android 复用小程序、以不同参数重新进入同一路径时，`App.onShow` 中通过 `wx.nextTick` 发起的 `wx.request` 偶尔未发出且没有回调的问题（#438）。
+- 修复从子页返回后，父页重载期间的请求仍可能发往已关闭子页的问题（#438）。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.4-beta.2`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 编译器为 `1.4.2`，移动端内置 JSSDK 为 `1.0.106`（`versionCode 107`）。
+
 ## [v1.9.4-beta.1] 2026-12-14
 
 ### 优化
