@@ -443,6 +443,8 @@ class NativeComponentHost(
                 javaScriptCanOpenWindowsAutomatically = false
                 loadWithOverviewMode = true
                 useWideViewPort = true
+                builtInZoomControls = true
+                displayZoomControls = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 userAgentString = "$userAgentString dimina miniProgram"
             }

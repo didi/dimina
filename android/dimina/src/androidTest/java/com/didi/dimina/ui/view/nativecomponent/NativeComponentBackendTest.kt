@@ -25,6 +25,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 class BackendTestActivity : Activity() {
     lateinit var layer: FrameLayout
@@ -435,7 +436,7 @@ class NativeComponentBackendTest {
                 backend.updateLayout("map", layout(activity).copy(clip = NativeComponentClip(30.0, 20.0, 180.0, 120.0)))
                 val density = activity.resources.displayMetrics.density
                 assertEquals(width, view.layoutParams.width)
-                assertEquals((30 * density).toInt(), view.clipBounds!!.left)
+                assertEquals((30 * density).roundToInt(), view.clipBounds!!.left)
                 backend.destroy()
                 // A contrasting native layer exposes a WebView that was accidentally left transparent.
                 activity.layer.setBackgroundColor(Color.BLUE)
