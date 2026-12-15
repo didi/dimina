@@ -1,7 +1,8 @@
-import { callback as callbackRegistry, isFunction, mayContainDataFunctionReferences } from '@dimina/common'
+import { callback as callbackRegistry, deepEqual, isFunction, mayContainDataFunctionReferences } from '@dimina/common'
 import { parseDataPath } from './data-update'
 import { encodeDataFunctions } from './data-function'
 import message from './message'
+import { isPureDataField } from './pure-data'
 import { invokeSafely } from './safe-callback'
 
 const queues = new Map()
@@ -13,12 +14,56 @@ function getQueue(bridgeId) {
 			scheduled: false,
 			updates: [],
 			byModuleId: new Map(),
+			pendingProps: new WeakMap(),
+			deferredProps: [],
 			callbackIds: [],
 			hasDataFunctions: false,
 		})
 	}
 
 	return queues.get(bridgeId)
+}
+
+// Don't let a synchronous write overtake an earlier Render assignment.
+// Only overlapping properties of this child need to wait for its acknowledgment.
+export function deferChildProperties(bridgeId, child, names, values, needsRender) {
+	const queue = getQueue(bridgeId)
+	let pending = queue.pendingProps.get(child)
+	if (!needsRender && !names.some(name => pending?.has(name))) return false
+	if (!pending) {
+		pending = new Map()
+		queue.pendingProps.set(child, pending)
+	}
+	for (const name of names) {
+		const filtered = child.hasPropertyFilter?.(name) && !isPureDataField(child.__info__.options?.pureDataPattern, name)
+		const entry = { child, name, filtered, value: filtered ? values[name] : undefined }
+		pending.set(name, entry)
+		queue.deferredProps.push(entry)
+	}
+	return true
+}
+
+// Render sends its property events before acknowledging the batch. An older
+// acknowledgment must never release or overwrite a more recent assignment.
+function afterPropertyUpdates(bridgeId, queue) {
+	const { deferredProps, pendingProps, callbackIds } = queue
+	if (!deferredProps.length) return callbackIds
+	return [callbackRegistry.store(() => {
+		let changed = false
+		for (const entry of deferredProps) {
+			const { child, name, filtered, value } = entry
+			const pending = pendingProps.get(child)
+			if (pending.get(name) !== entry) continue
+			pending.delete(name)
+			// Only Service can apply filters. Commit transformed values before
+			// releasing the original setData callbacks.
+			if (!filtered || child.__componentDetached__ || deepEqual(value, child.data[name])) continue
+			enqueueUpdate(bridgeId, child.__id__, { [name]: child.data[name] })
+			changed = true
+		}
+		if (changed) getQueue(bridgeId).callbackIds.push(...callbackIds)
+		else callbackIds.forEach(id => callbackRegistry.invoke(id))
+	})]
 }
 
 export function createUpdateCallback(ctx, callbacks) {
@@ -115,9 +160,10 @@ export function flushUpdates(bridgeId) {
 	}
 
 	const { updates, hasDataFunctions } = queue
-	const callbackIds = queue.callbackIds
+	const callbackIds = afterPropertyUpdates(bridgeId, queue)
 	queue.updates = []
 	queue.byModuleId = new Map()
+	queue.deferredProps = []
 	queue.callbackIds = []
 	queue.hasDataFunctions = false
 	queue.scheduled = false

@@ -622,3 +622,127 @@ it.each([false, true])('ignores a stale JSON echo after two synced updates (filt
 	expect.soft(child.data.payload).toEqual({})
 	expect(child.kinds).toEqual(['array', 'object'])
 })
+
+async function openMixedBindingProbe(name, { scalar = false, filter = '' } = {}) {
+	const pagePath = `pages/${name}/index`
+	const childPath = `/components/${name}/index`
+	const data = { value: scalar ? 1 : { n: 0 }, rows: [{ n: 0 }], idx: 0 }
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { 'test-probe': childPath } }))
+	write(pagePath + '.wxml', '<test-probe id="mixed" value="{{value}}" aux="{{rows[idx]}}"/>')
+	write(pagePath + '.js', `Page({ data: ${JSON.stringify(data)} })`)
+	write(childPath + '.json', '{"component":true}')
+	write(childPath + '.wxml', `<view><text id="value">{{${scalar ? 'value' : 'value.n'}}}</text><text id="aux">{{aux.n}}</text></view>`)
+	write(childPath + '.js', `Component({
+		properties: {
+			value: {
+				type: ${scalar ? 'Number' : 'Object'},
+				${filter}
+				observer(v) {
+					this.propLog = this.propLog || []
+					this.propLog.push(typeof v === 'number' ? v : v.n)
+				}
+			},
+			aux: Object
+		},
+		observers: {
+			value(v) {
+				this.dataLog = this.dataLog || []
+				this.dataLog.push(typeof v === 'number' ? v : v.n)
+			},
+			'value, aux'(value, aux) {
+				this.pairs = this.pairs || []
+				this.pairs.push([value, aux.n])
+			}
+		}
+	})`)
+	const page = await openPage(pagePath, name, [childPath])
+	const child = page.selectComponent('#mixed')
+	const bindings = page.__childPropsBindings__[child.__id__]
+	expect(bindings.value.renderOnly).toBeFalsy()
+	expect(bindings.aux.renderOnly).toBe(true)
+	child.propLog = []
+	child.dataLog = []
+	child.pairs = []
+	const update = changes => new Promise(resolve => page.setData(changes, resolve))
+	return { page, child, update }
+}
+
+it.each([false, true])('observes returning to a previously synced object in a mixed binding (filter: %s)', async (filtered) => {
+	const { child, update } = await openMixedBindingProbe(`mixed-echo-${filtered}`, {
+		filter: filtered ? 'filter(v) { return v },' : '',
+	})
+	await update({ value: { n: 1 } })
+	await update({ value: { n: 2 }, 'rows[0].n': 1 })
+	await update({ value: { n: 1 }, 'rows[0].n': 2 })
+
+	expect(document.getElementById('value')?.textContent).toBe('1')
+	expect(document.getElementById('aux')?.textContent).toBe('2')
+	expect.soft(child.data.value).toEqual({ n: 1 })
+	expect.soft(child.propLog).toEqual([1, 2, 1])
+	expect(child.dataLog).toEqual([1, 2, 1])
+})
+
+it('keeps both data observer calls for equal scalar assignments after a mixed update', async () => {
+	const { page, child, update } = await openMixedBindingProbe('mixed-scalar', { scalar: true })
+	page.setData({ value: 1, 'rows[0].n': 1 })
+	await update({ value: 1 })
+
+	expect(document.getElementById('aux')?.textContent).toBe('1')
+	expect(child.propLog).toEqual([])
+	expect(child.dataLog).toEqual([1, 1])
+})
+
+it('does not swallow a new equal object assignment delegated to Render', async () => {
+	const { child, update } = await openMixedBindingProbe('mixed-equal')
+	await update({ value: { n: 1 } })
+	await update({ value: { n: 1 }, 'rows[0].n': 1 })
+
+	expect(child.propLog).toEqual([1, 1])
+	expect(child.dataLog).toEqual([1, 1])
+})
+
+it('keeps changed scalar assignments in order and resumes synchronous updates in the next batch', async () => {
+	const { page, child, update } = await openMixedBindingProbe('mixed-order', { scalar: true })
+	page.setData({ value: 2, 'rows[0].n': 1 })
+	await update({ value: 3 })
+
+	expect.soft(child.dataLog).toEqual([2, 3])
+	expect.soft(child.propLog).toEqual([2, 3])
+	expect.soft(child.pairs).toEqual([[2, 1], [3, 1]])
+	expect(child.data.value).toBe(3)
+	expect(document.getElementById('value')?.textContent).toBe('3')
+	const next = update({ value: 4 })
+	expect(child.data.value).toBe(4)
+	await next
+	expect(child.dataLog).toEqual([2, 3, 4])
+})
+
+it.each([false, true])('commits the filtered value before both callbacks for overlapping writes (scalar: %s)', async (scalar) => {
+	const { page, child } = await openMixedBindingProbe(`mixed-filter-${scalar}`, {
+		scalar,
+		filter: scalar ? 'filter(v) { return v * 10 },' : 'filter(v) { return { n: v.n * 10 } },',
+	})
+	const calls = []
+	await new Promise(resolve => {
+		page.setData({ value: scalar ? 2 : { n: 2 }, 'rows[0].n': 1 }, () => {
+			calls.push(['first', document.getElementById('value')?.textContent])
+		})
+		page.setData({ value: scalar ? 3 : { n: 3 } }, () => {
+			calls.push(['second', document.getElementById('value')?.textContent])
+			resolve()
+		})
+	})
+	expect(child.data.value).toEqual(scalar ? 30 : { n: 30 })
+	expect(calls).toEqual([['first', '30'], ['second', '30']])
+	if (scalar) expect(child.dataLog).toEqual([20, 30])
+})
+
+it.each([false, true])('keeps an in-flight mixed assignment ahead of the next batch (scalar: %s)', async (scalar) => {
+	const { page, child, update } = await openMixedBindingProbe(`mixed-in-flight-${scalar}`, { scalar })
+	page.setData({ value: scalar ? 2 : { n: 2 }, 'rows[0].n': 1 })
+	await Promise.resolve()
+	await update({ value: scalar ? 3 : { n: 3 } })
+	expect.soft(child.dataLog).toEqual([2, 3])
+	expect(child.data.value).toEqual(scalar ? 3 : { n: 3 })
+	expect(document.getElementById('value')?.textContent).toBe('3')
+})

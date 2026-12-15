@@ -1,6 +1,7 @@
 import { filterRenderData } from './pure-data'
 import { camelCaseToUnderscore, cloneDeep, deepEqual, get, isFunction, isNil, normalizePropertyDefinition, propertyBindingPathMatches, propertyBindingPaths, toCamelCase } from '@dimina/common'
 import { invokeDataObservers, invokePropertyChanges, parseDataPath } from './data-update'
+import { deferChildProperties } from './update-queue'
 
 const queue = []
 let isFlushing = false
@@ -591,44 +592,41 @@ export function syncUpdateChildrenProps(parent, allInstances, changedData, chang
 		if (child?.__parentId__ !== parent.__id__) continue
 		const childProperties = child.__info__?.properties || {}
 		const updateData = {}
+		const affected = []
 		let needsRender = false
 		for (const [name, bindingInfo] of Object.entries(bindings)) {
 			const propName = Object.hasOwn(childProperties, name) ? name : toCamelCase(name)
 			if (!Object.hasOwn(childProperties, propName)) continue
 			if (bindingInfo.renderOnly) {
-				if (changedPaths.some(path => bindingInfo.renderRoots?.includes(path[0]))) {
-					needsRender = true
-					break
-				}
+				needsRender ||= changedPaths.some(path => bindingInfo.renderRoots?.includes(path[0]))
 				continue
 			}
 			if (!hasDependencyChanged(bindingInfo, changedPaths)) continue
+
+			// Render can suppress an echo. The next assignment supersedes its
+			// pending value even when this entire transaction goes to Render.
+			delete child.__pendingSyncedProps__?.[propName]
+			affected.push(propName)
+			if (needsRender && !child.hasPropertyFilter?.(propName)) continue
 
 			const value = evaluateExpression(bindingInfo, parent.data)
 			if (value === unevaluatedBinding) {
 				// Keep mixed bindings in one observer transaction. Render has
 				// access to template expressions that Service cannot evaluate.
 				needsRender = true
-				break
+				continue
 			}
 			updateData[propName] = cloneDeep(value)
 		}
-		if (needsRender) continue
+		if (!affected.length || deferChildProperties(parent.bridgeId, child, affected, updateData, needsRender)) continue
 
 		// 如果有数据需要更新，直接触发子组件 observers，确保属性驱动的行为在 service 侧即时生效
-		if (Object.keys(updateData).length > 0) {
-			const incomingData = child.normalizePropertyValues?.(updateData, { applyFilter: false }) || updateData
-			// This is a new assignment. A pending entry only acknowledges the
-			// asynchronous Render echo of a previous assignment.
-			for (const name of Object.keys(incomingData)) {
-				delete child.__pendingSyncedProps__?.[name]
-			}
-			const appliedData = child.tO?.(incomingData)
-			const normalizedData = appliedData || child.normalizePropertyValues?.(incomingData) || incomingData
-			child.__pendingSyncedProps__ = child.__pendingSyncedProps__ || {}
-			Object.assign(child.__pendingSyncedProps__, incomingData)
-			syncedChildren.push({ child, data: filterRenderData(normalizedData, child.__info__?.options?.pureDataPattern) })
-		}
+		const incomingData = child.normalizePropertyValues?.(updateData, { applyFilter: false }) || updateData
+		const appliedData = child.tO?.(incomingData)
+		const normalizedData = appliedData || child.normalizePropertyValues?.(incomingData) || incomingData
+		child.__pendingSyncedProps__ = child.__pendingSyncedProps__ || {}
+		Object.assign(child.__pendingSyncedProps__, incomingData)
+		syncedChildren.push({ child, data: filterRenderData(normalizedData, child.__info__?.options?.pureDataPattern) })
 	}
 
 	return syncedChildren

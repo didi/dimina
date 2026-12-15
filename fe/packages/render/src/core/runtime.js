@@ -1748,10 +1748,18 @@ class Runtime {
 								// A new snapshot represents an object assignment, even when its contents are equal.
 								const changed = reactiveNames.has(name) ? value !== previous : !deepEqual(value, previous)
 								let assigned = false
-								if (assignments.length && isScalarProperty(value)) {
+								const scalar = isScalarProperty(value)
+								if (assignments.length && (scalar || changed)) {
 									for (let i = assignments.length - 1; i >= 0; i--) {
 										const assignment = assignments[i]
 										if (!assignment.names.includes(name)) continue
+										// Only the final object snapshot is available. Keep it
+										// with the last assignment that actually touched it.
+										if (!scalar) {
+											groups[i].data[name] = value
+											assigned = true
+											break
+										}
 										const captured = assignment.values?.has(name)
 										if (changed && assigned && !captured) continue
 										groups[i].data[name] = captured ? assignment.values.get(name) : value
