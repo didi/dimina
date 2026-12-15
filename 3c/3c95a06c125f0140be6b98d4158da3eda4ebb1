@@ -1,0 +1,23 @@
+shared/jssdk/config.json
+  5b777056353bb6a1 2-3,9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "3c3c95a06c125f0140be6b98d4158da3eda4ebb1",
+  "prompts": {
+    "5b777056353bb6a1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27873-9375-7be0-9ac8-430875980b78",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1748,
+      "total_deletions": 25,
+      "accepted_lines": 1716,
+      "overriden_lines": 30
+    }
+  }
+}
