@@ -52,6 +52,23 @@ class NetworkApi : BaseApiHandler() {
         private const val ABORT_NETWORK_TASK = "abortNetworkTask"
         private const val TASK_ID = "__diminaTaskId"
 
+        /** Only app-owned HTTP calls can run without a loaded page. */
+        internal fun canInvokeDuringReload(body: JSONObject): Boolean {
+            if (body.optBoolean("extBridge")) return false
+            val params = body.optJSONObject("params")
+            return when (body.optString("name")) {
+                // Legacy extBridge sends {module, data} without an explicit marker.
+                // A normal request can also have a module option, but its URL is top-level.
+                REQUEST -> {
+                    val legacyExtension = !body.has("extBridge") && params?.has("module") == true &&
+                        params.has("data") && !params.has("url") && !params.has(TASK_ID)
+                    !legacyExtension
+                }
+                ABORT_NETWORK_TASK -> !params?.optString(TASK_ID).isNullOrEmpty()
+                else -> false
+            }
+        }
+
         // 单例 OkHttpClient
         private val client: OkHttpClient by lazy {
             OkHttpClient.Builder()

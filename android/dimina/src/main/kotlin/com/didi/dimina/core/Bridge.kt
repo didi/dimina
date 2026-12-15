@@ -8,6 +8,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicBoolean
 import com.didi.dimina.Dimina
+import com.didi.dimina.api.network.NetworkApi
 import com.didi.dimina.bean.BridgeOptions
 import com.didi.dimina.bean.MergedPageConfig
 import com.didi.dimina.bean.PathInfo
@@ -52,6 +53,13 @@ class Bridge(
     val options: BridgeOptions,
     var parent: DiminaActivity,
 ) {
+    // Publish the page lifetime and its load ID together to the service and render threads.
+    private sealed class State(val loadId: String? = null) {
+        class Active(loadId: String? = null) : State(loadId)
+        object Reloading : State()
+        object Destroyed : State()
+    }
+
     @Volatile
     internal var eventChannelId: String? = null
 
@@ -64,10 +72,8 @@ class Bridge(
     @Volatile
     private var resourceLoadedForwarded: Boolean = false
     @Volatile
-    private var destroyed: Boolean = false
-    @Volatile
-    internal var resourceLoadId: String? = null
-        private set
+    private var state: State = State.Active()
+    internal val resourceLoadId: String? get() = state.loadId
 
     private fun recordStartup(phase: String, loadId: String? = resourceLoadId, failure: String? = null) {
         RuntimeDiagnostics.launch(phase, options.appId, options.pathInfo.pagePath, id, loadId, failure)
@@ -140,10 +146,10 @@ class Bridge(
      */
     fun start(visible: Boolean? = null) {
         val currentResourceLoadId = synchronized(this) {
-            destroyed = false
-            resourceLoadId = Utils.uuid()
+            val loadId = Utils.uuid()
+            state = State.Active(loadId)
             pageVisibilityLedger.onStart(visible)
-            resourceLoadId!!
+            loadId
         }
         recordStartup("resource-load-start", currentResourceLoadId)
 
@@ -172,13 +178,13 @@ class Bridge(
 
                 // evaluateFromFile 会自动处理重复加载的问题
                 val evaluation = options.jscore.evaluateFromFile(jsFilePath)
-                if (evaluation.type == JSValue.Type.ERROR && !destroyed && currentResourceLoadId == resourceLoadId) {
+                if (evaluation.type == JSValue.Type.ERROR && currentResourceLoadId == resourceLoadId) {
                     recordStartup("launch-failed", currentResourceLoadId, "service-resources")
                 }
 
                 // 发送 loadResource 消息
-                options.jscore.postMessage(
-                    "loadResource",
+                options.jscore.loadServicePage(
+                    this@Bridge,
                     JSONObject().apply {
                         put("bridgeId", id)
                         put("resourceLoadId", currentResourceLoadId)
@@ -197,7 +203,7 @@ class Bridge(
 
                 LogUtils.d(tag, "Bridge started and resources loaded in background thread")
             } catch (e: Exception) {
-                if (!destroyed && currentResourceLoadId == resourceLoadId && e !is kotlinx.coroutines.CancellationException) {
+                if (currentResourceLoadId == resourceLoadId && e !is kotlinx.coroutines.CancellationException) {
                     recordStartup("launch-failed", currentResourceLoadId, "service-resources")
                 }
                 LogUtils.e(tag, "Error starting bridge: ${e.message}")
@@ -222,7 +228,7 @@ class Bridge(
         val call = JavaScriptUtils.invokeWithJson("__diminaCanvasSync", request.toString())
         Handler(Looper.getMainLooper()).post {
             if (!active.get()) return@post
-            if (destroyed) {
+            if (state !is State.Active) {
                 result.set(JSONObject().put("error", "Canvas page has been disposed"))
                 latch.countDown()
             } else {
@@ -259,11 +265,19 @@ class Bridge(
 
     private fun canvasBinaryReady(): Boolean = options.jscore.isCanvasBinaryReady(id)
 
+    internal fun invokeReloadRequest(msg: JSONObject): JSValue? {
+        if (state === State.Destroyed || msg.optString("target") != "container" ||
+            msg.optString("type") != "invokeAPI"
+        ) return null
+        val body = msg.optJSONObject("body") ?: return null
+        if (body.optString("resourceLoadId").isNotEmpty() || !NetworkApi.canInvokeDuringReload(body)) return null
+        return handleApiInvocation(body, null)
+    }
+
     private fun messageInvoke(source: String, msg: JSONObject): JSValue? {
-        val invocationLoadId = resourceLoadId
-        if (destroyed) {
-            return null
-        }
+        val current = state
+        if (current === State.Destroyed) return null
+        val invocationLoadId = current.loadId
 
         val body = msg.getJSONObject("body")
         val bridgeId = body.optString("bridgeId")
@@ -278,6 +292,13 @@ class Bridge(
 
         val type = msg.getString("type")
         val target = msg.getString("target")
+
+        // updatePath keeps the service alive. App.onShow can issue or cancel a request
+        // before the replacement WebView is ready, while page-bound calls must stay closed.
+        if (current === State.Reloading) {
+            if (source != "service" || bridgeId != id) return null
+            return invokeReloadRequest(msg)
+        }
 
         if (source == "service" && target == "container" && type == "canvasNodeSync") {
             return canvasNodeSync(body)
@@ -377,7 +398,7 @@ class Bridge(
         admitted: ((String?) -> Unit)? = null,
         sourceJson: String? = null,
     ) {
-        if (destroyed) {
+        if (state !is State.Active) {
             admitted?.invoke("Canvas page has been disposed")
             return
         }
@@ -420,7 +441,7 @@ class Bridge(
 
     @Synchronized
     private fun markResourceLoaded(service: Boolean): Boolean {
-        if (destroyed) {
+        if (state !is State.Active) {
             return false
         }
         if (service) {
@@ -437,7 +458,7 @@ class Bridge(
 
     @Synchronized
     private fun forwardToService(msg: JSONObject) {
-        if (destroyed) {
+        if (state !is State.Active) {
             return
         }
         val type = msg.optString("type")
@@ -476,14 +497,17 @@ class Bridge(
         parent.clearNativeComponents(this)
         val wasResourceLoaded = isResourceLoaded()
         val pendingEventChannelId = synchronized(this) {
-            destroyed = true
+            state = if (keepHandler && reason == PageStateTeardown.ROUTING) State.Reloading else State.Destroyed
             canvasChannel.close()
             serviceResource = false
             renderResource = false
             resourceLoadedForwarded = false
-            resourceLoadId = null
             pageVisibilityLedger.reset()
             eventChannelId.also { eventChannelId = null }
+        }
+        if (options.isRoot) {
+            if (state === State.Reloading) options.jscore.beginRootReload(this)
+            else options.jscore.endRootReload(this)
         }
         MiniApp.getInstance().releaseBridgeLocationRequests(options.appId, this)
 
@@ -500,12 +524,16 @@ class Bridge(
             else if (miniView.renderBridgeCleanup === renderBridgeCleanup) miniView.clearRenderBridge()
             renderBridgeCleanup = null
             // 移除在 init() 中添加的回调
-            options.jscore.removeInvoke(id, serviceInvokeHandler)
+            if (!options.isRoot && reason == PageStateTeardown.ROUTING) {
+                options.jscore.removeChildInvoke(id, serviceInvokeHandler)
+            } else {
+                options.jscore.removeInvoke(id, serviceInvokeHandler)
+            }
             options.jscore.removePublish(id, servicePublishHandler)
             options.jscore.removeCanvasPublish(id, canvasPublishHandler)
         }
 
-        LogUtils.d(tag, "Bridge destroyed and callbacks removed")
+        LogUtils.d(tag, "Bridge page destroyed, keepHandler=$keepHandler")
     }
 
     /**

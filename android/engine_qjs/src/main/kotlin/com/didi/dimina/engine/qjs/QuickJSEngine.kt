@@ -362,7 +362,7 @@ class QuickJSEngine {
     /**
      * Callbacks for invoke and publish methods
      */
-    private val invokeCallbacks = mutableMapOf<String, (JSONObject) -> JSValue?>()
+    private val invokeCallbacks = ConcurrentHashMap<String, (JSONObject) -> JSValue?>()
     private val canvasBinaryPages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val canvasPublishCallbacks = java.util.concurrent.ConcurrentHashMap<String, (JSONObject, Long, (String?) -> Unit) -> Unit>()
     fun setCanvasPublishCallback(id: String, callback: (JSONObject, Long, (String?) -> Unit) -> Unit) {

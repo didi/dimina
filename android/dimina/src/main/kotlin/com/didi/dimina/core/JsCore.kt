@@ -29,6 +29,14 @@ class JsCore {
         messageHandler.post(action)
     }
     private val appVisibilityLedger = AppVisibilityLedger()
+
+    // The service uses its last loadResource ID when the page stack is empty.
+    // Older JSSDKs keep that ID even after navigateBack has removed the child.
+    private var serviceInitId: String? = null
+    private var retiredChildId: String? = null
+    @Volatile private var reloadingRoot: Bridge? = null
+    private val reloadInvoke: (JSONObject) -> JSValue? = { msg -> reloadingRoot?.invokeReloadRequest(msg) }
+
     // 记录所有已加载的 JS 文件路径
     private val loadedJsPaths = mutableSetOf<String>()
 
@@ -92,6 +100,7 @@ class JsCore {
      * 注册后，JavaScript 可以通过 DiminaServiceBridge.invoke(message) 调用此方法
      * @param handler 处理从 JavaScript 接收到的消息的回调函数
      */
+    @Synchronized
     fun invoke(id: String, handler: (JSONObject) -> JSValue?) {
         if (!isInitialized()) {
             LogUtils.e(tag, "Cannot register invoke handler: Engine not initialized")
@@ -99,6 +108,7 @@ class JsCore {
         }
 
         // 添加 QuickJSEngine 的 invoke 回调，而不是覆盖
+        if (id == retiredChildId) retiredChildId = null
         jsEngine.setInvokeCallback(id, handler)
         LogUtils.d(tag, "Added invoke handler")
     }
@@ -121,15 +131,46 @@ class JsCore {
         return result
     }
 
+    @Synchronized
+    internal fun removeChildInvoke(id: String, handler: (JSONObject) -> JSValue?) {
+        if (removeInvoke(id, handler) && id == serviceInitId) {
+            clearRetiredChild()
+            retiredChildId = id
+            if (reloadingRoot != null) jsEngine.setInvokeCallback(id, reloadInvoke)
+        }
+    }
+
+    @Synchronized
+    internal fun beginRootReload(root: Bridge) {
+        reloadingRoot = root
+        retiredChildId?.let { jsEngine.setInvokeCallback(it, reloadInvoke) }
+    }
+
+    @Synchronized
+    internal fun endRootReload(root: Bridge) {
+        if (reloadingRoot !== root) return
+        reloadingRoot = null
+        clearRetiredChild()
+    }
+
+    private fun clearRetiredChild() {
+        retiredChildId?.let { jsEngine.removeInvokeCallback(it, reloadInvoke) }
+        retiredChildId = null
+    }
+
     /**
      * 移除所有消息处理监听器 invoke
      */
+    @Synchronized
     fun clearInvoke() {
         if (!isInitialized()) {
             LogUtils.e(tag, "Cannot clear invoke handlers: Engine not initialized")
             return
         }
 
+        reloadingRoot = null
+        clearRetiredChild()
+        serviceInitId = null
         jsEngine.clearInvokeCallbacks()
         LogUtils.d(tag, "Cleared all invoke handlers")
     }
@@ -201,32 +242,45 @@ class JsCore {
         )
     }
 
-    fun postMessage(msg: String) {
-        if (!isInitialized()) {
-            LogUtils.e(tag, "Cannot post message: Engine not initialized")
-            return
-        }
-        val accepted = runtimeMessageQueue.post {
-            // Immediate teardown may close the engine independently of this queued action.
-            if (isInitialized()) {
-                jsEngine.evaluate(JavaScriptUtils.invokeWithJson("DiminaServiceBridge.onMessage", msg))
+    internal fun loadServicePage(bridge: Bridge, body: JSONObject) {
+        val id = body.getString("bridgeId")
+        val loadId = body.getString("resourceLoadId")
+        val message = JSONObject().put("type", "loadResource").put("body", body).toString()
+        enqueueMessage {
+            // A child can close before its queued load runs, or while JS is loading it.
+            // Admit the load under the same lock as removeChildInvoke, then let JS run
+            // without the lock: it can synchronously call back into this JsCore.
+            synchronized(this) {
+                if (bridge.resourceLoadId != loadId) return@enqueueMessage
+                serviceInitId = id
             }
-        }
-        if (!accepted) {
-            LogUtils.d(tag, "Dropping message after runtime teardown was scheduled")
+            jsEngine.evaluate(JavaScriptUtils.invokeWithJson("DiminaServiceBridge.onMessage", message))
+            synchronized(this) {
+                // Only now has JS replaced the previous fallback. If this child already
+                // closed during evaluation, its ID is the one we must keep instead.
+                if (retiredChildId != id) clearRetiredChild()
+                // A child finishing late must not end its parent's concurrent reload.
+                if (reloadingRoot === bridge && bridge.resourceLoadId == loadId) reloadingRoot = null
+            }
         }
     }
 
-    fun postMessage(msg: JSONObject) {
+    fun postMessage(msg: String) = enqueueMessage {
+        jsEngine.evaluate(JavaScriptUtils.invokeWithJson("DiminaServiceBridge.onMessage", msg))
+    }
+
+    fun postMessage(msg: JSONObject) = enqueueMessage {
+        jsEngine.sendMessage(msg)
+    }
+
+    private fun enqueueMessage(deliver: () -> Unit) {
         if (!isInitialized()) {
             LogUtils.e(tag, "Cannot post message: Engine not initialized")
             return
         }
         val accepted = runtimeMessageQueue.post {
             // Immediate teardown may close the engine independently of this queued action.
-            if (isInitialized()) {
-                jsEngine.sendMessage(msg)
-            }
+            if (isInitialized()) deliver()
         }
         if (!accepted) {
             LogUtils.d(tag, "Dropping message after runtime teardown was scheduled")
@@ -315,6 +369,7 @@ class JsCore {
         appVisibilityLedger.reset()
         if (!::jsEngine.isInitialized) return
         loadedJsPaths.clear()
+        clearInvoke()
         jsEngine.destroy()
     }
 }

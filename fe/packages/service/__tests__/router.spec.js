@@ -14,6 +14,31 @@ describe('router page removal', () => {
 		router.remove(oldBridgeId)
 		router.remove(currentBridgeId)
 		router.popStack(stackId)
+		router.setInitId('')
+	})
+
+	it('keeps the returned root as the service fallback during a same-bridge reload', () => {
+		router.pushStack(stackId)
+		router.setInitId(currentBridgeId)
+		router.push({ id: currentBridgeId }, stackId)
+		router.setInitId(oldBridgeId)
+		router.push({ id: oldBridgeId }, stackId)
+
+		runtime.pageUnload({ bridgeId: oldBridgeId })
+		runtime.pageUnload({ bridgeId: currentBridgeId })
+
+		expect(router.stack()).toHaveLength(0)
+		expect(router.getPageInfo().id).toBe(currentBridgeId)
+	})
+
+	it('does not overwrite the ID of a newer page still loading when an old page unloads', () => {
+		router.pushStack(stackId)
+		router.push({ id: currentBridgeId }, stackId)
+		router.push({ id: oldBridgeId }, stackId)
+		router.setInitId('bridge-loading')
+		router.remove(oldBridgeId)
+		router.remove(currentBridgeId)
+		expect(router.getPageInfo().id).toBe('bridge-loading')
 	})
 
 	it('keeps the current page when an older page unload arrives late', () => {

@@ -61,6 +61,10 @@ class Router {
 			const pageIndex = pages.findIndex(page => getBridgeId(page) === pageId)
 			if (pageIndex !== -1) {
 				pages.splice(pageIndex, 1)
+				// 返回父页不会再次 loadResource。父页随后原地重载时，空栈仍要指向它的 Bridge。
+				if (this.#initId === pageId && pages.length > 0) {
+					this.#initId = getBridgeId(pages[pages.length - 1])
+				}
 				return
 			}
 		}

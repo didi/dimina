@@ -12,12 +12,17 @@ import androidx.test.runner.lifecycle.Stage
 import com.didi.dimina.Dimina
 import com.didi.dimina.api.ui.LoadingTestActivity
 import com.didi.dimina.bean.MiniProgram
+import com.didi.dimina.core.JsCore
 import com.didi.dimina.core.MiniApp
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketTimeoutException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
@@ -57,8 +62,7 @@ class EntryQueryResumeTest {
         return (0 until node.childCount).any { clickTask(node.getChild(it)) }
     }
 
-    @Test fun latestEntrySurvivesActualRecentsRestoreWithoutAnotherInstance() {
-        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().setEnableMultiTask(true).build())
+    private fun installProgram(sdk: Dimina, onShow: String = "") {
         val zip = File(context.cacheDir, "$appId.zip")
         val files = mapOf(
             "config.json" to """{"appId":"$appId","versionCode":1,"versionName":"1","name":"$title","path":"pages/index/index"}""",
@@ -66,7 +70,7 @@ class EntryQueryResumeTest {
             "main/logic.js" to """
                 modDefine("app",function(){App({
                   onLaunch(){globalThis.__entryProbe={launches:1,loads:0,hides:0,shows:[]}},
-                  onShow(o){__entryProbe.shows.push(JSON.parse(JSON.stringify(o)))},
+                  onShow(o){__entryProbe.shows.push(JSON.parse(JSON.stringify(o))); $onShow},
                   onHide(){__entryProbe.hides++}
                 })});
                 modDefine("pages/index/index",function(){globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};Page({onLoad(){__entryProbe.loads++}})});
@@ -81,6 +85,259 @@ class EntryQueryResumeTest {
         var installResult: Result<JSONObject>? = null
         sdk.installMiniProgram(appId, zip.path) { installResult = it; installed.countDown() }
         assertTrue(installed.await(15, TimeUnit.SECONDS)); installResult!!.getOrThrow()
+        zip.delete()
+    }
+
+    private fun withEntryProgram(onShow: String = "", check: (DiminaActivity, JsCore) -> Unit) {
+        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().setEnableMultiTask(true).build())
+        installProgram(sdk, onShow)
+        ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
+            try {
+                scenario.onActivity { sdk.startMiniProgram(it, MiniProgram(appId, name = title, path = "pages/index/index?id=A")) }
+                await("Initial page missing") { state()?.optInt("loads") == 1 }
+                lateinit var activity: DiminaActivity
+                onMain {
+                    activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<DiminaActivity>().single { it.getMiniProgram().appId == appId }
+                }
+                check(activity, requireNotNull(MiniApp.getInstance().peekJsCore(appId)))
+            } finally {
+                onMain { sdk.destroyAllMiniPrograms() }
+            }
+        }
+    }
+
+    private fun ServerSocket.withRequest(trace: String, handle: (Socket) -> Unit) {
+        soTimeout = 5000
+        val socket = try {
+            accept()
+        } catch (e: SocketTimeoutException) {
+            throw AssertionError("No HTTP request for $trace, JS state: ${state()}", e)
+        }
+        socket.use {
+            it.soTimeout = 5000
+            val input = it.getInputStream().bufferedReader()
+            assertEquals("GET /probe?trace=$trace HTTP/1.1", input.readLine())
+            while (!input.readLine().isNullOrEmpty()) { /* consume request headers */ }
+            handle(it)
+        }
+    }
+
+    private fun ServerSocket.assertRequestSucceeded(trace: String) {
+        withRequest(trace) {
+            it.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+        }
+        await("Missing request callbacks for $trace") { state()?.optJSONArray(trace)?.length() == 3 }
+        assertEquals("""["invoke","success:200","complete"]""", state()!!.getJSONArray(trace).toString())
+    }
+
+    private fun callsDuringReload(activity: DiminaActivity, invoke: () -> Unit): List<JSONObject> {
+        val sdk = Dimina.getInstance()
+        val received = mutableListOf<JSONObject>()
+        onMain {
+            activity.updatePath("pages/index/index?id=B")
+            sdk.setDiagnosticsEnabled(true)
+            try {
+                invoke()
+                val events = JSONObject(sdk.getDiagnosticsJSON()!!).getJSONArray("events")
+                for (i in 0 until events.length()) {
+                    val event = events.getJSONObject(i)
+                    if (event.optString("phase") == "api-received" && event.optString("appId") == appId) received.add(event)
+                }
+            } finally {
+                sdk.setDiagnosticsEnabled(false)
+            }
+        }
+        return received
+    }
+
+    @Test fun nextTickRequestsReachHttpAcrossSamePathReentries() {
+        ServerSocket(0, 4, InetAddress.getByName("127.0.0.1")).use { server ->
+            withEntryProgram("""
+                const trace = o.query.id + __entryProbe.shows.length
+                wx.nextTick(() => {
+                  const events = __entryProbe[trace] = ['invoke']
+                  wx.request({
+                    url: 'http://127.0.0.1:${server.localPort}/probe?trace=' + trace,
+                    success: res => events.push('success:' + res.statusCode),
+                    fail: err => events.push(err.errMsg),
+                    complete: () => events.push('complete')
+                  })
+                })
+            """.trimIndent()) { activity, core ->
+                listOf("A", "B", "A").forEachIndexed { index, entry ->
+                    if (index > 0) onMain {
+                        // A retained task resume alone does not replace the page. Deliver a new intent.
+                        val program = activity.getMiniProgram().copy(path = "pages/index/index?id=$entry")
+                        DiminaActivity.launch(activity, program, Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    }
+                    val trace = "$entry${index + 1}"
+                    await("Missing onShow/nextTick or page load for $trace") {
+                        state()?.let { it.has(trace) && it.optInt("loads") == index + 1 } == true
+                    }
+                    server.assertRequestSucceeded(trace)
+                    assertSame(core, MiniApp.getInstance().peekJsCore(appId))
+                }
+            }
+        }
+    }
+
+    // Wait for queued service messages without using the UI queue where the replacement
+    // WebView's ready callback is pending.
+    private fun JsCore.flushService(): Boolean {
+        val flushed = CountDownLatch(1)
+        val acknowledge = { msg: JSONObject ->
+            if (msg.optString("type") == "callbacksFlushed") flushed.countDown()
+            null
+        }
+        invoke("", acknowledge)
+        return try {
+            postMessage("flushCallbacks", mapOf("requestId" to "after-unload"))
+            flushed.await(2, TimeUnit.SECONDS)
+        } finally {
+            removeInvoke("", acknowledge)
+        }
+    }
+
+    @Test fun requestAfterChildReturnsUsesReloadingRootBridge() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            withEntryProgram { activity, core ->
+                val rootId = core.evaluate("getCurrentPages()[0].id").toString()
+                core.evaluate("wx.navigateTo({url:'/pages/index/index?id=child'})")
+                await("Child page did not load") {
+                    core.evaluate("__entryProbe.loads === 2 && getCurrentPages().length === 2").booleanValue
+                }
+                core.evaluate("wx.navigateBack({})")
+                await("Child page did not unload") { core.evaluate("getCurrentPages().length === 1").booleanValue }
+                assertEquals(rootId, core.evaluate("getCurrentPages()[0].id").toString())
+
+                val calls = callsDuringReload(activity) {
+                    if (!core.flushService()) return@callsDuringReload
+                    core.evaluate("""
+                        __entryProbe.depth = getCurrentPages().length
+                        __entryProbe.returned = ['invoke']
+                        wx.request({
+                          url:'http://127.0.0.1:${server.localPort}/probe?trace=returned',
+                          success:r=>__entryProbe.returned.push('success:' + r.statusCode),
+                          fail:e=>__entryProbe.returned.push(e.errMsg),
+                          complete:()=>__entryProbe.returned.push('complete')
+                        })
+                    """.trimIndent())
+                }
+                assertEquals(0, state()!!.getInt("depth"))
+                assertEquals(listOf(rootId), calls.filter { it.getString("api") == "request" }.map { it.getString("bridgeId") })
+                server.assertRequestSucceeded("returned")
+            }
+        }
+    }
+
+    @Test fun lateChildLoadCannotEndRootReload() {
+        withEntryProgram { activity, core ->
+            val rootId = core.evaluate("getCurrentPages()[0].id").toString()
+            val loading = CountDownLatch(1)
+            val resume = CountDownLatch(1)
+            core.invoke("child-loading") {
+                loading.countDown()
+                resume.await(5, TimeUnit.SECONDS)
+                null
+            }
+            // Pause the real child load while the host replaces the root page.
+            core.evaluate("""
+                const deliver = DiminaServiceBridge.onMessage
+                __entryProbe.childLoads = 0
+                DiminaServiceBridge.onMessage = msg => {
+                  if (msg.type === 'loadResource' && msg.body.bridgeId !== '$rootId') {
+                    __entryProbe.childLoads++
+                    __entryProbe.child = msg.body
+                    DiminaServiceBridge.invoke({type:'pause',body:{bridgeId:'child-loading'}})
+                  }
+                  return deliver(msg)
+                }
+                wx.navigateTo({url:'/pages/index/index?id=child'})
+            """.trimIndent())
+            assertTrue(loading.await(10, TimeUnit.SECONDS))
+            val calls = callsDuringReload(activity) {
+                resume.countDown()
+                if (!core.flushService()) return@callsDuringReload
+                val app = MiniApp.getInstance()
+                val child = requireNotNull(app.getLastBridge(appId))
+                check(!child.options.isRoot)
+                requireNotNull(app.removeBridge(appId, child)).destroy()
+                // A delayed load for the already closed child must not reach JS again.
+                core.loadServicePage(child, state()!!.getJSONObject("child"))
+                if (!core.flushService()) return@callsDuringReload
+                core.evaluate("wx.request({url:'invalid'})")
+            }
+            assertEquals(1, state()!!.getInt("childLoads"))
+            assertEquals(listOf(rootId), calls.filter { it.getString("api") == "request" }.map { it.getString("bridgeId") })
+        }
+    }
+
+    @Test fun reloadDistinguishesRequestExtensionFromOrdinaryModuleOption() {
+        withEntryProgram { activity, core ->
+            val drained = CountDownLatch(1)
+            val calls = callsDuringReload(activity) {
+                core.evaluate("""
+                    __entryProbe.outcomes = []
+                    wx.extBridge({module:'probe', event:'request', data:{url:'nested'},
+                      fail:()=>__entryProbe.outcomes.push('extension')})
+                    wx.request({module:'probe', url:'invalid', method:'POST', data:{value:1},
+                      fail:e=>__entryProbe.outcomes.push(e.errMsg.split(' ')[0]),
+                      complete:()=>__entryProbe.outcomes.push('complete')})
+                """.trimIndent())
+                core.postAfterMessages { drained.countDown() }
+            }
+            assertEquals(listOf("request"), calls.map { it.getString("api") })
+            assertTrue(drained.await(5, TimeUnit.SECONDS))
+            assertEquals("""["request:fail","complete"]""", state()!!.getJSONArray("outcomes").toString())
+        }
+    }
+
+    @Test fun invalidRequestDuringReloadDeliversFailThenComplete() {
+        withEntryProgram { activity, core ->
+            // Keep page readiness on the UI queue until the service has invoked the API.
+            val drained = CountDownLatch(1)
+            onMain {
+                activity.updatePath("pages/index/index?id=B")
+                core.evaluate("""
+                    __entryProbe.invalid = []
+                    wx.request({url:'invalid', success:()=>__entryProbe.invalid.push('success'),
+                      fail:e=>__entryProbe.invalid.push(e.errMsg.split(' ')[0]),
+                      complete:()=>__entryProbe.invalid.push('complete')})
+                """.trimIndent())
+                core.postAfterMessages { drained.countDown() }
+            }
+            assertTrue(drained.await(5, TimeUnit.SECONDS))
+            assertEquals("""["request:fail","complete"]""", state()!!.getJSONArray("invalid").toString())
+        }
+    }
+
+    @Test fun abortDuringReloadClosesTheInFlightRequest() {
+        ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
+            withEntryProgram { activity, core ->
+                core.evaluate("""
+                    __entryProbe.abort = []
+                    globalThis.pending = wx.request({
+                      url:'http://127.0.0.1:${server.localPort}/probe?trace=abort',
+                      fail:e=>__entryProbe.abort.push(e.errMsg),
+                      complete:()=>__entryProbe.abort.push('complete')
+                    })
+                """.trimIndent())
+                server.withRequest("abort") { socket ->
+                    val calls = callsDuringReload(activity) { core.evaluate("pending.abort()") }
+                    // RequestTask reports abort locally even if the native operation was never cancelled.
+                    assertEquals(listOf("abortNetworkTask"), calls.map { it.getString("api") })
+                    assertEquals("Native HTTP call still open", -1, socket.getInputStream().read())
+                    await("Missing abort callbacks") { state()?.optJSONArray("abort")?.length() == 2 }
+                    assertEquals("""["request:fail abort","complete"]""", state()!!.getJSONArray("abort").toString())
+                }
+            }
+        }
+    }
+
+    @Test fun latestEntrySurvivesActualRecentsRestoreWithoutAnotherInstance() {
+        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().setEnableMultiTask(true).build())
+        installProgram(sdk)
         ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
             lateinit var host: LoadingTestActivity
             scenario.onActivity { host = it }
@@ -126,6 +383,5 @@ class EntryQueryResumeTest {
                 onMain { sdk.destroyAllMiniPrograms() }
             }
         }
-        zip.delete()
     }
 }
