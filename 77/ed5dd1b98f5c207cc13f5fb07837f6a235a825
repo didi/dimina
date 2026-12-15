@@ -1,0 +1,21 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "77ed5dd1b98f5c207cc13f5fb07837f6a235a825",
+  "prompts": {
+    "32b3adab72a147ec": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a277af-4335-7670-8ebf-d8b385226c02",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1281,
+      "total_deletions": 0,
+      "accepted_lines": 1247,
+      "overriden_lines": 36
+    }
+  }
+}
