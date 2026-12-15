@@ -1,0 +1,23 @@
+fe/packages/render/__tests__/wxml-tree-integration.spec.js
+  eb9984e5fd7f193b 625-748
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "296f3ef947306e9dd51f97d3ffa373055b37fd61",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 133,
+      "total_deletions": 9,
+      "accepted_lines": 124,
+      "overriden_lines": 0
+    }
+  }
+}
