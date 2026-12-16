@@ -6,7 +6,7 @@ function wrapModDefine(module) {
 	const extraLine = module.extraInfoCode || ''
 	// Keep framework metadata in a separate scope from user module declarations.
 	const innerHeader = extraLine ? 'return (function(require, module, exports) {\n' : ''
-	const header = `modDefine('${module.path}', function(require, module, exports) {\n${extraLine}${innerHeader}`
+	const header = `modDefine(${JSON.stringify(module.path)}, function(require, module, exports) {\n${extraLine}${innerHeader}`
 	const footer = extraLine ? '}).apply(this, arguments);\n});\n' : '});\n'
 	return { header, code, footer }
 }

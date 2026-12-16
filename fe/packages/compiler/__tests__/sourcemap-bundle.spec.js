@@ -32,6 +32,18 @@ function getLine(bundleCode, lineNum) {
 	return bundleCode.split('\n')[lineNum - 1]
 }
 
+function expectOriginalStatement(bundleCode, sourcemap, statement, source, line) {
+	const lines = bundleCode.split('\n')
+	const matches = lines.flatMap((code, index) => code.trim() === statement ? [index] : [])
+	expect(matches).toHaveLength(1)
+	const generatedLine = matches[0]
+	const consumer = new SourceMapConsumer(JSON.parse(sourcemap))
+	expect(consumer.originalPositionFor({
+		line: generatedLine + 1,
+		column: lines[generatedLine].indexOf(statement),
+	})).toMatchObject({ source, line, column: 0 })
+}
+
 /**
  * 从 sourcemap JSON 中收集所有映射，返回 { generatedLine, generatedColumn, originalLine, originalColumn, source }[]
  */
@@ -102,15 +114,9 @@ describe('mergeSourcemap', () => {
 			{ path: 'pages/index', code, map, extraInfoCode },
 		])
 
-		// line1=modDefine header, line2=extraInfoCode, line3=var x, line4=});
 		expect(getLine(bundleCode, 1)).toContain('modDefine(')
-		expect(getLine(bundleCode, 2)).toContain('__extraInfo')
-		expect(getLine(bundleCode, 3)).toBe('var x = 42;')
-		expect(getLine(bundleCode, 4)).toBe('});')
-
-		const mappings = collectMappings(sourcemap)
-		// code line 1 应映射到 bundle line 3（跳过 header + extraInfoCode）
-		expect(mappings.find(m => m.originalLine === 1).generatedLine).toBe(3)
+		expect(bundleCode).toContain(extraInfoCode)
+		expectOriginalStatement(bundleCode, sourcemap, 'var x = 42;', '/src/page.js', 1)
 	})
 
 	it('带多行 extraInfoCode — 行号偏移正确', () => {
@@ -122,14 +128,10 @@ describe('mergeSourcemap', () => {
 			{ path: 'pages/index', code, map, extraInfoCode },
 		])
 
-		// line1=modDefine, line2-4=extraInfoCode(3 lines), line5=hello, line6=world, line7=});
 		expect(getLine(bundleCode, 1)).toContain('modDefine(')
-		expect(getLine(bundleCode, 5)).toBe('console.log("hello");')
-		expect(getLine(bundleCode, 6)).toBe('console.log("world");')
-
-		const mappings = collectMappings(sourcemap)
-		expect(mappings.find(m => m.originalLine === 1).generatedLine).toBe(5)
-		expect(mappings.find(m => m.originalLine === 2).generatedLine).toBe(6)
+		expect(bundleCode).toContain(extraInfoCode)
+		expectOriginalStatement(bundleCode, sourcemap, 'console.log("hello");', '/src/page.js', 1)
+		expectOriginalStatement(bundleCode, sourcemap, 'console.log("world");', '/src/page.js', 2)
 	})
 
 	it('多模块 — 第二个模块行号偏移正确', () => {
@@ -170,14 +172,30 @@ describe('mergeSourcemap', () => {
 			{ path: 'mod2', code: code2, map: map2, extraInfoCode: 'globalThis.__e2 = {};\n' },
 		])
 
-		// mod1: line1=header, line2=extra, line3=var a, line4=});
-		// mod2: line5=header, line6=extra, line7=var b, line8=});
-		expect(getLine(bundleCode, 3)).toBe('var a = 1;')
-		expect(getLine(bundleCode, 7)).toBe('var b = 2;')
+		expectOriginalStatement(bundleCode, sourcemap, 'var a = 1;', '/src/mod1.js', 1)
+		expectOriginalStatement(bundleCode, sourcemap, 'var b = 2;', '/src/mod2.js', 1)
+	})
 
-		const mappings = collectMappings(sourcemap)
-		expect(mappings.find(m => m.source === '/src/mod1.js' && m.originalLine === 1).generatedLine).toBe(3)
-		expect(mappings.find(m => m.source === '/src/mod2.js' && m.originalLine === 1).generatedLine).toBe(7)
+	it('连续模块中的多行 metadata 和无 metadata 模块保留真实语句映射', () => {
+		const first = 'var first = 1;\nvar next = 2;\n'
+		const second = 'var second = 3;\n'
+		const third = 'var third = 4;\nvar last = 5;'
+		const { bundleCode, sourcemap } = mergeSourcemap([
+			{
+				path: 'first', code: first, map: makeSimpleSourcemap('/src/first.js', first),
+				extraInfoCode: 'globalThis.__extraInfo = {\n  "path": "first"\n};\n',
+			},
+			{ path: 'second', code: second, map: makeSimpleSourcemap('/src/second.js', second) },
+			{
+				path: 'third', code: third, map: makeSimpleSourcemap('/src/third.js', third),
+				extraInfoCode: 'globalThis.__extraInfo = {"path":"third"};\n',
+			},
+		])
+		expectOriginalStatement(bundleCode, sourcemap, 'var first = 1;', '/src/first.js', 1)
+		expectOriginalStatement(bundleCode, sourcemap, 'var next = 2;', '/src/first.js', 2)
+		expectOriginalStatement(bundleCode, sourcemap, 'var second = 3;', '/src/second.js', 1)
+		expectOriginalStatement(bundleCode, sourcemap, 'var third = 4;', '/src/third.js', 1)
+		expectOriginalStatement(bundleCode, sourcemap, 'var last = 5;', '/src/third.js', 2)
 	})
 
 	it('无 sourcemap 的模块不产生映射', () => {
