@@ -1,0 +1,29 @@
+fe/packages/render/src/core/loader.js
+  1e2c290699d54f86 2,6,8-11,14,53,58-59,104,148,170,203,207-212,228-231
+fe/packages/compiler/__tests__/style-compiler.spec.js
+  1e2c290699d54f86 162,175-187
+fe/packages/common/src/core/package-assets.js
+  1e2c290699d54f86 33-35,57-67,81-82
+fe/packages/compiler/src/core/config-compiler.js
+  1e2c290699d54f86 50,53-54,63-65
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "84f04a10b1446b5ea729bf1e59b7bb0c2040f444",
+  "prompts": {
+    "1e2c290699d54f86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d9b-7a51-7262-80b9-6a4bbcf8360d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 67,
+      "total_deletions": 20,
+      "accepted_lines": 722,
+      "overriden_lines": 0
+    }
+  }
+}
