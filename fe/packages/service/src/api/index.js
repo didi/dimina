@@ -2,6 +2,10 @@ import { invokeAPI } from '@/api/common'
 
 const apiInfo = import.meta.glob('./core/**/index.js', { eager: true })
 const api = {}
+// Some modules destructure worklet at startup even on pages that never use it.
+// Keep it out of API enumeration and leave real capability checks unchanged.
+// Allow apps to supply missing methods with wx.worklet.shared ??= ...
+const workletFallback = {}
 // 这些名字曾由 WebSocket/EventEmitter 式实现暴露，但不属于微信公开 API。native 仍保留
 // offSocket* 作为脚本层注册失败时的内部回滚桥，不能因此把它们重新登记到 wx 上。
 const blockedPublicApiNames = new Set([
@@ -49,6 +53,7 @@ const handler = {
 		if (blockedPublicApiNames.has(prop)) {
 			return undefined
 		}
+		if (prop === 'worklet' && !(prop in target)) return workletFallback
 		const origMethod = Reflect.get(target, prop, receiver)
 
 		// API存在则直接调用，API 已具体实现

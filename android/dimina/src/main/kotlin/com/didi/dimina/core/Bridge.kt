@@ -55,7 +55,9 @@ class Bridge(
 ) {
     // Publish the page lifetime and its load ID together to the service and render threads.
     private sealed class State(val loadId: String? = null) {
-        class Active(loadId: String? = null) : State(loadId)
+        class Active(loadId: String? = null) : State(loadId) {
+            @Volatile var failed = false
+        }
         object Reloading : State()
         object Destroyed : State()
     }
@@ -69,8 +71,6 @@ class Bridge(
     private var serviceResource: Boolean = false
     @Volatile
     private var renderResource: Boolean = false
-    @Volatile
-    private var resourceLoadedForwarded: Boolean = false
     @Volatile
     private var state: State = State.Active()
     internal val resourceLoadId: String? get() = state.loadId
@@ -148,6 +148,8 @@ class Bridge(
         val currentResourceLoadId = synchronized(this) {
             val loadId = Utils.uuid()
             state = State.Active(loadId)
+            serviceResource = false
+            renderResource = false
             pageVisibilityLedger.onStart(visible)
             loadId
         }
@@ -178,8 +180,9 @@ class Bridge(
 
                 // evaluateFromFile 会自动处理重复加载的问题
                 val evaluation = options.jscore.evaluateFromFile(jsFilePath)
-                if (evaluation.type == JSValue.Type.ERROR && currentResourceLoadId == resourceLoadId) {
-                    recordStartup("launch-failed", currentResourceLoadId, "service-resources")
+                if (evaluation.type == JSValue.Type.ERROR) {
+                    failResourceLoad(currentResourceLoadId, service = true)
+                    return@launch
                 }
 
                 // 发送 loadResource 消息
@@ -204,7 +207,7 @@ class Bridge(
                 LogUtils.d(tag, "Bridge started and resources loaded in background thread")
             } catch (e: Exception) {
                 if (currentResourceLoadId == resourceLoadId && e !is kotlinx.coroutines.CancellationException) {
-                    recordStartup("launch-failed", currentResourceLoadId, "service-resources")
+                    failResourceLoad(currentResourceLoadId, service = true)
                 }
                 LogUtils.e(tag, "Error starting bridge: ${e.message}")
             }
@@ -327,36 +330,16 @@ class Bridge(
         when (target) {
             "service" -> {
                 when (type) {
-                    "serviceResourceLoaded" -> {
-                        recordStartup("service-resources-ready")
-                        val resourceLoaded = markResourceLoaded(service = true)
-                        options.jscore.notifyServiceReady()
-                        if (resourceLoaded) {
-                            transMsg.put("type", "resourceLoaded")
-                        } else {
-                            return null
-                        }
+                    "serviceResourceLoaded", "renderResourceLoaded" -> {
+                        markResourceLoaded(current, type == "serviceResourceLoaded", transMsg)
                     }
 
-                    "renderResourceLoaded" -> {
-                        recordStartup("render-resources-ready")
-                        if (markResourceLoaded(service = false)) {
-                            transMsg.put("type", "resourceLoaded")
-                        } else {
-                            return null
-                        }
+                    "serviceResourceLoadFailed", "renderResourceLoadFailed" -> {
+                        failResourceLoad(invocationLoadId, type == "serviceResourceLoadFailed", transMsg)
                     }
 
-                    "renderResourceLoadFailed" -> {
-                        recordStartup("launch-failed", failure = "render-resources")
-                        transMsg.put("type", "resourceLoadFailed")
-                        synchronized(this) {
-                            renderResource = false
-                            resourceLoadedForwarded = false
-                        }
-                    }
+                    else -> forwardToService(transMsg)
                 }
-                forwardToService(transMsg)
             }
 
             "container" -> {
@@ -364,9 +347,13 @@ class Bridge(
                     // 调用容器侧 API
                     return handleApiInvocation(body, invocationLoadId)
                 } else if (type == "domReady") {
+                    if (current !is State.Active || current.failed || current !== state) return null
                     recordStartup("dom-ready")
-                    // 隐藏 Loading
-                    parent.onDomReady()
+                    parent.runOnUiThread {
+                        if (state === current && !current.failed && parent.getActiveBridge() === this) {
+                            parent.onDomReady()
+                        }
+                    }
                 }
             }
 
@@ -440,20 +427,36 @@ class Bridge(
     }
 
     @Synchronized
-    private fun markResourceLoaded(service: Boolean): Boolean {
-        if (state !is State.Active) {
-            return false
-        }
+    private fun markResourceLoaded(current: State, service: Boolean, message: JSONObject) {
+        if (current !is State.Active || current !== state || current.failed) return
         if (service) {
+            if (serviceResource) return
             serviceResource = true
+            recordStartup("service-resources-ready", current.loadId)
+            options.jscore.notifyServiceReady()
         } else {
+            if (renderResource) return
             renderResource = true
+            recordStartup("render-resources-ready", current.loadId)
         }
-        if (!isResourceLoaded() || resourceLoadedForwarded) {
-            return false
+        if (!isResourceLoaded()) return
+        forwardToService(message.put("type", "resourceLoaded"))
+    }
+
+    @Synchronized
+    private fun failResourceLoad(loadId: String?, service: Boolean, message: JSONObject? = null) {
+        val current = state as? State.Active ?: return
+        if (loadId == null || current.loadId != loadId || current.failed || isResourceLoaded()) return
+        current.failed = true
+        recordStartup("launch-failed", loadId, if (service) "service-resources" else "render-resources")
+        val failure = message ?: JSONObject().put("body", JSONObject()
+            .put("bridgeId", id)
+            .put("resourceLoadId", loadId)
+            .put("pagePath", options.pathInfo.pagePath))
+        forwardToService(failure.put("type", "resourceLoadFailed"))
+        parent.runOnUiThread {
+            if (state === current && parent.getActiveBridge() === this) parent.onPageLoadFailed()
         }
-        resourceLoadedForwarded = true
-        return true
     }
 
     @Synchronized
@@ -501,7 +504,6 @@ class Bridge(
             canvasChannel.close()
             serviceResource = false
             renderResource = false
-            resourceLoadedForwarded = false
             pageVisibilityLedger.reset()
             eventChannelId.also { eventChannelId = null }
         }

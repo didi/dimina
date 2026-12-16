@@ -140,16 +140,25 @@ test('navigateTo dispatches a declared subpackage page and keeps the channel out
 
 function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
   const { DMPStack } = load('Utils/DMPStack.ets', {})
+  class PageRecord {
+    constructor(webViewId, fromWebViewId, pagePath) { Object.assign(this, { webViewId, fromWebViewId, pagePath }) }
+    static shouldPopRouter(value) { return value !== false }
+    static computeOwnsRouterEntry(custom) { return !custom }
+  }
+  const router = {
+    build() { return this }, putExtra() { return this }, setNavMode() { return this }, start() {},
+    pop() { if (routerFailure) throw new Error('router unavailable') },
+  }
   const { DMPNavigator } = load('Navigator/DMPNavigator.ets', {
-    './DMPPageRecord': { DMPPageRecord: { shouldPopRouter: value => value !== false } },
+    './DMPPageRecord': { DMPPageRecord: PageRecord },
     '../DApp/config/DMPLaunchConfig': { DMPOpenType: {} },
     '../EventTrack/DMPLogger': log, '../EventTrack/Tags': { Tags: {} },
-    '../DPages/DMPPageStyle': {}, '../Utils/DMPMap': { DMPMap },
+    '../DPages/DMPPageStyle': { DMPPageStyle: class {} }, '../Utils/DMPMap': { DMPMap },
     '../DPages/DMPPageLifecycle': { DMPPageLifecycle: class { onUnload() {} onShow() {} onHide() {} } },
     '../Bridges/DMPTSUtil': { DMPBridgeCallbackType: { Success: 'success', Fail: 'fail', Complete: 'complete' }, DMPTSUtil: {} },
     '@kit.ArkUI': { promptAction: {} }, '../Utils/DMPStack': { DMPStack },
-    './DRouter': { DRouter: { getInstance: () => ({ pop() { if (routerFailure) throw new Error('router unavailable') } }) } },
-    '../DPages/DMPPage': {}, './DMPPageStateTeardown': {},
+    './DRouter': { DRouter: { getInstance: () => router } },
+    '../DPages/DMPPage': { DMPPage: {} }, './DMPPageStateTeardown': {},
   })
   const app = {
     currentWebViewId: 2, container: { isNavigating: busy }, appConfig: { isKeepAlive: true },
@@ -164,6 +173,80 @@ function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
   navigator.stacks.push({ webViewId: 2, ownsRouterEntry: true })
   return navigator
 }
+
+function resourceNavigationFixture() {
+  const navigator = nativeNavigatorFixture()
+  const app = navigator.app
+  const diagnostics = { DMPRuntimeDiagnostics: { launch() {} } }
+  const container = load('Container/DMPContainer.ets', {
+    '../Bridges/DMPBridges': {}, '../EventTrack/DMPRuntimeDiagnostics': diagnostics,
+    '../Service/DMPChannelProxyNext': {}, '../Utils/DMPMap': { DMPMap },
+    '../Utils/DMPContextUtils': {}, '../Utils/DMPHostEnvBuilder': {},
+  })
+  const { DMPChannelProxyNext } = load('Service/DMPChannelProxyNext.ets', {
+    '../DApp/DMPAppManager': {}, '../DApp/config/DMPLaunchConfig': { DMPScene: {} },
+    '../EventTrack/DMPLogger': log, '../EventTrack/Tags': { Tags: {} },
+    '../EventTrack/DMPRuntimeDiagnostics': diagnostics, '../Utils/DMPMap': { DMPMap },
+    '../Container/DMPContainer': container,
+  })
+  let id = 2
+  const posted = []
+  app.container = new container.DMPContainer(app)
+  app.service = { postMessage: msg => posted.push(msg) }
+  app.notifyDomReady = () => posted.push('domReady')
+  app.notifyServiceReady = app.invokeUpdateResult = () => {}
+  app.navigatorManager.getPageRecordById = id => navigator.stacks.data.find(page => page.webViewId === id)
+  app.navigatorManager.findNavigatorByWebViewId = () => undefined
+  app.navigatorManager.pushGlobalPageRecord = () => {}
+  app.bundleManager.getJsAppModuleConfig = () => ({ getPageConfigNext() {}, getTabBarPagePaths: () => new Set() })
+  app.webViewCachePool = { getWebViewNodeController: () => ({ webViewId: ++id, loadResource() {} }) }
+  navigator.loadSubPackage = (_, callback) => callback(new DMPMap(), 'success')
+  const open = () => navigator.navigateTo(1, new DMPMap({ pagePath: 'pages/broken', eventChannelId: 'channel' }))
+  const send = (type, bridgeId = id) => DMPChannelProxyNext.messageHandlerNext(
+    type, new DMPMap({ bridgeId }), type === 'domReady' ? 'container' : 'service', app)
+  return { navigator, app, open, send, posted }
+}
+
+for (const failure of ['serviceResourceLoadFailed', 'renderResourceLoadFailed']) {
+  for (const first of [false, true]) {
+    test(failure + ' releases only its own navigation and permits back, failure first=' + first, async () => {
+      const { navigator, app, open, send, posted } = resourceNavigationFixture()
+      await open()
+      const other = failure === 'serviceResourceLoadFailed' ? 'renderResourceLoaded' : 'serviceResourceLoaded'
+      for (const type of first ? [failure, other] : [other, failure]) send(type)
+      assert.equal(app.container.isNavigating, false)
+      assert.equal(navigator.stacks.peek().resourceLoadFailed, true)
+      send(failure)
+      send('domReady')
+      assert.equal(posted.length, 1)
+      assert.equal(posted[0].get('type'), 'resourceLoadFailed')
+      assert.equal(posted[0].get('body').get('eventChannelId'), 'channel')
+      await navigator.navigateBack(1)
+      assert.equal(navigator.pageCount(), 2)
+    })
+  }
+}
+
+test('stale success, failure and DOM signals cannot unlock a different page', async () => {
+  const { app, open, send } = resourceNavigationFixture()
+  await open()
+  send('serviceResourceLoadFailed', 1)
+  send('serviceResourceLoaded', 2)
+  send('renderResourceLoaded', 2)
+  send('domReady', 2)
+  assert.equal(app.container.isNavigating, true)
+  send('serviceResourceLoaded')
+  send('renderResourceLoaded')
+  assert.equal(app.container.isNavigating, false)
+})
+
+test('a failed initial page cannot emit domReady after its error', () => {
+  const { app, send, posted } = resourceNavigationFixture()
+  send('serviceResourceLoadFailed', 1)
+  send('domReady', 1)
+  assert.equal(app.navigatorManager.getPageRecordById(1).resourceLoadFailed, true)
+  assert.equal(posted.includes('domReady'), false)
+})
 test('real navigator keeps navigateTo pending until the package loads and rejects a failed load', async () => {
   const navigator = nativeNavigatorFixture()
   let loadCallback

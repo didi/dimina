@@ -10,6 +10,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.didi.dimina.Dimina
+import com.didi.dimina.R
 import com.didi.dimina.api.ui.LoadingTestActivity
 import com.didi.dimina.bean.MiniProgram
 import com.didi.dimina.core.JsCore
@@ -50,19 +51,25 @@ class EntryQueryResumeTest {
     }.getOrNull()
     private fun showCount() = state()?.optJSONArray("shows")?.length() ?: 0
     private fun shell(command: String) { instrumentation.uiAutomation.executeShellCommand(command).close() }
-    private fun clickTask(node: AccessibilityNodeInfo?): Boolean {
+    private fun containsText(node: AccessibilityNodeInfo?, text: String): Boolean {
         if (node == null) return false
-        if (node.text?.toString() == title || node.contentDescription?.toString()?.contains(title) == true) {
+        if (node.text?.contains(text) == true || node.contentDescription?.contains(text) == true) return true
+        return (0 until node.childCount).any { containsText(node.getChild(it), text) }
+    }
+
+    private fun clickTask(node: AccessibilityNodeInfo?, label: String = title): Boolean {
+        if (node == null) return false
+        if (node.text?.toString() == label || node.contentDescription?.toString()?.contains(label) == true) {
             var target: AccessibilityNodeInfo? = node
             while (target != null) {
                 if (target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
                 target = target.parent
             }
         }
-        return (0 until node.childCount).any { clickTask(node.getChild(it)) }
+        return (0 until node.childCount).any { clickTask(node.getChild(it), label) }
     }
 
-    private fun installProgram(sdk: Dimina, onShow: String = "") {
+    private fun installProgram(sdk: Dimina, onShow: String = "", pageStartup: String = "", renderStartup: String = "") {
         val zip = File(context.cacheDir, "$appId.zip")
         val files = mapOf(
             "config.json" to """{"appId":"$appId","versionCode":1,"versionName":"1","name":"$title","path":"pages/index/index"}""",
@@ -73,9 +80,10 @@ class EntryQueryResumeTest {
                   onShow(o){__entryProbe.shows.push(JSON.parse(JSON.stringify(o))); $onShow},
                   onHide(){__entryProbe.hides++}
                 })});
-                modDefine("pages/index/index",function(){globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};Page({onLoad(){__entryProbe.loads++}})});
+                modDefine("pages/index/index",function(){ $pageStartup
+                  globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};Page({onLoad(){__entryProbe.loads++}})});
             """.trimIndent(),
-            "main/pages_index_index.js" to """modDefine("pages/index/index",function(){Module({path:"pages/index/index",id:"entry-test",usingComponents:{},render:()=>_createBlock(_resolveComponent("dd-view"),{},{default:_withCtx(()=>[_createTextVNode("$title")]),_:1})})});""",
+            "main/pages_index_index.js" to """modDefine("pages/index/index",function(){ $renderStartup Module({path:"pages/index/index",id:"entry-test",usingComponents:{},render:()=>_createBlock(_resolveComponent("dd-view"),{},{default:_withCtx(()=>[_createTextVNode("$title")]),_:1})})});""",
             "main/app.css" to "", "main/pages_index_index.css" to "",
         )
         ZipOutputStream(zip.outputStream()).use { out -> files.forEach { (name, content) ->
@@ -86,6 +94,54 @@ class EntryQueryResumeTest {
         sdk.installMiniProgram(appId, zip.path) { installResult = it; installed.countDown() }
         assertTrue(installed.await(15, TimeUnit.SECONDS)); installResult!!.getOrThrow()
         zip.delete()
+    }
+
+    @Test fun failedEntryModuleReplacesLoadingAndCanClose() {
+        checkFailedEntry("service-resources", pageStartup = "throw new TypeError('private fixture error');")
+    }
+
+    @Test fun failedRenderModuleReplacesLoadingAndCanClose() {
+        checkFailedEntry("render-resources", renderStartup = "throw new Error('private fixture error');")
+    }
+
+    private fun checkFailedEntry(failure: String, pageStartup: String = "", renderStartup: String = "") {
+        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().build())
+        installProgram(sdk, pageStartup = pageStartup, renderStartup = renderStartup)
+        val ui = instrumentation.uiAutomation
+        ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
+            try {
+                sdk.setDiagnosticsEnabled(true)
+                scenario.onActivity { sdk.startMiniProgram(it, MiniProgram(appId, name = title, path = "pages/index/index")) }
+                val failed = context.getString(R.string.dimina_page_load_failed)
+                await("Failed module left the launch overlay visible") {
+                    containsText(ui.rootInActiveWindow, failed)
+                }
+                assertFalse(containsText(ui.rootInActiveWindow, "private fixture error"))
+                fun loadEvents(): List<JSONObject> {
+                    val events = JSONObject(sdk.getDiagnosticsJSON()!!).getJSONArray("events")
+                    return (0 until events.length()).map { events.getJSONObject(it) }.filter { it.has("resourceLoadId") }
+                }
+                val failedLoad = loadEvents().single { it.getString("phase") == "launch-failed" }
+                assertEquals(failure, failedLoad.getString("failure"))
+                // A delayed acknowledgement must not turn a failed load into a ready page.
+                val core = requireNotNull(MiniApp.getInstance().peekJsCore(appId))
+                core.evaluate("""
+                    (() => {
+                      const body = {bridgeId:'${failedLoad.getString("bridgeId")}', resourceLoadId:'${failedLoad.getString("resourceLoadId")}'}
+                      DiminaServiceBridge.invoke({target:'service', type:'serviceResourceLoaded', body})
+                      DiminaServiceBridge.invoke({target:'container', type:'domReady', body})
+                    })()
+                """.trimIndent())
+                assertEquals("launch-failed", loadEvents().last().getString("phase"))
+                assertTrue(clickTask(ui.rootInActiveWindow, context.getString(R.string.dimina_close_program)))
+                await("Closing a failed startup should reveal the host") {
+                    scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
+                }
+            } finally {
+                sdk.setDiagnosticsEnabled(false)
+                onMain { sdk.destroyAllMiniPrograms() }
+            }
+        }
     }
 
     private fun withEntryProgram(onShow: String = "", check: (DiminaActivity, JsCore) -> Unit) {

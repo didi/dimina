@@ -26,7 +26,11 @@ export class DMPChannelProxyNext {
     }
 
     if (target === 'service') {
-      if (type === 'serviceResourceLoaded' || type === 'renderResourceLoaded' || type === 'renderResourceLoadFailed') {
+      const loadFailed = type === 'serviceResourceLoadFailed' || type === 'renderResourceLoadFailed'
+      if (type === 'serviceResourceLoaded' || type === 'renderResourceLoaded' || loadFailed) {
+        if (!pageRecord || pageRecord.resourceLoadFailed || app.container.isResourceLoaded(webViewId)) {
+          return new DMPMap()
+        }
         const eventChannelId = pageRecord?.params?.getString('eventChannelId')
         if (eventChannelId) body.set('eventChannelId', eventChannelId)
       }
@@ -47,7 +51,7 @@ export class DMPChannelProxyNext {
           }
           body.set('stackId', navigator?.id)
           app.service.postMessage(transMsg);
-          app.container.resetStatus()
+          app.container.finishNavigation(webViewId)
           app.invokeUpdateResult()
           DMPLogger.i(Tags.LAUNCH,'send resourceLoaded')
           return new DMPMap();
@@ -69,7 +73,7 @@ export class DMPChannelProxyNext {
           }
           body.set('stackId', navigator?.id)
           app.service.postMessage(transMsg);
-          app.container.resetStatus()
+          app.container.finishNavigation(webViewId)
           app.invokeUpdateResult()
           DMPLogger.i(Tags.LAUNCH,'send resourceLoaded')
           return new DMPMap();
@@ -78,10 +82,12 @@ export class DMPChannelProxyNext {
           return new DMPMap();
         }
       }
-      if (type === 'renderResourceLoadFailed') {
+      if (loadFailed && pageRecord) {
+        pageRecord.resourceLoadFailed = true
+        app.container.finishNavigation(webViewId)
         transMsg.set('type', 'resourceLoadFailed')
         DMPRuntimeDiagnostics.launch('launch-failed', app.appConfig.appId, pageRecord?.pagePath, String(webViewId),
-          undefined, 'render-resources')
+          undefined, type === 'serviceResourceLoadFailed' ? 'service-resources' : 'render-resources')
       }
       app.service.postMessage(transMsg);
     } else if (target === 'container') {
@@ -98,8 +104,9 @@ export class DMPChannelProxyNext {
             DMPMap.createFromObject(body.get('params')), app, extBridge)
         }
       } else if (type === 'domReady') {
+        if (!pageRecord || pageRecord.resourceLoadFailed) return new DMPMap()
         DMPRuntimeDiagnostics.launch('dom-ready', app.appConfig.appId, pageRecord?.pagePath, String(webViewId))
-        app.container.isNavigating = false
+        app.container.finishNavigation(webViewId)
         app.notifyDomReady(webViewId)
         DMPLogger.i(Tags.LAUNCH, "domReady")
       }

@@ -38,6 +38,7 @@ function createBridgeStub(pagePath: string): Bridge {
 		opts: { pagePath },
 		destroy: vi.fn(),
 		start: vi.fn(),
+		startAndWait: vi.fn().mockResolvedValue(undefined),
 		pageShow: vi.fn(),
 		pageHide: vi.fn(),
 		webview: {

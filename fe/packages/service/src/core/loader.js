@@ -1,10 +1,33 @@
-import { hasModule, isWebWorker, modRequire } from '@dimina/common'
+import { hasModule, isWebWorker, modRequire, onModuleRollback, withModuleErrorHandler } from '@dimina/common'
 import { disposeCanvasNodes, installMiniGameGlobals } from '../api/core/ui/canvas/canvas-node'
 import { AppModule } from '../instance/app/app-module'
 import { ComponentModule } from '../instance/component/component-module'
 import { PageModule } from '../instance/page/page-module'
 import message from './message'
 import router from './router'
+
+// The desktop host shows this text to the user. Keep stacks and arbitrary
+// object fields inside the app's own error callbacks.
+function describeModuleError(error) {
+	let detail
+	try {
+		if (error !== null && typeof error === 'object') {
+			const name = typeof error.name === 'string' ? error.name : ''
+			const message = typeof error.message === 'string' && error.message
+				? error.message
+				: typeof error.errMsg === 'string' ? error.errMsg : ''
+			detail = [name, message].filter(Boolean).join(': ')
+		}
+		else if (typeof error !== 'function') {
+			detail = String(error)
+		}
+	}
+	catch {
+		// A thrown object may have getters that throw.
+	}
+	if (!detail) return 'Unknown module error'
+	return detail.length > 1024 ? detail.slice(0, 1023) + '…' : detail
+}
 
 class Loader {
 	constructor() {
@@ -16,7 +39,29 @@ class Loader {
 	 * @param {*} opts
 	 */
 	loadResource(opts) {
-		const { appId, bridgeId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents } = opts
+		const { bridgeId, pagePath, root, resourceLoadId } = opts
+		withModuleErrorHandler(() => this.loadModules(opts), (error, moduleId) => {
+			// Only send strings across the bridge. The original exception continues
+			// to the message handler for App.onError and wx.onError.
+			const detail = describeModuleError(error)
+			const source = moduleId ?? `${root}/logic.js`
+			const location = source === pagePath ? pagePath : `${pagePath} (${source})`
+			message.invoke({
+				type: 'serviceResourceLoadFailed',
+				target: 'service',
+				body: { bridgeId, pagePath, resourceLoadId, errors: [`Failed to load ${location}: ${detail}`] },
+			})
+		})
+		message.invoke({
+			type: 'serviceResourceLoaded',
+			target: 'service',
+			body: { bridgeId, resourceLoadId },
+		})
+		return true
+	}
+
+	loadModules(opts) {
+		const { appId, bridgeId, pagePath, root, baseUrl, runtimeType, resourceUrls, resourceContents } = opts
 		// webworker 需要主动加载资源
 		if (isWebWorker) {
 			this.isScriptLoaded = this.isScriptLoaded || {}
@@ -37,12 +82,7 @@ class Loader {
 			disposeCanvasNodes(bridgeId)
 			installMiniGameGlobals()
 			modRequire(pagePath)
-			message.invoke({
-				type: 'serviceResourceLoaded',
-				target: 'service',
-				body: { bridgeId, resourceLoadId },
-			})
-			return true
+			return
 		}
 		// 独立分包不会打包主包 app 模块。与微信运行库一致，此时允许
 		// 分包依赖通过 getApp({ allowDefault: true }) 使用默认 App；等主包
@@ -51,16 +91,6 @@ class Loader {
 			modRequire('app')
 		}
 		modRequire(pagePath)
-
-		message.invoke({
-			type: 'serviceResourceLoaded',
-			target: 'service',
-			body: {
-				bridgeId,
-				resourceLoadId,
-			},
-		})
-		return true
 	}
 
 	/**
@@ -101,7 +131,14 @@ class Loader {
 		}
 		else {
 			console.error(`[service] createModule ${type} error`)
+			return
 		}
+		// Page()/Component() may run before the factory throws. Successful
+		// dependencies remain cached and must keep their own registrations.
+		const registered = this.staticModules[path]
+		onModuleRollback(() => {
+			if (this.staticModules[path] === registered) delete this.staticModules[path]
+		})
 	}
 
 	getPropsByPath(usingComponents) {

@@ -13,17 +13,28 @@ export enum ResourceLoadType {
   AllLoaded = 3 << 0
 }
 
+// The owner is bound before loading resources, which can reply synchronously.
+export interface DMPPendingNavigation {
+  webViewId?: number
+}
+
 export class DMPContainer {
   app: DMPApp;
-  isNavigating: boolean = false;
+  pendingNavigation?: DMPPendingNavigation
   private loadStatusMap: Map<number, ResourceLoadType> = new Map();
 
   constructor(app: DMPApp) {
     this.app = app
   }
 
-  resetStatus() {
-    this.isNavigating = false
+  get isNavigating(): boolean {
+    return this.pendingNavigation !== undefined
+  }
+
+  finishNavigation(webViewId: number): void {
+    if (this.pendingNavigation && this.pendingNavigation.webViewId === webViewId) {
+      this.pendingNavigation = undefined
+    }
   }
 
   hasLoadResource(webViewId: number, type: ResourceLoadType) {

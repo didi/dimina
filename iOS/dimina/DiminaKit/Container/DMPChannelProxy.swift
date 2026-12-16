@@ -72,14 +72,16 @@ class DMPChannelProxy {
                     return DMPMap()
                 }
             } else {
-                if type == "renderResourceLoadFailed" {
+                let loadFailed = type == "serviceResourceLoadFailed" || type == "renderResourceLoadFailed"
+                if loadFailed {
                     transMsg.set("type", "resourceLoadFailed")
                     DMPRuntimeDiagnostics.shared.launch("launch-failed", appId: app.getAppId(),
-                        pagePath: webview?.getPagePath(), bridgeId: String(webViewId), failure: "render-resources")
+                        pagePath: webview?.getPagePath(), bridgeId: String(webViewId),
+                        failure: type == "serviceResourceLoadFailed" ? "service-resources" : "render-resources")
                 }
                 DMPLogger.debug("🔴🔴🔴 DMPChannelProxy.postMessage")
                 Task { @MainActor in
-                    if type == "renderResourceLoadFailed",
+                    if loadFailed,
                        let eventChannelId = app.getNavigator()?.pageRecord(webViewId: webViewId)?.eventChannelId {
                         body.set("eventChannelId", eventChannelId)
                         transMsg.set("body", body.toDictionary())

@@ -56,6 +56,9 @@ func TestDesktopDiagnosticsKeepsLaunchEventsDuringBridgeBursts(t *testing.T) {
 	if _, ok := rendererDiagnostic(state, rendererLaunchEvent{Phase: "raw log"}); ok {
 		t.Fatal("accepted arbitrary renderer event")
 	}
+	if failed, ok := rendererDiagnostic(state, rendererLaunchEvent{Phase: "launch-failed", Failure: "service-resources"}); !ok || failed.Failure != "service-resources" {
+		t.Fatalf("lost service module failure: %+v", failed)
+	}
 	diagnostics.record(diagnostics.generation.Load(), event)
 	for i := 0; i < diagnosticStreamLimit; i++ {
 		finish := diagnostics.beginAPI(diagnosticEvent{AppID: "demo", API: "setStorage"})

@@ -1,6 +1,14 @@
 {
   "string": [
     {
+      "name": "dmp_page_load_failed",
+      "value": "Page failed to load"
+    },
+    {
+      "name": "dmp_close_program",
+      "value": "Close mini program"
+    },
+    {
       "name": "page_show",
       "value": "page from package"
     },

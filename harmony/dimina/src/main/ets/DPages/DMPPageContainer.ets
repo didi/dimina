@@ -182,7 +182,21 @@ export struct DMPPageContainer {
         .height('100%')
       }
 
-      if (this.pageRecord && DMPAppManager.sharedInstance().showCapsule) {
+      if (this.pageRecord.resourceLoadFailed) {
+        Column({ space: 12 }) {
+          Text($r('app.string.dmp_page_load_failed')).fontSize(16).fontColor(Color.Black)
+          Button($r('app.string.dmp_close_program')).onClick(() => {
+            this.app.closeMiniProgram().catch((error: Error) => {
+              DMPLogger.e(Tags.DMP_PAGE, error.message)
+            })
+          })
+        }
+        .justifyContent(FlexAlign.Center)
+        .width('100%')
+        .height('100%')
+        .backgroundColor(Color.White)
+        .zIndex(10)
+      } else if (this.pageRecord && DMPAppManager.sharedInstance().showCapsule) {
         DMPCapsuleButton({
           appIndex: this.appIndex,
           webViewId: this.webViewId,

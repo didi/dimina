@@ -182,7 +182,7 @@ func rendererDiagnostic(state *appWindow, entry rendererLaunchEvent) (diagnostic
 		"service-resources-ready", "render-resources-ready", "first-render-sent", "dom-ready", "launch-ready":
 	case "launch-failed":
 		switch entry.Failure {
-		case "worker-start", "app-config", "page-frame", "worker-error", "service-resources-timeout",
+		case "worker-start", "app-config", "page-frame", "worker-error", "service-resources", "service-resources-timeout",
 			"render-resources", "render-resources-timeout", "first-render-timeout", "restore-page-stack", "page-startup":
 			event.Failure = entry.Failure
 		}

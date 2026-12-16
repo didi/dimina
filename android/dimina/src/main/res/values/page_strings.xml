@@ -1,0 +1,5 @@
+<resources>
+    <string name="dimina_page_load_failed">Page failed to load</string>
+    <string name="dimina_close_program">Close mini program</string>
+    <string name="dimina_return_to_previous_page">Go back</string>
+</resources>

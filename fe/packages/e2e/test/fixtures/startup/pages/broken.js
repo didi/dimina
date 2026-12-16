@@ -1,0 +1,2 @@
+require('../utils/startup')
+Page({})

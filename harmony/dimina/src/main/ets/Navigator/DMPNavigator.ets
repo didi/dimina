@@ -1,5 +1,6 @@
 import { BusinessError } from '@ohos.base';
 import { DMPApp } from '../DApp/DMPApp';
+import { DMPPendingNavigation } from '../Container/DMPContainer';
 import { DMPPageRecord as DMPPageRecord } from './DMPPageRecord';
 import { DMPLaunchConfig, DMPOpenType } from '../DApp/config/DMPLaunchConfig';
 import { DMPLogger } from '../EventTrack/DMPLogger';
@@ -75,7 +76,8 @@ export class DMPNavigator {
       throw new Error(errorMsg)
     }
 
-    this.app.container.isNavigating = true
+    const navigation: DMPPendingNavigation = {}
+    this.app.container.pendingNavigation = navigation
     try {
       await new Promise<void>((resolve, reject) => {
         this.loadSubPackage(pagePath, (result: DMPMap, cbType: DMPBridgeCallbackType) => {
@@ -85,11 +87,13 @@ export class DMPNavigator {
           }
         })
       })
-      if (!this.openPage(stackId, pagePath, params)) {
+      if (!this.openPage(stackId, pagePath, params, DMPOpenType.NavigateTo, undefined, navigation)) {
         throw new Error(`navigateTo:fail unable to open page ${pagePath}`)
       }
     } catch (error) {
-      this.app.container.isNavigating = false
+      if (this.app.container.pendingNavigation === navigation) {
+        this.app.container.pendingNavigation = undefined
+      }
       throw error as Error
     }
   }
@@ -443,13 +447,13 @@ export class DMPNavigator {
   private openPage(stackId: number, pagePath: string, params: DMPMap,
     openType: DMPOpenType = DMPOpenType.NavigateTo,
     customLaunchPageCallBack?: (record: DMPPageRecord, path: String, stackId: number,
-      isRelaunch?: boolean) => void): boolean {
+      isRelaunch?: boolean) => void, navigation?: DMPPendingNavigation): boolean {
     try {
       DMPLogger.i(Tags.LAUNCH, "openPage");
       DMPLogger.d(Tags.LAUNCH, "notify page.onHide start");
       this.dispatchPageHide(this.app.currentWebViewId)
       DMPLogger.d(Tags.LAUNCH, "notify page.onHide end");
-      const pageRecord = this.preLoadPage(pagePath, params)
+      const pageRecord = this.preLoadPage(pagePath, params, navigation)
       // A preloaded record does not own a shared NavPathStack slot yet. Keep it false until
       // DRouter.start returns successfully so failure cleanup cannot pop a host-owned route.
       pageRecord.ownsRouterEntry = false
@@ -499,7 +503,7 @@ export class DMPNavigator {
       callback)
   }
 
-  private preLoadPage(pagePath: string, params: DMPMap): DMPPageRecord {
+  private preLoadPage(pagePath: string, params: DMPMap, navigation?: DMPPendingNavigation): DMPPageRecord {
     DMPLogger.i(Tags.LAUNCH, "preLoadPage start")
     //获取预加载webview记录
     const webViewNodeController = this.app.webViewCachePool.getWebViewNodeController(pagePath, params)
@@ -519,6 +523,7 @@ export class DMPNavigator {
     const navStyle = this.app.bundleManager.getJsAppModuleConfig()!.getPageConfigNext(pagePath)
     pageRecord.pageStyle = new DMPPageStyle(navStyle ?? new DMPMap(), this.app.appIndex)
     this.pushPageRecordStack(pageRecord)
+    if (navigation) navigation.webViewId = newWebViewId
     webViewNodeController.loadResource(pagePath)
     DMPLogger.i(Tags.LAUNCH, "preLoadPage end")
     return pageRecord;

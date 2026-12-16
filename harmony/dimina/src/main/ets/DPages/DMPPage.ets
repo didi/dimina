@@ -62,7 +62,7 @@ export struct DMPPage {
           // Use normal page container for non-TabBar pages
           DMPPageContainer({ appIndex: this.appIndex, webViewId: this.webViewId })
         }
-        if (this.isLaunching && DMPAppManager.sharedInstance().showLaunchLoading) {
+        if (this.isLaunching && !this.pageRecord.resourceLoadFailed && DMPAppManager.sharedInstance().showLaunchLoading) {
           LaunchLoading({
             color: DMPColorUtils.generateColorFromName(this.app!.appConfig.appName),
             name: this.app!.appConfig.appName
@@ -88,7 +88,8 @@ export struct DMPPage {
       const navigator: DMPNavigatorDelegate | undefined =
         DMPAppManager.sharedInstance().getApp(this.appIndex)?.navigatorManager.getCurNavigator()
       if (navigator?.getPageCount() === 1) {
-        this.app?.hideMiniProgram().catch((error: Error) => {
+        const exit = this.pageRecord.resourceLoadFailed ? this.app?.closeMiniProgram() : this.app?.hideMiniProgram()
+        exit?.catch((error: Error) => {
           DMPLogger.e(Tags.DMP_PAGE, error.message)
         })
       } else {

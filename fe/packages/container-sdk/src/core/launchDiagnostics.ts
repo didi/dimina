@@ -16,6 +16,7 @@ export type LaunchFailure =
 	| 'app-config'
 	| 'page-frame'
 	| 'worker-error'
+	| 'service-resources'
 	| 'service-resources-timeout'
 	| 'render-resources'
 	| 'render-resources-timeout'

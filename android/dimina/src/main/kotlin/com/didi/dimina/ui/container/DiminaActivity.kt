@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -105,6 +106,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.didi.dimina.Dimina
+import com.didi.dimina.R
 import com.didi.dimina.api.device.ScanCodeOptions
 import com.didi.dimina.bean.AppConfig
 import com.didi.dimina.bean.BridgeOptions
@@ -158,6 +160,7 @@ import kotlin.math.sin
 class DiminaActivity : ComponentActivity() {
     private val tag = "DiminaActivity"
     private val isLoading = mutableStateOf(true)
+    private val pageLoadFailed = mutableStateOf(false)
     private var suspendedForMiniProgramNavigation = false
 
     // UI state for navigation bar
@@ -1770,6 +1773,17 @@ class DiminaActivity : ComponentActivity() {
             "Mini program initialization complete, hiding loading indicator"
         )
         isLoading.value = false
+        pageLoadFailed.value = false
+    }
+
+    internal fun onPageLoadFailed() {
+        if (pageResourcesReleased || isFinishing || isDestroyed) return
+        isLoading.value = false
+        pageLoadFailed.value = true
+    }
+
+    private fun leaveFailedPage() {
+        if (miniProgram.root) exitMiniProgram() else finish()
     }
 
     /**
@@ -1846,6 +1860,17 @@ class DiminaActivity : ComponentActivity() {
         isLoading: State<Boolean>,
         modifier: Modifier = Modifier,
     ) {
+        if (pageLoadFailed.value) {
+            AlertDialog(
+                onDismissRequest = ::leaveFailedPage,
+                text = { Text(stringResource(R.string.dimina_page_load_failed)) },
+                confirmButton = {
+                    TextButton(onClick = ::leaveFailedPage) {
+                        Text(stringResource(if (miniProgram.root) R.string.dimina_close_program else R.string.dimina_return_to_previous_page))
+                    }
+                },
+            )
+        }
         pendingAlertBeforeUnloadMessage.value?.let { alertMessage ->
             AlertDialog(
                 onDismissRequest = { pendingAlertBeforeUnloadMessage.value = null },

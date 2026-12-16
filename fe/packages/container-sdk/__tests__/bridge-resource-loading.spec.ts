@@ -107,6 +107,60 @@ describe('Bridge resource loading protocol', () => {
 		await expect(ready).rejects.toThrow('render failed')
 	})
 
+	it('retains a synchronous service failure reported during start', async () => {
+		const { bridge, jscore } = createStartableBridge()
+		jscore.postMessage.mockImplementation(({ type, body }) => {
+			if (type === 'loadResource') {
+				bridge.messageInvoke('service', {
+					type: 'serviceResourceLoadFailed',
+					target: 'service',
+					body: { bridgeId: bridge.id, resourceLoadId: body.resourceLoadId, errors: ['bad script'] },
+				})
+			}
+		})
+		await expect(bridge.startAndWait()).rejects.toThrow('bad script')
+	})
+
+	it('rejects only the current service failure and ignores late acknowledgements until retry', async () => {
+		const { bridge, jscore } = createStartableBridge()
+		bridge.opts.eventChannelId = 'channel'
+		const ready = bridge.startAndWait()
+		const fail = (resourceLoadId?: string | null) => bridge.messageInvoke('service', {
+			type: 'serviceResourceLoadFailed',
+			target: 'service',
+			body: { bridgeId: bridge.id, resourceLoadId, errors: ['cards/item: TypeError: bad option'] },
+		})
+		fail()
+		fail('stale')
+		expect(bridge.launchFailure).toBeUndefined()
+		expect(bridge.opts.eventChannelId).toBe('channel')
+		fail(bridge.resourceLoadId)
+		expect(bridge.launchFailure).toBe('service-resources')
+		await expect(ready).rejects.toThrow('cards/item: TypeError: bad option')
+		fail(bridge.resourceLoadId)
+		acknowledgeResources(bridge)
+		bridge.messageInvoke('render', {
+			type: 'domReady',
+			target: 'container',
+			body: { bridgeId: bridge.id, resourceLoadId: bridge.resourceLoadId },
+		})
+		expect(bridge.isResourceLoaded()).toBe(false)
+		expect(bridge.isStartupReady()).toBe(false)
+		expect(jscore.notifyServiceReady).not.toHaveBeenCalled()
+		const failures = jscore.postMessage.mock.calls.filter(([msg]) => msg.type === 'resourceLoadFailed')
+		expect(failures.map(([msg]) => msg.body.eventChannelId)).toEqual(['channel'])
+
+		const next = bridge.startAndWait()
+		acknowledgeResources(bridge)
+		bridge.messageInvoke('render', {
+			type: 'domReady',
+			target: 'container',
+			body: { bridgeId: bridge.id, resourceLoadId: bridge.resourceLoadId },
+		})
+		await expect(next).resolves.toBeUndefined()
+		expect(bridge.launchFailure).toBeUndefined()
+	})
+
 	it('rejects a pending startup when the bridge is destroyed', async () => {
 		const { bridge } = createStartableBridge()
 		const ready = bridge.startAndWait()

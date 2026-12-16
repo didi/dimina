@@ -1,0 +1,5 @@
+<resources>
+    <string name="dimina_page_load_failed">页面加载失败</string>
+    <string name="dimina_close_program">关闭小程序</string>
+    <string name="dimina_return_to_previous_page">返回</string>
+</resources>

@@ -36,6 +36,7 @@ export class Bridge {
 	lastViewport?: { width: number, height: number, top: number }
 	private startupReadyWaiter: {
 		resourceLoadId: string
+		waitFor: 'resources' | 'domReady'
 		resolve: () => void
 		reject: (error: Error) => void
 		timer: ReturnType<typeof setTimeout>
@@ -44,6 +45,7 @@ export class Bridge {
 	private unsubscribeServiceInvoke: (() => void) | null
 	private unsubscribeServicePublish: (() => void) | null
 	private deferPageStack = false
+	private resourceFailure?: Error
 	launchFailure?: LaunchFailure
 
 	private recordLaunch(phase: LaunchPhase): void {
@@ -134,6 +136,7 @@ export class Bridge {
 			return
 		}
 		const isResourceLifecycleMessage = type === 'serviceResourceLoaded'
+			|| type === 'serviceResourceLoadFailed'
 			|| type === 'renderResourceLoaded'
 			|| type === 'renderResourceLoadFailed'
 		const isDomReadyMessage = target === 'container' && type === 'domReady'
@@ -141,7 +144,8 @@ export class Bridge {
 		if (
 			isLoadLifecycleMessage
 			&& (
-				typeof body.resourceLoadId !== 'string'
+				this.resourceFailure
+				|| typeof body.resourceLoadId !== 'string'
 				|| body.resourceLoadId !== this.resourceLoadId
 			)
 		) {
@@ -191,10 +195,14 @@ export class Bridge {
 					return
 				}
 			}
-			else if (type === 'renderResourceLoadFailed') {
-				this.launchFailure = 'render-resources'
-				this.renderResource = false
+			else if (type === 'serviceResourceLoadFailed' || type === 'renderResourceLoadFailed') {
+				const service = type === 'serviceResourceLoadFailed'
+				this.launchFailure = service ? 'service-resources' : 'render-resources'
+				if (service) this.serviceResource = false
+				else this.renderResource = false
 				this.resourceLoadedForwarded = false
+				const errors = Array.isArray(body.errors) ? body.errors.map(String).join('; ') : ''
+				this.resourceFailure = new Error(errors || `${service ? 'service' : 'render'} resource load failed: ${this.opts.pagePath}`)
 				transMsg.type = 'resourceLoadFailed'
 			}
 			if (this.opts.eventChannelId && (transMsg.type === 'resourceLoaded' || transMsg.type === 'resourceLoadFailed')) {
@@ -209,9 +217,8 @@ export class Bridge {
 				this.#flushPageVisibility()
 				this.#resolveStartupReady()
 			}
-			else if (transMsg.type === 'resourceLoadFailed') {
-				const errors = Array.isArray(body.errors) ? body.errors.map(String).join('; ') : ''
-				this.#rejectStartupReady(new Error(errors || `render resource load failed: ${this.opts.pagePath}`))
+			else if (transMsg.type === 'resourceLoadFailed' && this.resourceFailure) {
+				this.#rejectStartupReady(this.resourceFailure)
 			}
 		}
 		else if (target === 'container') {
@@ -244,6 +251,7 @@ export class Bridge {
 		this.renderResource = false
 		this.resourceLoadedForwarded = false
 		this.resourceLoadId = uuid()
+		this.resourceFailure = undefined
 		this.launchFailure = undefined
 		this.recordLaunch('resource-load-start')
 		this.domReadyResourceLoadId = null
@@ -307,12 +315,14 @@ export class Bridge {
 
 	/**
 	 * 启动事务门：service、render 资源与首屏 DOM 必须都属于本次 resourceLoadId。
-	 * Worker 失败、渲染资源失败、销毁或超时都会 reject，启动遮罩不能提前消失，
+	 * Worker 失败、逻辑层或渲染层资源失败、销毁或超时都会 reject，启动遮罩不能提前消失，
 	 * 也不能永久挂住。
 	 */
-	startAndWait(options: BridgeStartOptions = {}): Promise<void> {
+	startAndWait(options: BridgeStartOptions = {}, waitFor: 'resources' | 'domReady' = 'domReady'): Promise<void> {
 		this.start(options)
-		if (this.isStartupReady()) {
+		// A synchronous host may have already reported a failure during start().
+		if (this.resourceFailure) return Promise.reject(this.resourceFailure)
+		if (waitFor === 'resources' ? this.isResourceLoaded() : this.isStartupReady()) {
 			return Promise.resolve()
 		}
 		const expectedResourceLoadId = this.resourceLoadId
@@ -333,6 +343,7 @@ export class Bridge {
 			}, RESOURCE_READY_TIMEOUT_MS)
 			this.startupReadyWaiter = {
 				resourceLoadId: expectedResourceLoadId,
+				waitFor,
 				resolve,
 				reject,
 				timer,
@@ -348,7 +359,8 @@ export class Bridge {
 		if (
 			!waiter
 			|| waiter.resourceLoadId !== this.resourceLoadId
-			|| !this.isStartupReady()
+			|| !this.isResourceLoaded()
+			|| (waiter.waitFor === 'domReady' && !this.isStartupReady())
 		) {
 			return
 		}
@@ -371,6 +383,7 @@ export class Bridge {
 
 	resetStatus(): void {
 		this.#rejectStartupReady(new Error('startup state was reset'))
+		this.resourceFailure = undefined
 		this.destroyed = false
 		this.serviceResource = false
 		this.renderResource = false
@@ -494,6 +507,7 @@ export class Bridge {
 		this.#rejectStartupReady(new Error('bridge was destroyed before startup became ready'))
 		this.webview?.disposeMessages?.()
 		this.destroyed = true
+		this.resourceFailure = undefined
 		this.serviceResource = false
 		this.renderResource = false
 		this.resourceLoadedForwarded = false

@@ -4,6 +4,28 @@ const JSModules = Object.create(null)
 const MODULES_STATUS_UNLOAD = 1
 const MODULES_STATUS_LOADED = 2
 
+// Each factory owns its registrations and the failures of its direct children.
+// A sibling can throw the same value as a previously handled dependency.
+let currentFrame
+function withModuleErrorHandler(load, onError) {
+	const previous = currentFrame
+	currentFrame = {}
+	try {
+		return load()
+	}
+	catch (error) {
+		onError(error, currentFrame.failures?.get(error))
+		throw error
+	}
+	finally {
+		currentFrame = previous
+	}
+}
+
+function onModuleRollback(callback) {
+	if (currentFrame) (currentFrame.rollbacks ??= []).push(callback)
+}
+
 function modDefine(id, factory) {
 	const previous = JSModules[id]
 	// WebNode keeps identical definitions cached, but replaces a changed factory.
@@ -27,6 +49,8 @@ function evaluateModule(id) {
 		// Circular requires must see the initial exports object before the factory runs.
 		mod.exports = module.exports
 		mod.status = MODULES_STATUS_LOADED
+		const parent = currentFrame
+		if (parent) currentFrame = {}
 		try {
 			const factory = mod.factory
 			const result = factory?.(modRequire, module, module.exports)
@@ -35,7 +59,16 @@ function evaluateModule(id) {
 		catch (error) {
 			mod.status = MODULES_STATUS_UNLOAD
 			mod.exports = undefined
+			if (parent) {
+				const source = currentFrame.failures?.get(error) ?? id
+				parent.failures ??= new Map()
+				parent.failures.set(error, source)
+				for (const rollback of currentFrame.rollbacks ?? []) rollback()
+			}
 			throw error
+		}
+		finally {
+			currentFrame = parent
 		}
 	}
 	return mod.exports
@@ -107,4 +140,4 @@ function importModule(id) {
 
 modRequire.import = importModule
 
-export { hasModule, modDefine, modRequire }
+export { hasModule, modDefine, modRequire, onModuleRollback, withModuleErrorHandler }

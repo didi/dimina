@@ -1002,14 +1002,9 @@ export class MiniApp {
 				...(isTabPage && { deferPageStack: true }),
 			}
 			if (isRestoringPageStack) {
-				// 恢复栈时根页会被后续页面覆盖；替换 runtime 仍需先确认根页完整就绪，
-				// 普通冷启动则直接开始加载，最终由真实栈顶页的 domReady 关闭遮罩。
-				if (waitForInitialResources) {
-					await entryPageBridge.startAndWait(startOptions)
-				}
-				else {
-					entryPageBridge.start(startOptions)
-				}
+				// 隐藏页面也必须确认资源加载成功，避免返回时露出空白页。
+				// 替换 runtime 时仍需先确认根页完整就绪。
+				await entryPageBridge.startAndWait(startOptions, waitForInitialResources ? 'domReady' : 'resources')
 
 				// 7. 若携带额外的恢复栈（刷新后恢复场景），静默重建后续页面
 				failure = 'restore-page-stack'
@@ -1133,13 +1128,8 @@ export class MiniApp {
 			}
 
 			const startOptions = { visible: isTop && this.isPresentedTop() }
-			if (isTop) {
-				// 启动遮罩覆盖的是恢复后的栈顶页，不能被底层页面的迟到 ready 提前关闭。
-				await bridge.startAndWait(startOptions)
-			}
-			else {
-				bridge.start(startOptions)
-			}
+			// 只有栈顶页面需要等首屏 DOM，任一页资源失败均由 initApp 回滚。
+			await bridge.startAndWait(startOptions, isTop ? 'domReady' : 'resources')
 		}
 
 		if (pages.length > 0) {

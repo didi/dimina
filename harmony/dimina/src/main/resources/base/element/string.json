@@ -1,6 +1,14 @@
 {
   "string": [
     {
+      "name": "dmp_page_load_failed",
+      "value": "页面加载失败"
+    },
+    {
+      "name": "dmp_close_program",
+      "value": "关闭小程序"
+    },
+    {
       "name": "shared_desc",
       "value": "description",
       "reason": "get network"
