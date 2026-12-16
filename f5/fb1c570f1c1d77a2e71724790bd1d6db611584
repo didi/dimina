@@ -1,0 +1,77 @@
+harmony/scripts/navigation-back.test.mjs
+  1e2c290699d54f86 143-151,153,156,160-161,176-249
+fe/packages/e2e/test/fixtures/startup/utils/startup.js
+  1e2c290699d54f86 1
+android/dimina/src/main/kotlin/com/didi/dimina/core/Bridge.kt
+  1e2c290699d54f86 58-60,151-152,183-185,210,333-334,337-338,341,350,352-356,430-431,433,435-436,438,440,442-458
+fe/packages/e2e/test/fixtures/startup/pages/broken.wxml
+  1e2c290699d54f86 1
+fe/packages/container-sdk/src/core/bridge.ts
+  1e2c290699d54f86 39,48,139,147-148,198-202,204-205,220-221,254,318,321,323-325,346,362-363,386,510
+fe/packages/container-sdk/src/core/launchDiagnostics.ts
+  1e2c290699d54f86 19
+fe/packages/service/src/api/index.js
+  1e2c290699d54f86 5-8,56
+desktop/diagnostics_test.go
+  1e2c290699d54f86 59-61
+harmony/dimina/src/main/ets/Service/DMPChannelProxyNext.ets
+  1e2c290699d54f86 29-33,54,76,85-87,90,107,109
+desktop/diagnostics.go
+  1e2c290699d54f86 185
+fe/packages/service/src/core/loader.js
+  1e2c290699d54f86 1,9-31,42-64,85,134,136-141
+iOS/dimina/DiminaKit/Container/DMPChannelProxy.swift
+  1e2c290699d54f86 75-76,79-80,84
+fe/packages/container-sdk/__tests__/bridge-resource-loading.spec.ts
+  1e2c290699d54f86 110-163
+fe/packages/container-sdk/__tests__/launch-diagnostics.spec.ts
+  1e2c290699d54f86 2,50-86,90,100-102,104,108
+fe/packages/e2e/test/fixtures/startup/app.json
+  1e2c290699d54f86 1-3
+fe/packages/e2e/test/fixtures/startup/app.js
+  1e2c290699d54f86 1
+android/dimina/src/main/res/values/page_strings.xml
+  1e2c290699d54f86 1-5
+harmony/dimina/src/main/resources/base/element/string.json
+  1e2c290699d54f86 4-10
+fe/packages/e2e/test/fixtures/startup/pages/broken.js
+  1e2c290699d54f86 1-2
+fe/packages/common/src/core/amd.js
+  1e2c290699d54f86 7-28,52-53,62-67,70-72,143
+fe/packages/e2e/test/desktop-startup.test.js
+  1e2c290699d54f86 1-23
+shared/jssdk/config.json
+  1e2c290699d54f86 2-3,5,7,9
+fe/packages/e2e/test/fixtures/startup/pages/worklet.wxml
+  1e2c290699d54f86 1
+fe/packages/e2e/test/fixtures/startup/pages/worklet.js
+  1e2c290699d54f86 1-3
+fe/packages/common/src/index.js
+  1e2c290699d54f86 2
+android/dimina/src/main/res/values-zh/page_strings.xml
+  1e2c290699d54f86 1-5
+fe/packages/service/__tests__/resource-loading.spec.js
+  1e2c290699d54f86 1-162
+fe/packages/e2e/test/fixtures/startup/project.config.json
+  1e2c290699d54f86 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "f5fb1c570f1c1d77a2e71724790bd1d6db611584",
+  "prompts": {
+    "1e2c290699d54f86": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27d9b-7a51-7262-80b9-6a4bbcf8360d",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1201,
+      "total_deletions": 146,
+      "accepted_lines": 1948,
+      "overriden_lines": 8
+    }
+  }
+}
