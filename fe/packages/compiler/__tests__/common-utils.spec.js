@@ -9,13 +9,15 @@ describe('collectAssets', () => {
 
 	afterEach(() => {
 		vi.restoreAllMocks()
+		vi.unstubAllEnvs()
 		resetAssetCache()
 		if (tempDir) {
 			fs.rmSync(tempDir, { recursive: true, force: true })
 		}
 	})
 
-	it('resolves relative assets below the project root when the module path starts with a slash', () => {
+	it.each([undefined, '1'])('emits the same package path with ASSETS_PATH_PREFIX=%s', (legacyPrefix) => {
+		vi.stubEnv('ASSETS_PATH_PREFIX', legacyPrefix)
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'compiler-assets-'))
 		const workPath = path.join(tempDir, 'project')
 		const targetPath = path.join(tempDir, 'output')

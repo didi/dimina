@@ -1,12 +1,31 @@
 /** @vitest-environment jsdom */
 
-import { disableRpxPixelConversion, enableRpxPixelConversion } from '@dimina/common'
+import { createPackageAssetResolver, disableRpxPixelConversion, enableRpxPixelConversion, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { createApp, h, nextTick, ref, resolveDirective, withDirectives } from 'vue'
 import { Components } from '../index.js'
 import { inlineStyleDirective } from '../src/common/inlineStyle.js'
 import { createComponentDescriptor } from '../src/common/wxsDescriptor.js'
 
 describe('WXML style directive', () => {
+	it('resolves image URLs on both template updates and WXS overrides', () => {
+		const element = document.createElement('div')
+		const base = 'https://example.org/session/packages/'
+		document[PACKAGE_ASSET_RESOLVER] = createPackageAssetResolver('app', base)
+		try {
+			inlineStyleDirective.mounted(element, { value: 'background-image:url(/app/main/static/a.png)' })
+			expect(element.style.backgroundImage).toContain(`${base}app/main/static/a.png`)
+			const script = createComponentDescriptor(element)
+			script.setStyle({ backgroundImage: 'url(app/main/static/b.png)' })
+			expect(element.style.backgroundImage).toContain(`${base}app/main/static/b.png`)
+			script.setStyle('background-image:url(/app/main/static/c.png)')
+			expect(element.style.backgroundImage).toContain(`${base}app/main/static/c.png`)
+		}
+		finally {
+			inlineStyleDirective.unmounted(element)
+			delete document[PACKAGE_ASSET_RESOLVER]
+		}
+	})
+
 	it('parses each plain popup option style only once, on the target element', () => {
 		const options = Array.from({ length: 80 }, () => document.createElement('div'))
 		const writes = vi.spyOn(CSSStyleDeclaration.prototype, 'cssText', 'set')

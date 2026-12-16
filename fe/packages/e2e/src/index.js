@@ -57,10 +57,11 @@ export async function withMiniProgram({
 		if (typeof appId !== 'string' || !/^[\w.-]+$/.test(appId) || appId === '.' || appId === '..') {
 			throw new Error('project.config.json must provide a valid appid for Web E2E')
 		}
-		await mkdir(publicDir)
-		await rename(compiledDir, join(publicDir, appId))
+		const packagesDir = desktop ? join(publicDir, 'packages') : publicDir
+		await mkdir(packagesDir, { recursive: true })
+		await rename(compiledDir, join(packagesDir, appId))
 		const root = desktop ? desktopHostRoot : hostRoot
-		const viteConfig = { root, configFile: false, appType: 'mpa', logLevel: 'warn' }
+		const viteConfig = { root, base: desktop ? '/desktop/' : '/', configFile: false, appType: 'mpa', logLevel: 'warn' }
 		await build({
 			...viteConfig,
 			publicDir,
@@ -85,7 +86,7 @@ export async function withMiniProgram({
 		page.setDefaultTimeout(timeout)
 		page.on('pageerror', error => errors.push(error))
 		if (desktop) {
-			const { app } = JSON.parse(await readFile(join(publicDir, appId, 'main/app-config.json'), 'utf8'))
+			const { app } = JSON.parse(await readFile(join(packagesDir, appId, 'main/app-config.json'), 'utf8'))
 			const fixedViewport = app.runtimeType !== 'game' && app.resizable !== true ? { width: 414, height: 736 } : null
 			await page.addInitScript(stubDesktopHost, fixedViewport)
 		}
@@ -124,10 +125,10 @@ function stubDesktopHost(fixedViewport) {
 	window.mygo = {
 		async call(method, message) {
 			if (method === 'Desktop.Bootstrap') {
-				const baseUrl = new URL('/', url).href
+				const baseUrl = new URL('./', url).href
 				return {
 					baseUrl,
-					resourceBaseUrl: baseUrl,
+					resourceBaseUrl: new URL('packages/', baseUrl).href,
 					platform: 'windows',
 					system: 'windows',
 					arch: 'amd64',

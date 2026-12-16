@@ -4,9 +4,10 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference } from '../../common/src/core/rpx.js'
 import { boostExternalClassSelectors, ensureImportSemicolons, normalizeCssUrlValue, normalizeRootStyleImports, resolveStyleImportPath } from '../src/core/style-compiler'
-import { getAppStyleScopeId, getComponent, getPages, storeInfo } from '../src/env.js'
+import { getAppStyleScopeId, getComponent, getDependencyGraph, getPages, storeInfo } from '../src/env.js'
 import { compileSS } from '../src/core/style-compiler.js'
 import { compileML } from '../src/core/view-compiler.js'
+import { createWatchBuildPlan } from '../src/bin/watch.js'
 
 describe('ensureImportSemicolons', () => {
 	it('should add semicolons to @import statements that do not have them', () => {
@@ -167,6 +168,42 @@ describe('style compiler regressions', () => {
 
 		if (tempDir && fs.existsSync(tempDir)) {
 			fs.rmSync(tempDir, { recursive: true, force: true })
+		}
+	})
+
+	it.each(['', '?v=2#icon'])('tracks the source file for WXSS background URL dot.png%s', async (suffix) => {
+		prepareBaseProject()
+		writeProjectFile('images/dot.png', 'image')
+		writeProjectFile('pages/home/index.wxss', `.dot { background: url(/images/dot.png${suffix}) no-repeat; }`)
+
+		storeInfo(tempDir)
+		await compileSS(getPages().mainPages, null, { completedTasks: 0 })
+
+		const css = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf8')
+		expect(css).toContain('url(static/')
+		expect(css).toContain(`_dot.png${suffix}`)
+		const dependencyGraph = getDependencyGraph()
+		const filePath = path.join(tempDir, 'images/dot.png')
+		const images = dependencyGraph.toJSON().fileEdges.filter(edge => edge.file.includes('.png'))
+		expect(images.map(edge => edge.file)).toEqual([filePath])
+		expect(createWatchBuildPlan({ event: 'change', filePath, dependencyGraph, publishedPath: outputDir }))
+			.toMatchObject({ skip: false, options: { affectedEntries: ['pages/home/index'] } })
+	})
+
+	it('resolves a shared stylesheet from both main and nested subpackage output directories', async () => {
+		prepareBaseProject()
+		writeProjectFile('images/dot.png', 'image')
+		writeProjectFile('shared.wxss', '.dot { background: url(/images/dot.png?v=2#icon); }')
+		writeProjectFile('pages/home/index.wxss', '@import "/shared.wxss";')
+		storeInfo(tempDir)
+		const pages = getPages().mainPages
+		for (const root of [null, 'sub_feature/detail']) {
+			await compileSS(pages, root, { completedTasks: 0 }, { preserveCache: true })
+			const dir = path.join(outputDir, root || 'main')
+			const css = fs.readFileSync(path.join(dir, 'pages_home_index.css'), 'utf8')
+			const url = css.match(/url\(([^)]+)\)/)[1]
+			expect(url).toMatch(/_dot\.png\?v=2#icon$/)
+			expect(fs.readFileSync(path.resolve(dir, url.split('?')[0]), 'utf8')).toBe('image')
 		}
 	})
 

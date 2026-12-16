@@ -124,6 +124,10 @@ async function compileSS(pages, root, progress, options = {}) {
 	if (pages.length > 0 && !fs.existsSync(outputDir)) {
 		fs.mkdirSync(outputDir, { recursive: true })
 	}
+	// External CSS resolves URLs relative to its own file, including in nested
+	// subpackages. A shared import can therefore compile differently per directory.
+	const assetDir = path.relative(outputDir, path.join(getTargetPath(), 'main/static')).split(path.sep).join('/')
+	const styleOptions = { ...options, assetDir }
 
 	// Compile pages in bounded concurrent batches so esbuild CSS minification overlaps
 	// with PostCSS work while keeping peak memory bounded on large projects.
@@ -131,7 +135,7 @@ async function compileSS(pages, root, progress, options = {}) {
 		const batch = pages.slice(offset, offset + MAX_STYLE_PAGE_CONCURRENCY)
 		const pageCompileJobs = batch.map(page => ({
 			page,
-			promise: buildCompileCss(page, new Set(), options),
+			promise: buildCompileCss(page, new Set(), styleOptions),
 		}))
 
 		// Attach noop catch handlers while awaiting in order so an early failure in a
@@ -433,7 +437,7 @@ function isPureNonTagSelector(selector) {
 }
 
 function createStyleTransformPlugin(module, absolutePath, importResults, options) {
-	const processedRules = new WeakSet()
+	const processedNodes = new WeakSet()
 	const selectorProcessor = selectorParser((selectors) => {
 		selectors.walkTags((tag) => {
 			if (builtInTagNames.has(tag.value)) {
@@ -462,10 +466,10 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 			}, new Set(), options))
 		},
 		Rule(rule) {
-			if (processedRules.has(rule)) {
+			if (processedNodes.has(rule)) {
 				return
 			}
-			processedRules.add(rule)
+			processedNodes.add(rule)
 
 			if (rule.selector.includes('::v-deep')) {
 				rule.selector = rule.selector.replace(/::v-deep\s+(\S[^{]*)/g, ':deep($1)')
@@ -490,12 +494,15 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 			comment.remove()
 		},
 		Declaration(declaration) {
-			if (declaration.value.includes('url(')) {
+			// PostCSS revisits changed declarations. A compiled URL is not another source file.
+			if (declaration.value.includes('url(') && !processedNodes.has(declaration)) {
+				processedNodes.add(declaration)
 				declaration.value = normalizeCssUrlValue(
 					declaration.value,
 					absolutePath,
 					module.ownerPath || module.path,
 					options.collectedFiles,
+					options.assetDir,
 				)
 			}
 			if (/rpx/i.test(declaration.value)) {
@@ -553,8 +560,9 @@ async function enhanceCSS(module, options = {}) {
 		&& !inputCSS.includes(':host')
 		&& !inputCSS.includes(SCOPED_TEMPLATE_PLACEHOLDER),
 	)
+	const styleKey = `${options.assetDir}::${absolutePath}`
 	if (canUseScopedTemplate) {
-		let templatePromise = scopedTemplateCache.get(absolutePath)
+		let templatePromise = scopedTemplateCache.get(styleKey)
 		if (!templatePromise) {
 			const templateFiles = new Set([absolutePath])
 			const templateModule = {
@@ -573,10 +581,10 @@ async function enhanceCSS(module, options = {}) {
 					files: templateFiles,
 					hasHost: compiled.code.includes('data-dd-style-host'),
 				}))
-			scopedTemplateCache.set(absolutePath, templatePromise)
+			scopedTemplateCache.set(styleKey, templatePromise)
 			templatePromise.catch(() => {
-				if (scopedTemplateCache.get(absolutePath) === templatePromise) {
-					scopedTemplateCache.delete(absolutePath)
+				if (scopedTemplateCache.get(styleKey) === templatePromise) {
+					scopedTemplateCache.delete(styleKey)
 				}
 			})
 		}
@@ -592,7 +600,7 @@ async function enhanceCSS(module, options = {}) {
 		}
 	}
 
-	const cacheKey = `${absolutePath}::${module.id || ''}::${options.sourcemap ? 'map' : 'plain'}`
+	const cacheKey = `${styleKey}::${module.id || ''}::${options.sourcemap ? 'map' : 'plain'}`
 	let pending = compileRes.get(cacheKey)
 	if (!pending) {
 		const localFiles = new Set([absolutePath])
@@ -742,7 +750,7 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 	}
 }
 
-function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles) {
+function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles, assetDir) {
 	return value.replace(/url\(([^)]+)\)/g, (fullMatch, rawUrl) => {
 		const cleanedUrl = rawUrl.trim().replace(/^['"]|['"]$/g, '')
 
@@ -768,6 +776,10 @@ function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFile
 			}
 		}
 		const realSrc = collectAssets(getWorkPath(), absolutePath, cleanedUrl, getTargetPath(), getAppId())
+		if (assetDir && realSrc !== cleanedUrl) {
+			const prefix = `/${getAppId()}/main/static/`
+			if (realSrc.startsWith(prefix)) return `url(${assetDir}/${realSrc.slice(prefix.length)})`
+		}
 		return `url(${realSrc})`
 	})
 }

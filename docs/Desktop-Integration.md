@@ -28,7 +28,9 @@ const window = await desktop.openApp({ appId: 'your-app-id', name: '我的小程
 // 客户端退出时：await desktop.dispose()
 ```
 
-小程序需要先经过 Dimina 编译，`packagesDir` 下每个 appId 目录包含 `main/app-config.json`、`main/logic.js` 和完整分包。它不是微信原始 wxapkg，也不是小程序源码目录。
+在小程序源码目录执行 `npx @dimina/compiler build -c . -s ./dist`，将 `dist` 的绝对路径传给 `packagesDir`。保留每个 appId 目录下的 `main/app-config.json`、`main/logic.js`、页面文件、`main/static/` 和完整分包。
+
+桌面运行时会从当前小程序的资源目录加载编译器收集的本地图片和 WXSS 背景图。使用默认编译参数即可，旧版编译器生成的相对路径包也可以继续使用。
 
 ## 导出启动与 Bridge 诊断
 

@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { withMiniProgram } from '@dimina/e2e'
+
+const desktopImages = {
+	projectRoot: fileURLToPath(new URL('./fixtures/desktop-images/', import.meta.url)),
+	desktop: true,
+	browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	contextOptions: { viewport: { width: 414, height: 736 } },
+}
+
+function background(frame, selector) {
+	return frame.locator(selector).evaluate(node => getComputedStyle(node).backgroundImage)
+}
+
+for (const mode of ['default', 'legacy absolute', 'legacy relative']) {
+	test(`loads compiled desktop images with ${mode} DMCC URLs`, async (t) => {
+		const relative = mode === 'legacy relative'
+		const requests = []
+		await withMiniProgram({
+			...desktopImages,
+			async preparePage(page) {
+				page.on('request', (request) => {
+					if (request.url().includes('dot.svg')) requests.push(new URL(request.url()).pathname)
+				})
+				if (mode !== 'default') {
+					// Reproduce the two URL formats emitted by older compilers.
+					await page.context().route('**/packages/*/main/*.{js,css}', async (route) => {
+						const response = await route.fetch()
+						const prefix = 'wxheadlessimages001/main/static/'
+						let body = (await response.text()).replaceAll('url(static/', `url(/${prefix}`)
+						if (relative) body = body.replaceAll(`/${prefix}`, prefix)
+						await route.fulfill({ response, body })
+					})
+				}
+			},
+		}, async ({ page, currentPage }) => {
+			const frame = currentPage()
+			await frame.locator('.dd-image img[src*="dot.svg"]').nth(2).waitFor({ state: 'attached' })
+			const images = await frame.locator('.dd-image img').evaluateAll(async (nodes) => {
+				await Promise.all(nodes.map(node => node.decode()))
+				return nodes.map(node => ({ src: node.src, width: node.naturalWidth }))
+			})
+			const path = /^\/desktop\/packages\/wxheadlessimages001\/main\/static\/[^/]+_dot\.svg$/
+			const url = images[0].src
+			assert.match(new URL(url).pathname, path)
+			assert.deepEqual(images.map(image => image.width), [24, 24, 24])
+			assert.equal(images[1].src, url)
+			assert.equal(images[2].src, `${url}?v=2#dot`)
+			await t.test('resolves video posters and sanitized rich-text images', async () => {
+				assert.equal(await frame.locator('video').evaluate(node => node.poster), images[2].src)
+				const richImage = frame.locator('#rich img')
+				assert.equal(await richImage.evaluate(node => node.src), url)
+				assert.equal(await richImage.getAttribute('onerror'), null)
+			})
+			await t.test('preserves rpx shorthands next to a package URL', async () => {
+				assert.equal(await background(frame, '#background'), `url("${url}")`)
+				assert.equal(await frame.locator('#background').evaluate(node => getComputedStyle(node).padding), '13px 13px 13px 7px')
+			})
+			await t.test('resolves a background shorthand with a color override', async () => {
+				assert.equal(await background(frame, '#shorthand'), `url("${url}")`)
+			})
+			const worker = page.workers()[0]
+			await t.test('loads image metadata without changing the original path', async () => {
+				const info = await worker.evaluate(() => new Promise((resolve) => {
+					const { src } = getCurrentPages()[0].data
+					wx.getImageInfo({ src, success: resolve, fail: resolve })
+				}))
+				assert.equal(info.errMsg, 'getImageInfo:ok')
+				assert.equal(info.width, 24)
+				assert.equal(info.path, (relative ? '' : '/') + images[2].src.split('/packages/')[1])
+			})
+			await t.test('keeps bound inline backgrounds through updates and resize', async () => {
+				assert.equal(await background(frame, '#inline'), `url("${images[2].src}")`)
+				await worker.evaluate(() => {
+					const current = getCurrentPages()[0]
+					current.setData({ src: current.data.src.replace('v=2', 'v=3') })
+				})
+				await frame.locator('#inline[style*="v=3"]').waitFor()
+				await page.setViewportSize({ width: 750, height: 736 })
+				await frame.locator('#inline[style*="24px"]').waitFor()
+				assert.equal(await frame.locator('#inline').evaluate(node => getComputedStyle(node).backgroundPositionX), '24px')
+				assert.equal(await background(frame, '#inline'), `url("${url}?v=3#dot")`)
+			})
+			assert.ok(requests.length > 0)
+			for (const request of requests) assert.match(request, path)
+		})
+	})
+}
+
+test('compiled styles work as external links when the frame disallows inline styles and fetch', async () => {
+	await withMiniProgram({
+		...desktopImages,
+		preparePage: page => page.route('**/pageFrame.html*', async (route) => {
+			const response = await route.fetch()
+			const policy = "style-src-elem 'self'; connect-src 'none'"
+			await route.fulfill({ response, headers: { ...response.headers(), 'Content-Security-Policy': policy } })
+		}),
+	}, async ({ currentPage }) => {
+		const frame = currentPage()
+		await frame.locator('link[href$="/main/pages_index.css"]').waitFor({ state: 'attached' })
+		const src = await frame.locator('.dd-image img').first().evaluate(node => node.src)
+		assert.equal(await background(frame, '#shorthand'), `url("${src}")`)
+		assert.equal(await frame.locator('#background').evaluate(node => getComputedStyle(node).padding), '13px 13px 13px 7px')
+	})
+})
+
+test('a page named resolvePackageAsset can render images', async () => {
+	await withMiniProgram({ ...desktopImages, pagePath: 'resolvePackageAsset' }, async ({ currentPage }) => {
+		const src = await currentPage().locator('body').evaluate(node => node.querySelector('.dd-image img')?.src)
+		assert.match(src ?? '', /\/packages\/wxheadlessimages001\/main\/static\//)
+	})
+})

@@ -1,5 +1,6 @@
 <script setup>
 // https://developers.weixin.qq.com/miniprogram/dev/component/image.html
+import { PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { triggerComponentEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 import { resolveImageSource } from '@/common/hostImages'
@@ -104,7 +105,9 @@ const backgroundStyle = computed(() => {
 
 const imgRef = ref(null)
 const conRef = ref(null)
-const renderedSrc = ref(props.lazyLoad ? '' : resolveImageSource(props.src))
+const resolvePackageAsset = document[PACKAGE_ASSET_RESOLVER]
+const imageSrc = ref(props.lazyLoad ? '' : resolveImageSource(props.src))
+const renderedSrc = resolvePackageAsset ? computed(() => resolvePackageAsset(imageSrc.value)) : imageSrc
 let intersectionObserver
 let resizeObserver
 let originalWidth = ''
@@ -137,7 +140,7 @@ watch(
 		lastCompletedSrc = ''
 		if (props.lazyLoad) {
 			hasBeenShown = false
-			renderedSrc.value = ''
+			imageSrc.value = ''
 			await nextTick()
 			setupLazyLoading()
 		}
@@ -151,7 +154,7 @@ watch(
 
 function showImage() {
 	hasBeenShown = true
-	renderedSrc.value = resolveImageSource(props.src)
+	imageSrc.value = resolveImageSource(props.src)
 	intersectionObserver?.disconnect()
 	intersectionObserver = undefined
 }
@@ -237,7 +240,7 @@ function handleError(event) {
 		info,
 		element: conRef.value,
 		detail: {
-			errMsg: `GET ${renderedSrc.value.trim()} 404 (Not Found)`,
+			errMsg: `GET ${imageSrc.value.trim()} 404 (Not Found)`,
 		},
 	})
 }

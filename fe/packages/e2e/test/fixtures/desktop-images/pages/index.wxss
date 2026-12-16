@@ -1,0 +1,10 @@
+image, view { width: 24px; height: 24px; }
+#background {
+  background-image: url(/images/dot.svg);
+  padding: 24rpx;
+  padding-left: 7px;
+}
+#shorthand {
+  background: url(/images/dot.svg) no-repeat 24rpx center / contain;
+  background-color: #eee;
+}

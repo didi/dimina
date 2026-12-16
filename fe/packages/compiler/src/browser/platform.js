@@ -2,7 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js'
 
 export const isMainThread = true
 export const parentPort = null
-export const env = { TARGET_PATH: '/output', ASSETS_PATH_PREFIX: '1' }
+export const env = { TARGET_PATH: '/output' }
 export const tmpdir = () => '/tmp'
 export const fileURLToPath = value => new URL(value).pathname
 export const pathToFileURL = value => new URL(`file://${value}`)

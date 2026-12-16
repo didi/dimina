@@ -1,7 +1,6 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import process from 'node:process'
 import artCode from './art.js'
 
 function hasCompileInfo(modulePath, list, preList) {
@@ -74,7 +73,9 @@ function isPathInside(rootPath, targetPath) {
 	return relativePath === '' || (!relativePath.startsWith(`..${path.sep}`) && relativePath !== '..' && !path.isAbsolute(relativePath))
 }
 
-function resolveAssetSourcePath(workPath, pagePath, src) {
+function resolveAssetSourcePath(workPath, pagePath, reference) {
+	// Watch dependencies and the copy operation must refer to the same file.
+	const { sourcePath: src } = splitAssetReference(reference)
 	const projectRoot = path.resolve(workPath)
 	if (src.startsWith('/')) {
 		return path.resolve(projectRoot, `.${src}`)
@@ -129,14 +130,13 @@ function collectAssets(workPath, pagePath, src, targetPath, appId) {
 			fs.mkdirSync(targetStatic, { recursive: true })
 		}
 
-		const pathPrefix = process.env.ASSETS_PATH_PREFIX ? '' : '/'
 		const groupKey = `${path.resolve(targetPath)}\0${dirPath}\0${ext}`
 		if (!copiedAssetGroups.has(groupKey)) {
 			for (const file of getFilesWithExtension(dirPath, ext)) {
 				const sourceFile = path.resolve(dirPath, file)
 				fs.copyFileSync(sourceFile, `${targetStatic}/${prefix}_${file}`, fs.constants?.COPYFILE_FICLONE || 0)
 				assetsMap[`${path.resolve(targetPath)}\0${sourceFile}`]
-					= `${pathPrefix}${appId}/main/static/${prefix}_${file}`
+					= `/${appId}/main/static/${prefix}_${file}`
 			}
 			copiedAssetGroups.add(groupKey)
 		}

@@ -34,14 +34,14 @@ function appendRichTextNode(parent, node, spaceType) {
 
 	if (node.type === 'text') {
 		const replacement = spaceCharacters[spaceType] ?? ' '
-		parent.append(document.createTextNode(String(node.text ?? '').replace(/ /g, replacement)))
+		parent.append(parent.ownerDocument.createTextNode(String(node.text ?? '').replace(/ /g, replacement)))
 		return
 	}
 
 	const tagName = String(node.name ?? '').toLowerCase()
 	if (!richTextTagSet.has(tagName)) return
 
-	const element = document.createElement(tagName)
+	const element = parent.ownerDocument.createElement(tagName)
 	if (node.attrs && typeof node.attrs === 'object' && !Array.isArray(node.attrs)) {
 		for (const [name, value] of Object.entries(node.attrs)) {
 			try {
@@ -60,9 +60,10 @@ function appendRichTextNode(parent, node, spaceType) {
 }
 
 export function renderRichTextNodes(nodes, spaceType) {
-	const container = document.createElement('div')
+	// Keep images inert until their attributes have been sanitized and resolved.
+	const container = document.createElement('template')
 	for (const node of nodes) {
-		appendRichTextNode(container, node, spaceType)
+		appendRichTextNode(container.content, node, spaceType)
 	}
 	return container.innerHTML
 }

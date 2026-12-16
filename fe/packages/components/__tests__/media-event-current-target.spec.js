@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { createPackageAssetResolver, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, provide, reactive } from 'vue'
 import Camera from '../src/component/camera/Camera.vue'
@@ -99,6 +100,19 @@ describe('camera', () => {
 })
 
 describe('open-data', () => {
+	it('loads a packaged fallback avatar when the API fails', async () => {
+		const base = 'https://example.org/session/packages/'
+		document[PACKAGE_ASSET_RESOLVER] = createPackageAssetResolver('app', base)
+		try {
+			mount(OpenData, { type: 'userAvatarUrl', defaultAvatar: '/app/main/static/avatar.png' })
+			const invocation = window.__message.send.mock.calls.find(([message]) => message.type === 'componentInvokeAPI')[0]
+			callbacks.get(invocation.body.callbacks.fail)({})
+			await nextTick()
+			expect(host.querySelector('img').src).toBe(`${base}app/main/static/avatar.png`)
+		}
+		finally { delete document[PACKAGE_ASSET_RESOLVER] }
+	})
+
 	it('uses declared id and data for an unsupported type reported before initial render', () => {
 		mount(OpenData, { 'id': 'open', 'data-test-id': 7, 'type': 'unknown', 'binderror': 'failed' })
 

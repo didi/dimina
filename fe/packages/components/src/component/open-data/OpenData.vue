@@ -2,6 +2,7 @@
 // 用于展示微信开放数据。
 // https://developers.weixin.qq.com/miniprogram/dev/component/open-data.html
 
+import { resolvePackageAsset } from '@dimina/common'
 import { invokeAPIWithCallback, triggerComponentEvent, useInfo } from '@/common/events'
 
 const props = defineProps({
@@ -24,7 +25,7 @@ function emitOpenDataEvent(type, detail) {
 }
 
 function showFallback(errMsg) {
-	avatarUrl.value = props.type === 'userAvatarUrl' ? props.defaultAvatar : ''
+	avatarUrl.value = props.type === 'userAvatarUrl' ? resolvePackageAsset(props.defaultAvatar) : ''
 	displayText.value = avatarUrl.value ? '' : props.defaultText
 	emitOpenDataEvent('error', { errMsg })
 }

@@ -1,0 +1,8 @@
+<image src="/images/dot.svg" />
+<image src="../images/dot.svg" rendering-mode="img" />
+<image src="{{src}}" lazy-load />
+<view id="background" />
+<view id="shorthand" />
+<view id="inline" style="background: url('{{src}}') no-repeat 24rpx center / contain;" />
+<video poster="{{src}}" />
+<rich-text id="rich" nodes="{{nodes}}" />

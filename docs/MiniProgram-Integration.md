@@ -20,7 +20,7 @@ DMCC 从源码目录下的 `project.config.json` 读取 `appid`。同目录的 `
 
 新版 DMCC 和运行时按页面逻辑宽度将 WXSS 声明和内联样式中的 `rpx` 换算为 `px`。桌面端默认按窗口宽度缩放，逻辑宽度保持 414，逻辑高度随窗口比例变化。在 `app.json` 中设置 `resizable: true` 后，窗口宽度变化时会重新换算 `rpx`。已有小程序包重新编译后即可采用这套换算。
 
-- **Web** 将 `dist/` 部署到 `resourceBaseUrl`，按 [Web 容器 SDK](../fe/packages/container-sdk/README.md) 提供 `pageFrame.html`，再调用 `openApp({ appId })`。资源部署在站点子路径时，编译时设置 `ASSETS_PATH_PREFIX=1`，让静态资源使用相对路径。
+- **Web** 将 `dist/` 部署到 `resourceBaseUrl`，按 [Web 容器 SDK](../fe/packages/container-sdk/README.md) 提供 `pageFrame.html`，再调用 `openApp({ appId })`。部署在站点子目录时，将该目录设为 `resourceBaseUrl`，例如 `/miniapps/`。
 - **桌面** 将 `dist/` 用作 `packagesDir`，按[桌面客户端接入](./Desktop-Integration.md)调用 `openApp`。
 - **Android、iOS、Harmony** 继续制作下面的宿主内置包。
 

@@ -1,4 +1,4 @@
-import { arrayBufferToBase64, base64ToArrayBuffer, decodeCanvasRle32, CANVAS_ACTIVE_PROP, CANVAS_CONTRACT_CHANGE_EVENT, CANVAS_NODE_PROP, CANVAS_OWNER_PROP, canvasPixelBudgetError, cloneDeep, deepEqual, get, getDataAttributes, normalizePropertyValues as normalizeMiniProgramPropertyValues, propertyBindingPathMatches, propertyBindingPaths, resolvePropertyValue, set, toCamelCase, uuid } from '@dimina/common'
+import { arrayBufferToBase64, base64ToArrayBuffer, decodeCanvasRle32, CANVAS_ACTIVE_PROP, CANVAS_CONTRACT_CHANGE_EVENT, CANVAS_NODE_PROP, CANVAS_OWNER_PROP, canvasPixelBudgetError, cloneDeep, deepEqual, get, getDataAttributes, normalizePropertyValues as normalizeMiniProgramPropertyValues, propertyBindingPathMatches, propertyBindingPaths, resolvePackageAsset, resolvePropertyValue, set, toCamelCase, uuid } from '@dimina/common'
 import { Components, deepToRaw } from '@dimina/components'
 import {
 	computed,
@@ -2966,7 +2966,7 @@ class Runtime {
 				image.onerror = () => {
 					settle({ ok: false, value: { errMsg: `createImage:fail ${operation.src}` } })
 				}
-				image.src = operation.src
+				image.src = resolvePackageAsset(operation.src)
 				break
 			}
 			case 'getImageData': {
@@ -3538,7 +3538,7 @@ class Runtime {
 				() => settle(reject, new Error(`Timed out loading image: ${src}`)),
 				this.canvasImageTimeout,
 			)
-			image.src = src
+			image.src = resolvePackageAsset(src)
 		})
 	}
 

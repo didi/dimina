@@ -48,9 +48,12 @@ your-product/
     └── your-app-id/
         ├── main/app-config.json
         ├── main/logic.js
-        ├── main/...
+        ├── main/static/        # 编译器收集的本地图片
+        ├── main/...            # 页面脚本和样式
         └── sub_xxx/...         # 有分包时一并保留
 ```
+
+执行 `npx @dimina/compiler build -c . -s ./dist` 后，将 `dist` 的绝对路径传给 `packagesDir`。本地图片随小程序包加载，无需额外的编译选项。
 
 运行时路径：
 

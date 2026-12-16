@@ -1,4 +1,4 @@
-import { isRpxPixelConversionEnabled, transformRpx, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference, rpxVariableName } from '@dimina/common'
+import { isRpxPixelConversionEnabled, transformRpx, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, PACKAGE_ASSET_RESOLVER, rpxReference, rpxVariableName } from '@dimina/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }))
@@ -131,6 +131,101 @@ describe('render resource loader', () => {
 				if (!existingStyles.has(style)) style.remove()
 			}
 		}
+	})
+
+	describe('hosted package styles', () => {
+		const base = document.createElement('base')
+		base.href = new URL('/session/packages/', window.location.href).href
+		const cssResponse = css => new Response(css, { headers: { 'Content-Type': 'text/css; charset=UTF-8' } })
+		beforeEach(() => document.head.prepend(base))
+		afterEach(() => base.remove())
+
+		it('activates the resolver with its page and clears it when leaving the app', async () => {
+			const opts = inlineResources('images', '', '.dot{background-image:url(/app/main/static/a.png)}')
+			await loader.loadResource(opts)
+			const page = loader.getReadyPage(opts)
+			const style = page.styles[1]
+			expect(style.textContent).toContain(`${base.href}app/main/static/a.png`)
+			expect(style.media).toBe('not all')
+			expect(document[PACKAGE_ASSET_RESOLVER]).toBeUndefined()
+			expect(loader.activatePageStyles(page)).toBe(true)
+			expect(style.sheet.media.mediaText).toBe('')
+			expect(document[PACKAGE_ASSET_RESOLVER]('/app/main/static/a.png')).toBe(`${base.href}app/main/static/a.png`)
+			await loader.loadResource({ runtimeType: 'game' })
+			expect(document[PACKAGE_ASSET_RESOLVER]).toBeUndefined()
+		})
+
+		it('keeps app CSS before page CSS even when the page finishes first', async () => {
+			const app = Promise.withResolvers()
+			vi.spyOn(globalThis, 'fetch')
+				.mockReturnValueOnce(app.promise)
+				.mockResolvedValueOnce(cssResponse('.page{background:url(app/main/static/a.png);padding:var(--pad);padding-left:7px}'))
+			const opts = { ...inlineResources('images'), baseUrl: base.href }
+			const pending = loader.loadResource(opts)
+			app.resolve(cssResponse('.app{background:url(./icon.svg)}'))
+			await expect(pending).resolves.toBe(true)
+			const page = loader.getReadyPage(opts)
+			expect(loader.activatePageStyles(page)).toBe(true)
+			expect([...document.head.querySelectorAll('style')].map(style => style.textContent)).toEqual([
+				`.app{background:url("${base.href}app/main/icon.svg")}`,
+				`.page{background:url("${base.href}app/main/static/a.png");padding:var(--pad);padding-left:7px}`,
+			])
+		})
+
+		it('resolves inline compiled package CSS against its logical file path', async () => {
+			const opts = { ...inlineResources('images', '', '.a{background:url(static/a.png)}'), baseUrl: base.href }
+			await expect(loader.loadResource(opts)).resolves.toBe(true)
+			expect(loader.getReadyPage(opts).styles[1].textContent).toContain(`${base.href}app/main/static/a.png`)
+		})
+
+		it('cancels an outstanding stylesheet request when another page takes its place', async () => {
+			const request = Promise.withResolvers()
+			const fetch = vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(request.promise)
+			const pending = loader.loadResource({ ...inlineResources('pending', ''), baseUrl: base.href })
+			const current = inlineResources('current', '', '.current{color:red}')
+			await loader.loadResource(current)
+			expect(fetch.mock.calls[0][1].signal.aborted).toBe(true)
+			request.resolve(cssResponse('.stale{color:blue}'))
+			await expect(pending).resolves.toBe(false)
+			expect(loader.activatePageStyles(loader.getReadyPage(current))).toBe(true)
+			expect(document.head.querySelectorAll('style')).toHaveLength(2)
+			expect(document.head.textContent).not.toContain('.stale')
+		})
+
+		it('falls back in place to a link when the host forbids fetch', async () => {
+			vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+			const opts = { ...inlineResources('external', undefined, '.page{color:red}'), baseUrl: base.href }
+			const pending = loader.loadResource(opts)
+			const link = await vi.waitFor(() => {
+				const element = document.head.querySelector('link[rel="stylesheet"]')
+				expect(element).not.toBeNull()
+				return element
+			})
+			expect(link.nextElementSibling.textContent).toBe('.page{color:red}')
+			link.dispatchEvent(new Event('load'))
+			await expect(pending).resolves.toBe(true)
+			expect(loader.getReadyPage(opts).styles[0]).toBe(link)
+		})
+
+		it('rejects an HTML fallback served with status 200 for a missing stylesheet', async () => {
+			vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('<html></html>', { headers: { 'Content-Type': 'text/html' } }))
+			vi.spyOn(console, 'error').mockImplementation(() => {})
+			const opts = { ...inlineResources('missing', ''), baseUrl: base.href }
+			await expect(loader.loadResource(opts)).resolves.toBe(false)
+			expect(document.head.querySelectorAll('style, link')).toHaveLength(0)
+			expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderResourceLoadFailed' }))
+		})
+
+		it('keeps unrelated external stylesheets as links', async () => {
+			const fetch = vi.spyOn(globalThis, 'fetch')
+			const opts = { ...inlineResources('external', ''), resourceUrls: { 'main/pages_external.css': 'https://cdn.example/page.css' } }
+			const pending = loader.loadResource(opts)
+			const link = document.head.querySelector('link[rel="stylesheet"]')
+			expect(link.href).toBe('https://cdn.example/page.css')
+			link.dispatchEvent(new Event('load'))
+			await expect(pending).resolves.toBe(true)
+			expect(fetch).not.toHaveBeenCalled()
+		})
 	})
 
 	it('keeps the outgoing styles and conversion until a mixed-format page renders', async () => {

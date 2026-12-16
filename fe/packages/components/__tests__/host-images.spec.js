@@ -1,6 +1,8 @@
 /** @vitest-environment jsdom */
+import { createPackageAssetResolver, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { createApp, h, nextTick, reactive } from 'vue'
 import Image from '../src/component/image/Image.vue'
+import { triggerComponentEvent } from '../src/common/events'
 import { resolveImageSource } from '../src/common/hostImages'
 
 vi.mock('../src/common/events', () => ({ useInfo: () => ({}), triggerComponentEvent: vi.fn() }))
@@ -19,6 +21,29 @@ it.each(['icons/../secret.png', 'icons/%2e%2e/secret.png', 'icons/%252e%252e/sec
 
 it.each([null, undefined, '', '/app/main/static/a.png', 'relative.png', 'https://cdn.example/a.png', 'difile://usr/a.png', 'data:image/png;base64,a'])('preserves existing source %s', (src) => {
 	expect(resolveImageSource(src, 'https://dimina.local/pageFrame.html')).toBe(src)
+})
+
+it('keeps the private package base out of image errors after a source update', async () => {
+	const props = reactive({ src: '' })
+	const host = document.createElement('div')
+	const app = createApp({ render: () => h(Image, props) })
+	app.provide('resolvePackageAsset', { id: 'page' })
+	document[PACKAGE_ASSET_RESOLVER] = createPackageAssetResolver('app', 'https://example.org/private/packages/')
+	try {
+		app.mount(host)
+		props.src = '/app/main/static/missing.png'
+		await nextTick()
+		const image = host.querySelector('img')
+		expect(image.src).toBe(`https://example.org/private/packages${props.src}`)
+		image.dispatchEvent(new Event('error'))
+		expect(triggerComponentEvent).toHaveBeenCalledWith('error', expect.objectContaining({
+			detail: { errMsg: `GET ${props.src} 404 (Not Found)` },
+		}))
+	}
+	finally {
+		app.unmount()
+		delete document[PACKAGE_ASSET_RESOLVER]
+	}
 })
 
 it.each([

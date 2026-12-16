@@ -253,7 +253,7 @@ await AppManager.openApp({
 }, application)
 ```
 
-Web 会从 `webBaseUrl/<appId>/main/app-config.json`、`logic.js` 以及页面资源直接加载编译产物，不下载或解压 `packageUrl`。manifest 和静态资源跨域时，资源服务器需要允许 CORS。远程构建中的图片等静态资源应使用可部署前缀（例如设置 `ASSETS_PATH_PREFIX`），避免写死到容器站点根路径。
+Web 会从 `webBaseUrl/<appId>/main/app-config.json`、`logic.js` 以及页面资源直接加载编译产物，不下载或解压 `packageUrl`。编译器收集的本地图片随包部署到 `webBaseUrl/<appId>/main/static/`。manifest、样式和图片等资源跨域时，资源服务器需要允许 CORS。
 
 Web 端的 `UpdateManager` 仍默认通知“无更新”；版本切换由站点发布、HTTP 缓存、Service Worker 或宿主策略负责。
 

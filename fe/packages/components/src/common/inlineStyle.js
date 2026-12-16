@@ -1,4 +1,4 @@
-import { replaceRpxLengths, subscribeRpxPixelConversion, transformRpx } from '@dimina/common'
+import { replaceRpxLengths, resolveStyleUrls, subscribeRpxPixelConversion, transformRpx, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 
 const templates = new WeakMap()
 const scripts = new WeakMap()
@@ -380,7 +380,7 @@ function updateTemplate(el, { value }, preserveOverwritten = false) {
 	const existing = templates.get(el)
 	const overwritten = preserveOverwritten && existing ? existing.overwritten : new Set()
 	const state = {
-		value,
+		value: resolveStyleUrls(value, el.ownerDocument?.[PACKAGE_ASSET_RESOLVER]),
 		declarations: new Map(),
 		pendingNames: new Set(),
 		responsiveShorthands: new Map(),
@@ -418,6 +418,7 @@ export const inlineStyleDirective = {
 }
 
 function writeScriptStyle(el, source) {
+	source.value = resolveStyleUrls(source.value, el.ownerDocument?.[PACKAGE_ASSET_RESOLVER])
 	const value = transformRpx(source.value)
 	applyScriptSource(el.style, source, value)
 

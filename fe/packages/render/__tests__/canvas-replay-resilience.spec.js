@@ -1,8 +1,24 @@
+import { createPackageAssetResolver, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { describe, expect, it, vi } from 'vitest'
-import { createRecordingContext, FailingImage, runtime, useCanvasRuntimeHarness } from './canvas-replay-test-utils.js'
+import { createRecordingContext, FailingImage, ResolvingImage, runtime, useCanvasRuntimeHarness } from './canvas-replay-test-utils.js'
 
 describe('legacy canvas replay failures', () => {
 	useCanvasRuntimeHarness()
+
+	it('loads packaged images for both legacy draw calls and canvas nodes', async () => {
+		const base = 'https://example.org/session/packages/'
+		const src = '/app/main/static/dot.png'
+		document[PACKAGE_ASSET_RESOLVER] = createPackageAssetResolver('app', base)
+		globalThis.Image = ResolvingImage
+		try {
+			expect((await runtime.loadCanvasImage(src)).src).toBe(base + src.slice(1))
+			const image = new Image()
+			vi.spyOn(runtime, 'getCanvasImage').mockReturnValue(image)
+			runtime.executeCanvasOperation({}, { op: 'imageSetSrc', imageId: 'img', src })
+			expect(image.src).toBe(base + src.slice(1))
+		}
+		finally { delete document[PACKAGE_ASSET_RESOLVER] }
+	})
 
 	it('rejects an unknown action and does not replay following actions', async () => {
 		const { ctx } = createRecordingContext()

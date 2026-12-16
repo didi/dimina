@@ -1,6 +1,7 @@
 <script setup>
 // 视频
 // https://developers.weixin.qq.com/miniprogram/dev/component/video.html
+import { resolvePackageAsset } from '@dimina/common'
 import { onEvent, triggerEvent, useInfo } from '@/common/events'
 
 const props = defineProps({
@@ -253,7 +254,7 @@ function resolveMediaSource(source) {
 	const bridge = window.DiminaRenderBridge
 	const resourcePath = window.__diminaLocalMediaUrl || bridge?.localMediaUrl
 	const prefix = typeof resourcePath === 'function' ? bridge.localMediaUrl() : resourcePath
-	if (!prefix) return source
+	if (!prefix) return resolvePackageAsset(source)
 
 	// Let each native host resolve its own package and virtual file paths.
 	return `${prefix}?source=${encodeURIComponent(source)}`

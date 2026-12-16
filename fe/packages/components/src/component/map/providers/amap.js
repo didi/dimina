@@ -1,3 +1,4 @@
+import { resolvePackageAsset } from '@dimina/common'
 import { loadAMap } from './amap-loader'
 import { arcPoints, groundOverlayId, validateMapCommand } from '../map-command'
 import { markerMotion } from '../marker-motion'
@@ -79,7 +80,7 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 	const fire = (type, detail = {}) => { if (!destroyed) emit(type, detail) }
 	const imageSource = (src) => {
 		const base = element.ownerDocument.baseURI
-		const url = new URL(resolveImageSource(src, base), base)
+		const url = new URL(resolvePackageAsset(resolveImageSource(src, base), element.ownerDocument), base)
 		if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) throw new Error('unsupported map image URL')
 		return url.href
 	}
@@ -108,7 +109,7 @@ export async function createAMap({ element, props, emit, options: config, getLoc
 		const options = { position: point(data), title: data.title || '', angle: number(data.rotate, 0), zIndex: number(data.zIndex, 12) }
 		if (data.iconPath) {
 			const img = element.ownerDocument.createElement('img')
-			img.src = data.iconPath
+			img.src = resolvePackageAsset(data.iconPath, element.ownerDocument)
 			img.style.width = `${number(data.width, 24)}px`
 			img.style.height = `${number(data.height, 32)}px`
 			options.content = img

@@ -1,4 +1,4 @@
-import { disableRpxPixelConversion, enableRpxPixelConversion, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY } from '@dimina/common'
+import { createPackageAssetResolver, disableRpxPixelConversion, enableRpxPixelConversion, resolveStyleUrls, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import message from './message'
 import { Module } from './module'
 
@@ -18,7 +18,7 @@ function readRpxValues() {
 	return appFormat === 'enabled' && pageFormat === appFormat ? appValues.concat(pageValues).map(Number) : null
 }
 
-function appendExternalResource(element, signal, failureMessage) {
+function appendExternalResource(element, signal, failureMessage, placeholder) {
 	return new Promise((resolve, reject) => {
 		const finish = (error) => {
 			signal.removeEventListener('abort', cancel)
@@ -35,8 +35,29 @@ function appendExternalResource(element, signal, failureMessage) {
 		signal.addEventListener('abort', cancel, { once: true })
 		element.onload = () => finish()
 		element.onerror = () => finish(new Error(failureMessage))
-		document.head.append(element)
+		if (placeholder) placeholder.replaceWith(element)
+		else document.head.append(element)
 	})
+}
+
+async function loadPackageStyle(style, url, resolveAsset, signal) {
+	// Host policy can allow linked stylesheets while blocking inline styles or
+	// fetch. In that case keep the original link in the same cascade position.
+	if (!style.sheet) return false
+	let response
+	try {
+		response = await fetch(url, { signal })
+	}
+	catch {
+		return false
+	}
+	const type = response.headers.get('content-type')
+	if (!response.ok || (type && !/^text\/css(?:\s*;|$)/i.test(type))) {
+		throw new Error(`样式文件加载失败: ${url}`)
+	}
+	const css = await response.text()
+	if (!signal.aborted) style.textContent = resolveStyleUrls(css, resolveAsset, response.url || url)
+	return Boolean(style.sheet)
 }
 
 class Loader {
@@ -60,15 +81,20 @@ class Loader {
 			for (const style of this.readyPage.styles) style.remove()
 			this.readyPage = null
 		}
+		// Only the Web container supplies an explicit package base. Native hosts
+		// resolve package paths through their own resource handlers.
+		const packageBase = document.head.querySelector('base[href]')?.href
+		const resolveAsset = createPackageAssetResolver(appId, packageBase)
 		if (runtimeType === 'game') {
 			for (const style of this.activeStyles) style.remove()
 			this.activeStyles = []
+			document[PACKAGE_ASSET_RESOLVER] = resolveAsset
 			disableRpxPixelConversion()
 			this.reportResourceLoaded({ bridgeId, resourceLoadId })
 			return true
 		}
 
-		const load = { controller: new AbortController(), styles: [], script: null }
+		const load = { controller: new AbortController(), styles: [], script: null, packageBase, resolveAsset }
 		this.pendingLoad = load
 		const filename = pagePath.replace(/\//g, '_')
 		const appStyleResourcePath = resourceUrls?.['main/app.css'] ?? `${baseUrl}${appId}/main/app.css`
@@ -111,7 +137,7 @@ class Loader {
 
 		if (this.pendingLoad !== load) return false
 		this.pendingLoad = null
-		this.readyPage = { bridgeId, pagePath, resourceLoadId, styles: load.styles }
+		this.readyPage = { bridgeId, pagePath, resourceLoadId, styles: load.styles, resolveAsset }
 		this.reportResourceLoaded({ bridgeId, resourceLoadId })
 		return true
 	}
@@ -128,6 +154,7 @@ class Loader {
 		// The outgoing view has unmounted, so only the incoming pair can contribute format markers.
 		for (const style of this.activeStyles) style.remove()
 		this.activeStyles = page.styles
+		document[PACKAGE_ASSET_RESOLVER] = page.resolveAsset
 		activateStyles(this.activeStyles)
 		const values = readRpxValues()
 		if (values === null) disableRpxPixelConversion()
@@ -161,18 +188,27 @@ class Loader {
 	}
 
 	async loadStyleFile(path, content, load) {
+		const { styles, resolveAsset, packageBase, controller: { signal } } = load
 		const inline = typeof content === 'string'
-		const style = document.createElement(inline ? 'style' : 'link')
-		style.media = 'not all'
-		load.styles.push(style)
-		if (inline) {
-			style.textContent = content
+		const url = packageBase && new URL(path, document.baseURI).href
+		const packageUrl = url?.startsWith(packageBase) ? url : undefined
+		const index = styles.length
+		let style
+		if (inline || (resolveAsset && packageUrl)) {
+			style = document.createElement('style')
+			style.media = 'not all'
+			styles.push(style)
+			if (inline) style.textContent = resolveStyleUrls(content, resolveAsset, packageUrl)
+			// Reserve cascade order before the two independent requests complete.
 			document.head.append(style)
-			return
+			if (inline || await loadPackageStyle(style, packageUrl, resolveAsset, signal) || signal.aborted) return
 		}
-		style.rel = 'stylesheet'
-		style.href = path
-		return appendExternalResource(style, load.controller.signal, `样式文件加载失败: ${path}`)
+		const link = document.createElement('link')
+		link.media = 'not all'
+		link.rel = 'stylesheet'
+		link.href = path
+		styles[index] = link
+		return appendExternalResource(link, signal, `样式文件加载失败: ${path}`, style)
 	}
 
 	async loadScriptFile(path, content, load) {

@@ -5,7 +5,7 @@ import type { ApiParams, SocketEventName } from '../../core/webSocketManager.js'
 import type { ReadWebFileOptions } from '../../core/webFileSystem.js'
 import type { WebLocationOptions } from '../../core/webLocation.js'
 import type { AppWindowConfig, MergedPageConfig, PageConfig } from '../../utils/util.js'
-import { checkStorageQuota, createStorageEntry, decodeStorageEntry, storageEntrySize, storageSpaceSize, STORAGE_LIMIT_KB } from '@dimina/common'
+import { checkStorageQuota, createPackageAssetResolver, createStorageEntry, decodeStorageEntry, storageEntrySize, storageSpaceSize, STORAGE_LIMIT_KB } from '@dimina/common'
 import { LAUNCH_SCREEN_MIN_MS, MODAL_GUARD_MS, WAIT_TRANSITION_TIMEOUT_MS } from '../../constants/animation.js'
 import { Bridge } from '../../core/bridge.js'
 import { JSCore } from '../../core/jscore.js'
@@ -4019,7 +4019,9 @@ export class MiniApp {
 	}
 
 	private _resolveMediaUrl(source: string): string {
-		return new URL(source, new URL(this.getResourceBaseUrl(), window.location.origin)).toString()
+		const base = new URL(this.getResourceBaseUrl(), window.location.origin)
+		const resolveAsset = createPackageAssetResolver(this.appId, base.href)
+		return new URL(resolveAsset?.(source) ?? source, base).href
 	}
 
 	private async _resolveMediaObjectUrl(source: string): Promise<string> {

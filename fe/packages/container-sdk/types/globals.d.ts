@@ -21,6 +21,7 @@ declare module '@dimina/service?url' {
 // @dimina/common（fe/packages/common/src/core/amd.js）：极简 AMD 风格模块系统，
 // 模块导出形状编译期未知，用 unknown，调用方按需收窄。
 declare module '@dimina/common' {
+	export function createPackageAssetResolver(appId: string, base: string): ((source: string) => string) | undefined
 	export function modDefine(id: string, factory: (...args: unknown[]) => unknown): void
 	export function modRequire<T = unknown>(
 		id: string,

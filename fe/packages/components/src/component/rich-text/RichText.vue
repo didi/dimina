@@ -1,4 +1,5 @@
 <script setup>
+import { PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { renderRichTextNodes, sanitizeRichText } from './richTextSanitizer.js'
 
 // 富文本
@@ -34,18 +35,19 @@ const sanitizedHtml = ref('')
 const info = inject('info', {})
 const scopeId = info?.sId
 
-/**
- * 为已经清理过的 HTML 注入组件 scopeId（如 data-v-xxx）。
- */
-function injectScopeIdToHtml(html, id) {
-	if (!html || !id) return html
+function prepareSanitizedHtml(html) {
+	const resolveAsset = document[PACKAGE_ASSET_RESOLVER]
+	if (!html || (!scopeId && !resolveAsset)) return html
 
-	const parser = new DOMParser()
-	const doc = parser.parseFromString(html, 'text/html')
-	for (const element of doc.body.querySelectorAll('*')) {
-		element.setAttribute(id, '')
+	const template = document.createElement('template')
+	template.innerHTML = html
+	for (const element of template.content.querySelectorAll('*')) {
+		if (scopeId) element.setAttribute(scopeId, '')
+		if (resolveAsset && element.tagName === 'IMG' && element.hasAttribute('src')) {
+			element.setAttribute('src', resolveAsset(element.getAttribute('src')))
+		}
 	}
-	return doc.body.innerHTML
+	return template.innerHTML
 }
 
 watchEffect(() => {
@@ -57,7 +59,7 @@ watchEffect(() => {
 	// Sanitization must happen before v-html and before adding framework-owned
 	// attributes. This blocks event handlers, scriptable URLs, SVG/MathML and
 	// unsupported rich-text nodes for both string and array inputs.
-	sanitizedHtml.value = injectScopeIdToHtml(sanitizeRichText(htmlContent), scopeId)
+	sanitizedHtml.value = prepareSanitizedHtml(sanitizeRichText(htmlContent))
 })
 </script>
 

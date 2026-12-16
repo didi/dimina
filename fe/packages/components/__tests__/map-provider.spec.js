@@ -1,4 +1,5 @@
 /** @vitest-environment jsdom */
+import { createPackageAssetResolver, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
 import { createAMap } from '../src/component/map/providers/amap'
 import { resolveMapProvider } from '../src/component/map/providers/registry'
 import { loadAMap } from '../src/component/map/providers/amap-loader'
@@ -82,6 +83,20 @@ it('creates a map, emits readiness, and forwards taps as coordinates', async () 
 	map.emit('click', { lnglat: coordinate([116, 39]) })
 	expect(emit).toHaveBeenCalledWith('tap', { longitude: 116, latitude: 39 })
 	expect(emit).toHaveBeenCalledWith('rendersuccess', {})
+})
+
+it('uses the package base for marker icons and ground overlays', async () => {
+	const base = 'https://example.org/session/packages/'
+	const iconPath = '/app/main/static/marker.png'
+	document[PACKAGE_ASSET_RESOLVER] = createPackageAssetResolver('app', base)
+	try {
+		const { adapter, map } = await fixture({ markers: [{ longitude: 1, latitude: 2, iconPath }] })
+		expect(map.add.mock.calls[0][0].options.content.src).toBe(base + iconPath.slice(1))
+		const bounds = { southwest: { latitude: 0, longitude: 0 }, northeast: { latitude: 1, longitude: 2 } }
+		adapter.invoke('addGroundOverlay', { id: 0, src: iconPath, bounds })
+		expect(map.add.mock.lastCall[0].options.url).toBe(base + iconPath.slice(1))
+	}
+	finally { delete document[PACKAGE_ASSET_RESOLVER] }
 })
 
 it('adds, replaces and removes the same ground overlay across numeric and string IDs', async () => {
