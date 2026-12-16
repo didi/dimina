@@ -1,0 +1,6 @@
+#global-background {
+  background: url(/images/dot.svg) no-repeat center / contain;
+}
+#escaped-background {
+  background-image: url(/images/测试.svg);
+}

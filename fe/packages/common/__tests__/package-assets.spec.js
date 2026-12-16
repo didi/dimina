@@ -12,6 +12,25 @@ describe('compiled package assets', () => {
 		expect(resolveStyleUrls('url(/demo/main/static/a.png)', undefined)).toBe('url(/demo/main/static/a.png)')
 	})
 
+	it('resolves legacy stylesheet paths at the Web root only for the active package', () => {
+		const options = { legacyStylesheet: true }
+		const root = 'https://example.org/'
+		const resolveStyle = createPackageAssetResolver('demo', root, undefined, options)
+		const path = 'demo/main/static/dot.png?v=1#icon'
+		expect(resolveStyle(path)).toBe(root + path)
+		expect(resolveStyle('other/main/static/dot.png')).toBe('other/main/static/dot.png')
+		expect(createPackageAssetResolver('demo', 'file:///', undefined, options)).toBeUndefined()
+	})
+
+	it('decodes CSS escapes in compiled URLs before resolving package paths', () => {
+		const dir = base + 'demo/main/'
+		const css = String.raw`url(/demo/main/static/a_\6d4b\8bd5.png), url(demo/main/static/b_\80cc\666f 1.png), url("static/c_\01f60a\20 x.png?v=1#dot")`
+		const url = name => `url("${dir}static/${encodeURIComponent(name)}")`
+		expect(resolveStyleUrls(css, resolve, dir + 'app.css')).toBe([
+			url('a_测试.png'), url('b_背景1.png'), `url("${dir}static/c_%F0%9F%98%8A%20x.png?v=1#dot")`,
+		].join(', '))
+	})
+
 	it('looks up runtime image paths relative to the owner or package root', () => {
 		const images = {
 			'icons/a.png': 'root_a.png',

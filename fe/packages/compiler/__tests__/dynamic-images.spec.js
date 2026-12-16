@@ -39,6 +39,11 @@ describe('runtime image paths', () => {
 		fs.rmSync(root, { recursive: true, force: true })
 	})
 
+	it('publishes an empty image index when a mini program has no images', async () => {
+		await build(output, root, true, { stages: [] })
+		expect(readIndex()).toEqual({})
+	})
+
 	it('indexes images by package path without relying on any static reference', async () => {
 		const names = ['icons/dot.png', 'feature/icons/dot.png', 'images/图 标.PNG', 'miniprogram_npm/card/a.webp', 'private/public.png']
 		for (const name of names) write(name, name)

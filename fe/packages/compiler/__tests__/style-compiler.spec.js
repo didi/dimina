@@ -159,6 +159,7 @@ describe('style compiler regressions', () => {
 
 	afterEach(() => {
 		vi.restoreAllMocks()
+		vi.unstubAllEnvs()
 		if (originalTargetPath) {
 			process.env.TARGET_PATH = originalTargetPath
 		}
@@ -169,6 +170,21 @@ describe('style compiler regressions', () => {
 		if (tempDir && fs.existsSync(tempDir)) {
 			fs.rmSync(tempDir, { recursive: true, force: true })
 		}
+	})
+
+	it.each([undefined, '1'])('emits an app.css-relative background with ASSETS_PATH_PREFIX=%s', async (prefix) => {
+		vi.stubEnv('ASSETS_PATH_PREFIX', prefix)
+		prepareBaseProject()
+		writeProjectFile('images/dot.png', 'image')
+		writeProjectFile('app.wxss', '.bg { background: url(/images/dot.png) no-repeat center / contain; }')
+		storeInfo(tempDir)
+		await compileSS([{ path: 'app', id: getAppStyleScopeId() }], null, { completedTasks: 0 })
+
+		const dir = path.join(outputDir, 'main')
+		const css = fs.readFileSync(path.join(dir, 'app.css'), 'utf8')
+		const url = css.match(/url\(([^)]+)\)/)[1]
+		expect(url).toMatch(/^static\/[^/]+_dot\.png$/)
+		expect(fs.readFileSync(path.resolve(dir, url), 'utf8')).toBe('image')
 	})
 
 	it.each(['', '?v=2#icon'])('tracks the source file for WXSS background URL dot.png%s', async (suffix) => {

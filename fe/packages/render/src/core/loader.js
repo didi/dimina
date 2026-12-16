@@ -1,13 +1,17 @@
 import { createPackageAssetResolver, disableRpxPixelConversion, enableRpxPixelConversion, resolveStyleUrls, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, PACKAGE_ASSET_RESOLVER } from '@dimina/common'
+import { resolveLinkedStyleUrls } from './linked-styles'
 import message from './message'
 import { Module } from './module'
 
-function activateStyles(styles) {
+function activateStyles(styles, linkedResolvers) {
 	for (const style of styles) {
-		style.removeAttribute('media')
+		const resolve = linkedResolvers?.get(style)
+		// Removing a link's media attribute can reload the sheet in WebKit,
+		// discarding CSSOM edits and hiding its rpx markers during activation.
+		if (style.tagName !== 'LINK' || !style.sheet?.media) style.removeAttribute('media')
 		const media = style.sheet?.media
-		// In WebKit, changing only the link attribute takes effect after this task.
 		if (media) media.mediaText = ''
+		if (resolve && style.sheet) resolveLinkedStyleUrls(style.sheet, resolve)
 	}
 }
 
@@ -46,11 +50,13 @@ async function loadPackageStyle(style, url, resolveAsset, signal) {
 	if (!style.sheet) return false
 	let response
 	try {
-		response = await fetch(url, { signal })
+		response = await fetch(url, { signal, headers: { Accept: 'text/css,*/*;q=0.1' } })
 	}
 	catch {
 		return false
 	}
+	// Keep the browser's native content negotiation and URL base for CDN redirects.
+	if (response.status === 406 || (response.url && new URL(response.url).origin !== new URL(url).origin)) return false
 	const type = response.headers.get('content-type')
 	if (!response.ok || (type && !/^text\/css(?:\s*;|$)/i.test(type))) {
 		throw new Error(`样式文件加载失败: ${url}`)
@@ -95,6 +101,7 @@ class Loader {
 		}
 
 		const load = { controller: new AbortController(), styles: [], script: null, packageBase, resolveAsset }
+		if (packageBase && !opts.imageAssets) load.legacyAppId = appId
 		this.pendingLoad = load
 		const filename = pagePath.replace(/\//g, '_')
 		const appStyleResourcePath = resourceUrls?.['main/app.css'] ?? `${baseUrl}${appId}/main/app.css`
@@ -138,7 +145,7 @@ class Loader {
 		if (this.pendingLoad !== load) return false
 		this.pendingLoad = null
 		this.readyPage = {
-			bridgeId, pagePath, resourceLoadId, styles: load.styles,
+			bridgeId, pagePath, resourceLoadId, styles: load.styles, linkedResolvers: load.linkedResolvers,
 			// Dynamic image lookup is also needed on root deployments, where
 			// stylesheets can still be loaded directly by the browser.
 			resolveAsset: opts.imageAssets ? createPackageAssetResolver(appId, packageBase, opts.imageAssets) : resolveAsset,
@@ -160,7 +167,7 @@ class Loader {
 		for (const style of this.activeStyles) style.remove()
 		this.activeStyles = page.styles
 		document[PACKAGE_ASSET_RESOLVER] = page.resolveAsset
-		activateStyles(this.activeStyles)
+		activateStyles(this.activeStyles, page.linkedResolvers)
 		const values = readRpxValues()
 		if (values === null) disableRpxPixelConversion()
 		else enableRpxPixelConversion(values)
@@ -193,10 +200,16 @@ class Loader {
 	}
 
 	async loadStyleFile(path, content, load) {
-		const { styles, resolveAsset, packageBase, controller: { signal } } = load
+		const { styles, packageBase, legacyAppId, controller: { signal } } = load
 		const inline = typeof content === 'string'
 		const url = packageBase && new URL(path, document.baseURI).href
 		const packageUrl = url?.startsWith(packageBase) ? url : undefined
+		// Before the image index, DMCC could emit appId/main/static/... in CSS.
+		// Even at the Web root, the browser would prepend appId/main/ again.
+		// Limit rewriting to this app's stylesheets, leaving other links alone.
+		const resolveAsset = !load.resolveAsset && legacyAppId && packageUrl?.startsWith(`${packageBase}${legacyAppId}/`)
+			? createPackageAssetResolver(legacyAppId, packageBase, undefined, { legacyStylesheet: true })
+			: load.resolveAsset
 		const index = styles.length
 		let style
 		if (inline || (resolveAsset && packageUrl)) {
@@ -212,6 +225,10 @@ class Loader {
 		link.media = 'not all'
 		link.rel = 'stylesheet'
 		link.href = path
+		if (style && legacyAppId) {
+			load.linkedResolvers ??= new Map()
+			load.linkedResolvers.set(link, resolveAsset)
+		}
 		styles[index] = link
 		return appendExternalResource(link, signal, `样式文件加载失败: ${path}`, style)
 	}

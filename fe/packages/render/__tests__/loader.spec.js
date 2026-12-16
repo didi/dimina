@@ -135,10 +135,23 @@ describe('render resource loader', () => {
 
 	describe('hosted package styles', () => {
 		const base = document.createElement('base')
-		base.href = new URL('/session/packages/', window.location.href).href
 		const cssResponse = css => new Response(css, { headers: { 'Content-Type': 'text/css; charset=UTF-8' } })
-		beforeEach(() => document.head.prepend(base))
+		beforeEach(() => {
+			base.href = new URL('/session/packages/', window.location.href).href
+			document.head.prepend(base)
+		})
 		afterEach(() => base.remove())
+
+		it('resolves legacy app-relative URLs in inline WXSS at the Web origin root', async () => {
+			base.href = new URL('/', window.location.href).href
+			const opts = inlineResources('images', '.bg{background:url(app/main/static/dot.png) no-repeat}', '.icon{background:url(./icon.svg)}')
+			opts.resourceUrls = { 'main/pages_images.css': '/shared/page.css' }
+			await expect(loader.loadResource(opts)).resolves.toBe(true)
+			const page = loader.getReadyPage(opts)
+			expect(page.styles[0].textContent).toContain(`url("${base.href}app/main/static/dot.png")`)
+			expect(page.styles[1].textContent).toContain(`url("${base.href}shared/icon.svg")`)
+			expect(page.resolveAsset).toBeUndefined()
+		})
 
 		it('activates the resolver with its page and clears it when leaving the app', async () => {
 			const opts = inlineResources('images', '', '.dot{background-image:url(/app/main/static/a.png)}')
@@ -192,8 +205,30 @@ describe('render resource loader', () => {
 			expect(document.head.textContent).not.toContain('.stale')
 		})
 
-		it('falls back in place to a link when the host forbids fetch', async () => {
-			vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(new TypeError('Failed to fetch'))
+		it('activates a loaded link through its sheet without triggering a WebKit reload', async () => {
+			base.href = new URL('/', window.location.href).href
+			const opts = { ...inlineResources('linked', undefined, ''), imageAssets: {} }
+			const pending = loader.loadResource(opts)
+			const link = document.head.querySelector('link[rel="stylesheet"]')
+			const media = { mediaText: link.media }
+			Object.defineProperty(link, 'sheet', { value: { media } })
+			const remove = vi.spyOn(link, 'removeAttribute')
+			link.dispatchEvent(new Event('load'))
+			await expect(pending).resolves.toBe(true)
+			expect(loader.activatePageStyles(loader.getReadyPage(opts))).toBe(true)
+			expect(remove).not.toHaveBeenCalledWith('media')
+			expect(media.mediaText).toBe('')
+		})
+
+		it.each(['blocked fetch', 'HTTP 406', 'cross-origin redirect'])('falls back in place to a link on %s', async (reason) => {
+			const fetch = vi.spyOn(globalThis, 'fetch')
+			if (reason === 'blocked fetch') fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+			else if (reason === 'HTTP 406') fetch.mockResolvedValueOnce(new Response(null, { status: 406 }))
+			else {
+				const response = cssResponse('.banner{background:url(/images/hero.png)}')
+				Object.defineProperty(response, 'url', { value: 'https://cdn.example/static/page.css' })
+				fetch.mockResolvedValueOnce(response)
+			}
 			const opts = { ...inlineResources('external', undefined, '.page{color:red}'), baseUrl: base.href }
 			const pending = loader.loadResource(opts)
 			const link = await vi.waitFor(() => {
@@ -202,9 +237,19 @@ describe('render resource loader', () => {
 				return element
 			})
 			expect(link.nextElementSibling.textContent).toBe('.page{color:red}')
+			expect(fetch.mock.calls[0][1].headers.Accept).toContain('text/css')
+			if (reason === 'cross-origin redirect') {
+				Object.defineProperty(link, 'sheet', {
+					value: {
+						get cssRules() { throw new DOMException('Cross-origin sheet', 'SecurityError') },
+					},
+				})
+			}
 			link.dispatchEvent(new Event('load'))
 			await expect(pending).resolves.toBe(true)
-			expect(loader.getReadyPage(opts).styles[0]).toBe(link)
+			const page = loader.getReadyPage(opts)
+			expect(page.styles[0]).toBe(link)
+			expect(loader.activatePageStyles(page)).toBe(true)
 		})
 
 		it('rejects an HTML fallback served with status 200 for a missing stylesheet', async () => {
@@ -216,12 +261,16 @@ describe('render resource loader', () => {
 			expect(invoke).toHaveBeenCalledWith(expect.objectContaining({ type: 'renderResourceLoadFailed' }))
 		})
 
-		it('keeps unrelated external stylesheets as links', async () => {
+		it.each([
+			['/session/packages/', 'https://cdn.example/page.css'],
+			['/', '/shared/page.css'],
+		])('keeps unrelated stylesheets as links with package base %s', async (path, stylesheet) => {
+			base.href = new URL(path, window.location.href).href
 			const fetch = vi.spyOn(globalThis, 'fetch')
-			const opts = { ...inlineResources('external', ''), resourceUrls: { 'main/pages_external.css': 'https://cdn.example/page.css' } }
+			const opts = { ...inlineResources('external', ''), resourceUrls: { 'main/pages_external.css': stylesheet } }
 			const pending = loader.loadResource(opts)
 			const link = document.head.querySelector('link[rel="stylesheet"]')
-			expect(link.href).toBe('https://cdn.example/page.css')
+			expect(link.href).toBe(new URL(stylesheet, base.href).href)
 			link.dispatchEvent(new Event('load'))
 			await expect(pending).resolves.toBe(true)
 			expect(fetch).not.toHaveBeenCalled()

@@ -47,10 +47,11 @@ function processTabBarIcons(app) {
  */
 function compileConfig(dependencyGraph, { ignoredPaths = [] } = {}) {
 	const app = getAppConfigInfo()
+	const game = isMiniGame()
 	const imageAssets = copyRuntimeAssets(getWorkPath(), getTargetPath(), app.subPackages, dependencyGraph, {
 		ignoredPaths,
-		owner: isMiniGame() ? app.entryPagePath : 'app',
-		collectImages: !isMiniGame(),
+		owner: game ? app.entryPagePath : 'app',
+		collectImages: !game,
 		packOptions: getProjectConfig()?.packOptions,
 	})
 
@@ -59,7 +60,9 @@ function compileConfig(dependencyGraph, { ignoredPaths = [] } = {}) {
 
 	const compileResInfo = {
 		app,
-		imageAssets: Object.keys(imageAssets).length ? imageAssets : undefined,
+		// An empty index distinguishes an image-free mini program from older
+		// packages that may still contain app-relative stylesheet URLs.
+		imageAssets: game ? undefined : imageAssets,
 		modules: getPageConfigInfo(),
 		projectName: getAppName(),
 	}

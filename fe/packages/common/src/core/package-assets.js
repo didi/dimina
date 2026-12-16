@@ -30,8 +30,9 @@ function lookupImage(source, ownerPath, imageAssets) {
 	return encodeURIComponent(filename) + source.slice(pathname.length)
 }
 
-export function createPackageAssetResolver(appId, base, imageAssets) {
-	if (!appId || !base || !/^https?:\/\//i.test(base) || (!imageAssets && new URL(base).pathname === '/')) return
+export function createPackageAssetResolver(appId, base, imageAssets, { legacyStylesheet = false } = {}) {
+	if (!appId || !base || !/^https?:\/\//i.test(base)) return
+	if (!imageAssets && !legacyStylesheet && new URL(base).pathname === '/') return
 	const prefix = `${appId}/main/static/`
 	const root = new URL(prefix, base).href
 	return (source, ownerPath) => {
@@ -53,7 +54,17 @@ export function createPackageAssetResolver(appId, base, imageAssets) {
 // Rewrite before parsing. CSSOM cannot round-trip a var() shorthand after a
 // longhand override. A quoted string is a URL only in url(), @import or image-set().
 const cssString = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`
-const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|\burl\(\s*(${cssString}|(?:\\.|[^\s"')\\])+)\s*\)|(@import\s+)?(${cssString})|(-?\b[\w-]+|)\(|\)`, 'gi')
+// A hex escape may consume one whitespace character, even in an unquoted URL.
+const cssUrl = String.raw`(?:\\[\da-f]{1,6}(?:\r\n|[\t\n\f\r ])|\\.|[^\s"')\\])+`
+const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|\burl\(\s*(${cssString}|${cssUrl})\s*\)|(@import\s+)?(${cssString})|(-?\b[\w-]+|)\(|\)`, 'gi')
+
+function decodeCssUrl(value) {
+	return value.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|\r\n|[\n\f\r]|(.))/gi, (_, hex, literal) => {
+		if (!hex) return literal ?? ''
+		const code = Number.parseInt(hex, 16)
+		return !code || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(code)
+	})
+}
 
 export function resolveStyleUrls(css, resolve, stylesheetUrl) {
 	if ((!resolve && !stylesheetUrl) || typeof css !== 'string' || !/(?:url\(|image-set\(|@import)/i.test(css)) return css
@@ -67,8 +78,8 @@ export function resolveStyleUrls(css, resolve, stylesheetUrl) {
 
 		const raw = rawUrl || string
 		const value = raw.startsWith('"') || raw.startsWith("'") ? raw.slice(1, -1) : raw
-		if (!value || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(value)) return match
-		const source = value.replace(/\\([ "'()])/g, '$1')
+		const source = value.includes('\\') ? decodeCssUrl(value) : value
+		if (!source || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(source)) return match
 		let url = resolve?.(source) ?? source
 		if (url === source) {
 			// Inlined package CSS must keep the original file's base for fonts,

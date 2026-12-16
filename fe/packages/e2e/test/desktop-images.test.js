@@ -14,32 +14,42 @@ function background(frame, selector) {
 	return frame.locator(selector).evaluate(node => getComputedStyle(node).backgroundImage)
 }
 
-for (const mode of ['default', 'legacy absolute', 'legacy relative']) {
-	test(`loads compiled desktop images with ${mode} DMCC URLs`, async (t) => {
+async function useLegacyUrls(page, relative) {
+	// Reproduce the two URL formats emitted by older compilers.
+	await page.context().route('**/wxheadlessimages001/main/app-config.json', async (route) => {
+		const response = await route.fetch()
+		const config = await response.json()
+		delete config.imageAssets
+		await route.fulfill({ response, json: config })
+	})
+	await page.context().route('**/wxheadlessimages001/main/*.{js,css}', async (route) => {
+		const response = await route.fetch()
+		const prefix = 'wxheadlessimages001/main/static/'
+		let body = (await response.text()).replaceAll('url(static/', `url(/${prefix}`)
+		if (relative) body = body.replaceAll(`/${prefix}`, prefix)
+		await route.fulfill({ response, body })
+	})
+}
+
+for (const [desktop, mode] of [
+	[true, 'default'],
+	[true, 'legacy absolute'],
+	[true, 'legacy relative'],
+	[false, 'default'],
+	[false, 'legacy absolute'],
+	[false, 'legacy relative'],
+]) {
+	test(`loads compiled ${desktop ? 'desktop' : 'Web'} images with ${mode} DMCC URLs`, async (t) => {
 		const relative = mode === 'legacy relative'
 		const requests = []
 		await withMiniProgram({
 			...desktopImages,
+			desktop,
 			async preparePage(page) {
 				page.on('request', (request) => {
 					if (request.url().includes('dot.svg')) requests.push(new URL(request.url()).pathname)
 				})
-				if (mode !== 'default') {
-					// Reproduce the two URL formats emitted by older compilers.
-					await page.context().route('**/packages/*/main/app-config.json', async (route) => {
-						const response = await route.fetch()
-						const config = await response.json()
-						delete config.imageAssets
-						await route.fulfill({ response, json: config })
-					})
-					await page.context().route('**/packages/*/main/*.{js,css}', async (route) => {
-						const response = await route.fetch()
-						const prefix = 'wxheadlessimages001/main/static/'
-						let body = (await response.text()).replaceAll('url(static/', `url(/${prefix}`)
-						if (relative) body = body.replaceAll(`/${prefix}`, prefix)
-						await route.fulfill({ response, body })
-					})
-				}
+				if (mode !== 'default') await useLegacyUrls(page, relative)
 			},
 		}, async ({ page, currentPage }) => {
 			const frame = currentPage()
@@ -48,12 +58,27 @@ for (const mode of ['default', 'legacy absolute', 'legacy relative']) {
 				await Promise.all(nodes.map(node => node.decode()))
 				return nodes.map(node => ({ src: node.src, width: node.naturalWidth }))
 			})
-			const path = /^\/desktop\/packages\/wxheadlessimages001\/main\/static\/[^/]+_dot\.svg$/
+			const base = desktop ? '/desktop/packages/' : '/'
+			const path = new RegExp(`^${base}wxheadlessimages001/main/static/[^/]+_dot\\.svg$`)
 			const url = images[0].src
 			assert.match(new URL(url).pathname, path)
 			assert.deepEqual(images.map(image => image.width), [24, 24, 24])
 			assert.equal(images[1].src, url)
 			assert.equal(images[2].src, `${url}?v=2#dot`)
+			await t.test('loads the app.wxss background from the same URL as the image', async () => {
+				if (!desktop && mode === 'default') assert.equal(await frame.locator('link[href$="/main/app.css"]').count(), 1)
+				assert.equal(await background(frame, '#global-background'), `url("${url}")`)
+				assert.equal(await frame.locator('#global-background').evaluate(node => getComputedStyle(node).backgroundSize), 'contain')
+			})
+			await t.test('decodes escaped non-ASCII filenames from app.wxss', async () => {
+				const width = await frame.locator('#escaped-background').evaluate(async (node) => {
+					const image = new Image()
+					image.src = getComputedStyle(node).backgroundImage.match(/^url\("(.*)"\)$/)[1]
+					await image.decode()
+					return image.naturalWidth
+				})
+				assert.equal(width, 16)
+			})
 			await t.test('resolves video posters and sanitized rich-text images', async () => {
 				assert.equal(await frame.locator('video').evaluate(node => node.poster), images[2].src)
 				const richImage = frame.locator('#rich img')
@@ -75,7 +100,8 @@ for (const mode of ['default', 'legacy absolute', 'legacy relative']) {
 				}))
 				assert.equal(info.errMsg, 'getImageInfo:ok')
 				assert.equal(info.width, 24)
-				assert.equal(info.path, (relative ? '' : '/') + images[2].src.split('/packages/')[1])
+				const assetPath = new URL(url).pathname.slice(base.length)
+				assert.equal(info.path, `${relative ? '' : '/'}${assetPath}?v=2#dot`)
 			})
 			await t.test('keeps bound inline backgrounds through updates and resize', async () => {
 				assert.equal(await background(frame, '#inline'), `url("${images[2].src}")`)
@@ -95,22 +121,53 @@ for (const mode of ['default', 'legacy absolute', 'legacy relative']) {
 	})
 }
 
-test('compiled styles work as external links when the frame disallows inline styles and fetch', async () => {
+test('Web packages without images keep native stylesheet requests', async () => {
+	const requests = []
 	await withMiniProgram({
 		...desktopImages,
-		preparePage: page => page.route('**/pageFrame.html*', async (route) => {
-			const response = await route.fetch()
-			const policy = "style-src-elem 'self'; connect-src 'none'"
-			await route.fulfill({ response, headers: { ...response.headers(), 'Content-Security-Policy': policy } })
+		desktop: false,
+		projectRoot: fileURLToPath(new URL('./fixtures/desktop-geometry/', import.meta.url)),
+		preparePage: page => page.route('**/wxheadlessdesktop001/main/*.css', (route) => {
+			const request = route.request()
+			requests.push(request.resourceType())
+			if (!request.headers().accept.includes('text/css')) return route.fulfill({ status: 406 })
+			return route.continue()
 		}),
-	}, async ({ currentPage }) => {
-		const frame = currentPage()
-		await frame.locator('link[href$="/main/pages_index.css"]').waitFor({ state: 'attached' })
-		const src = await frame.locator('.dd-image img').first().evaluate(node => node.src)
-		assert.equal(await background(frame, '#shorthand'), `url("${src}")`)
-		assert.equal(await frame.locator('#background').evaluate(node => getComputedStyle(node).padding), '13px 13px 13px 7px')
+	}, async () => {
+		assert.deepEqual(requests, ['stylesheet', 'stylesheet'])
 	})
 })
+
+for (const [desktop, mode] of [[true, 'default'], [true, 'legacy absolute'], [true, 'legacy relative'], [false, 'legacy relative']]) {
+	test(`loads ${mode} ${desktop ? 'desktop' : 'Web'} backgrounds as external stylesheets under CSP`, async () => {
+		const failedImages = []
+		await withMiniProgram({
+			...desktopImages,
+			desktop,
+			async preparePage(page) {
+				if (mode !== 'default') await useLegacyUrls(page, mode === 'legacy relative')
+				page.on('response', (response) => {
+					if (response.url().includes('/main/static/') && response.status() >= 400) failedImages.push(response.url())
+				})
+				await page.route('**/pageFrame.html*', async (route) => {
+					const response = await route.fetch()
+					const policy = "style-src-elem 'self'; connect-src 'none'"
+					await route.fulfill({ response, headers: { ...response.headers(), 'Content-Security-Policy': policy } })
+				})
+			},
+		}, async ({ currentPage }) => {
+			const frame = currentPage()
+			await frame.locator('link[href$="/main/pages_index.css"]').waitFor({ state: 'attached' })
+			const src = await frame.locator('.dd-image img').first().evaluate(node => node.src)
+			for (const selector of ['#global-background', '#background', '#shorthand']) {
+				assert.equal(await background(frame, selector), `url("${src}")`, selector)
+			}
+			assert.equal(await frame.locator('#shorthand').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(238, 238, 238)')
+			assert.equal(await frame.locator('#background').evaluate(node => getComputedStyle(node).padding), '13px 13px 13px 7px')
+			assert.deepEqual(failedImages, [])
+		})
+	})
+}
 
 test('a page named resolvePackageAsset can render images', async () => {
 	await withMiniProgram({ ...desktopImages, pagePath: 'resolvePackageAsset' }, async ({ currentPage }) => {
