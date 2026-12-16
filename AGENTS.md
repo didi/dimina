@@ -1,20 +1,15 @@
-# Project Context
+# Dimina
 
-When modifying or reviewing the framework, compiler, or native SDK, read the task-relevant sections of:
+## 目标
 
-- docs/Experience-Review.md
+从用户要完成的操作或要做的决定出发，明确预期结果、影响范围和可验证的完成条件。缺少细节时先查证，自行处理常规、可逆的选择。修改或审查框架、编译器或原生 SDK 时，查阅[项目维护经验](docs/Experience-Review.md)的相关章节。
 
-This file contains project experience, architecture decisions, and common pitfalls. Pure documentation, formatting, and copy changes may skip it.
+## 交付成果
 
-# Frontend UI Constraints
+- 开发任务交付可用的实现和相关回归证据。仅需答疑、方案或只读审查时，交付结论与依据，保持代码不变。
+- 默认在授权范围内持续执行到验收完成，保护工作区已有改动。中途收到补充要求时，保留有效成果，复查受影响的部分并继续。长任务在关键进展或方向变化时简报。
+- 局部受阻时尝试其他可行路径，继续完成独立部分。确实缺少关键决策、授权或环境时，说明哪些结果受影响，以及继续所需的最少条件。
 
-Core rule: if an element's only purpose is to show off a visual effect, remove it. Every transition, border, and line of copy must help the user understand state or complete an action.
+## 验收标准
 
-1. **No decorative monospace eyebrows**: Do not put uppercase monospace indices or status tags (e.g. `01 // OVERVIEW · OPTIMAL`) above headings. If the heading is clear on its own, omit the eyebrow; reserve monospace identifiers for real serial numbers, versions, or terminal output.
-2. **No internal context leakage**: Never expose internal tech stacks, framework names, or prompt constraints in user-facing UI copy. Write strictly from the user's task perspective.
-3. **No fake telemetry or ambient status badges**: Do not place pulsing green dots, fake live indicators, or persistent status capsules on static views. Reserve status badges strictly for anomalies, errors, or interruptions; keep normal states quiet.
-4. **No unmotivated gradients or glow**: Do not default to purple/blue gradients, glowing borders, or frosted glassmorphism (`backdrop-filter`). Establish hierarchy with solid surfaces and crisp contrast first.
-5. **No card inception**: Avoid nesting rounded cards inside cards, decorative colored top strips, or boxing every section in identical bordered panels. Use whitespace, typography scale, and hairline dividers to separate sections, and keep the main workspace wide.
-6. **No emoji as UI icons**: Never use emoji in menus, buttons, or list items. Use uniform single-stroke monochrome SVG icons (Lucide style).
-7. **No marketing slop**: Avoid vague promotional slogans and redundant subtitles that repeat adjacent button labels. Use plain, direct verbs and state the action or state clearly.
-8. **No over-corrected "refined AI" aesthetic**: Do not swing to the opposite extreme of warm off-white paper (`#FBF9F5`), high-contrast serifs, and terracotta accents on developer tools or workspaces. Match the real product medium—prioritize clarity, efficiency, and readability.
+用实际产物逐项验证目标并检查相邻路径。发现偏差时主动定位原因、修正判断或实现，再按原标准复验。没有新证据时换方法，避免盲目重试或削弱断言。达标即交付，简述结果、验证证据和未验证项，区分静态检查、构建、模拟器和真机结果。
