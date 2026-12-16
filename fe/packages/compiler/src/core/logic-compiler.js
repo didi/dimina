@@ -8,7 +8,7 @@ import { transform } from 'esbuild'
 import { collectCompatibilityReferences, getWxMemberName, resetCompatibilityDiagnostics, takeCompatibilityReferences, takeCompatibilityWarnings, warnUnsupportedWxApi } from '../common/compatibility.js'
 import { collectAssets, hasCompileInfo, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath } from '../common/utils.js'
 import { getAppConfigInfo, getAppId, getComponent, getContentByPath, getDependencyGraph, getNpmResolver, getTargetPath, getWorkPath, isMiniGame, resetStoreInfo, resolveAppAlias } from '../env.js'
-import { mergeSourcemap, remapSourcemap } from './sourcemap.js'
+import { mergeSourcemap, remapSourcemap, wrapModDefine } from './sourcemap.js'
 
 // 用于缓存已处理的模块
 const processedModules = new Set()
@@ -154,9 +154,10 @@ async function writeCompileRes(compileRes, root) {
 	else {
 		let mergeCode = ''
 		if (compileRes.length > 0) {
-			const bundleSource = compileRes.map(module => (
-				`modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});\n`
-			)).join('')
+			const bundleSource = compileRes.map((module) => {
+				const { header, code, footer } = wrapModDefine(module)
+				return header + code + footer
+			}).join('')
 			try {
 				//TODO: 替换成 https://oxc.rs/docs/guide/usage/minifier.html
 				const { code: minifiedCode } = await transform(bundleSource, {
@@ -169,7 +170,8 @@ async function writeCompileRes(compileRes, root) {
 			}
 			catch {
 				const chunks = await Promise.all(compileRes.map(async (module) => {
-					const amdFormat = `modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});`
+					const { header, code, footer } = wrapModDefine(module)
+					const amdFormat = header + code + footer
 					const { code: minifiedCode } = await transform(amdFormat, {
 						minify: true,
 						target: ['es2020'],
@@ -359,12 +361,8 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 	// 如果需要添加 extraInfo，在代码开头注入
 	if (addExtra) {
 		const extraInfoCode = `globalThis.__extraInfo = ${JSON.stringify(extraInfo)};\n`
-		if (enableSourcemap) {
-			// 存到 compileInfo，在 modDefine header 中注入，避免影响 sourcemap 行号
-			compileInfo.extraInfoCode = extraInfoCode
-		} else {
-			s.prepend(extraInfoCode)
-		}
+		// The factory wrapper injects this outside the user's lexical scope.
+		compileInfo.extraInfoCode = extraInfoCode
 	}
 
 	if (putMain) {
@@ -599,12 +597,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 			for (const statement of ast.body) {
 				if (statement.directive === undefined) break
 				directives.push(`${statement.expression.raw};`)
-			}
-			if (compileInfo.extraInfoCode) {
-				// In mapped bundles this line normally lives before module.code. Move
-				// it behind the directives so it does not disable strict mode.
-				directives.push(compileInfo.extraInfoCode.trimEnd())
-				delete compileInfo.extraInfoCode
 			}
 			esbuildOpts.banner = [...directives, `const ${importLoader} = require.import;`].join('\n')
 		}

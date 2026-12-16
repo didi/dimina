@@ -4,8 +4,10 @@ import { SourceMapConsumer, SourceMapGenerator } from 'source-map-js'
 function wrapModDefine(module) {
 	const code = module.code.endsWith('\n') ? module.code : module.code + '\n'
 	const extraLine = module.extraInfoCode || ''
-	const header = `modDefine('${module.path}', function(require, module, exports) {\n${extraLine}`
-	const footer = '});\n'
+	// Keep framework metadata in a separate scope from user module declarations.
+	const innerHeader = extraLine ? 'return (function(require, module, exports) {\n' : ''
+	const header = `modDefine('${module.path}', function(require, module, exports) {\n${extraLine}${innerHeader}`
+	const footer = extraLine ? '}).apply(this, arguments);\n});\n' : '});\n'
 	return { header, code, footer }
 }
 
@@ -151,4 +153,4 @@ function remapSourcemap(nextMap, prevMap) {
 	return smg.toString()
 }
 
-export { concatSourcemap, createLineSourcemap, mergeSourcemap, remapSourcemap }
+export { concatSourcemap, createLineSourcemap, mergeSourcemap, remapSourcemap, wrapModDefine }
