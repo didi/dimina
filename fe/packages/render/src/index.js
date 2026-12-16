@@ -47,7 +47,7 @@ class Render {
 			debugBridgeId = bridgeId
 			if (msg.debugEnabled === 'true') window.dispatchEvent(new Event('dimina:debug-ready'))
 			runtime.registerResourceLoad(bridgeId, resourceLoadId)
-			loader.loadResource({ bridgeId, appId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents })
+			loader.loadResource({ bridgeId, appId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents, imageAssets: msg.imageAssets })
 		})
 
 		// 数据初始化消息

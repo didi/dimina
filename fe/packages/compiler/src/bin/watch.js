@@ -71,7 +71,8 @@ function createWatchBuildPlan({ event, filePath, count = 1, dependencyGraph, pub
 		return { skip: true, incremental: false, options: {} }
 	}
 	const affectedEntries = dependencyGraph.getAffectedEntries(filePath)
-	if (affectedEntries.length === 0) {
+	const prepareConfig = dependencyGraph.getFileKinds(filePath).includes('config')
+	if (!affectedEntries.length && !prepareConfig) {
 		return { skip: true, incremental: false, options: {} }
 	}
 	const { stages, unknownKinds } = getCompileStagesForFiles(dependencyGraph, [filePath])
@@ -86,7 +87,7 @@ function createWatchBuildPlan({ event, filePath, count = 1, dependencyGraph, pub
 			stages,
 			seedPath: publishedPath,
 			dependencyGraph: dependencyGraph.toJSON(),
-			prepareConfig: dependencyGraph.getFileKinds(filePath).includes('config'),
+			prepareConfig,
 			prepareNpm: isNpmPackageFile(filePath),
 		},
 	}

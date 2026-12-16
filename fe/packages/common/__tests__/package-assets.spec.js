@@ -12,6 +12,41 @@ describe('compiled package assets', () => {
 		expect(resolveStyleUrls('url(/demo/main/static/a.png)', undefined)).toBe('url(/demo/main/static/a.png)')
 	})
 
+	it('looks up runtime image paths relative to the owner or package root', () => {
+		const images = {
+			'icons/a.png': 'root_a.png',
+			'pages/icons/a.png': 'pages_a.png',
+			'pages/icons/图 标.svg': 'pages_图 标.svg',
+		}
+		for (const url of [base, 'https://example.org/']) {
+			const lookup = createPackageAssetResolver('demo', url, images)
+			const root = `${url}demo/main/static/`
+			expect(lookup('icons/a.png', '/pages/home')).toBe(`${root}pages_a.png`)
+			expect(lookup('./icons/a.png', 'pages/home')).toBe(`${root}pages_a.png`)
+			expect(lookup(' ./icons/a.png?v=1 ', 'pages/home')).toBe(`${root}pages_a.png?v=1`)
+			expect(lookup(' ./icons/unknown.png ', 'pages/home')).toBe(' ./icons/unknown.png ')
+			expect(lookup('../icons/a.png', 'pages/home')).toBe(`${root}root_a.png`)
+			expect(lookup('/icons/a.png?v=2#icon', 'pages/home')).toBe(`${root}root_a.png?v=2#icon`)
+			for (const name of ['图 标.svg', encodeURIComponent('图 标.svg')]) {
+				expect(lookup(`icons/${name}`, 'pages/home')).toBe(root + encodeURIComponent('pages_图 标.svg'))
+			}
+			expect(lookup('icons/a.png')).toBe('icons/a.png')
+			expect(lookup('icons/a.png', 'shared/card')).toBe('icons/a.png')
+		}
+	})
+
+	it('does not redirect unrelated URLs or escape the package via an image path', () => {
+		const lookup = createPackageAssetResolver('demo', base, {
+			'icons/a.png': 'a.png',
+			'invalid.png': '../other/a.png',
+		})
+		for (const src of [
+			'../../icons/a.png', '/%2e%2e/icons/a.png', '/icons%2fa.png', '/bad%path', '/invalid.png',
+			'//icons/a.png', 'https://icons/a.png', 'difile://icons/a.png', 'dimina-image://icons/a.png',
+			'data:image/png;base64,AA==', '/other/main/static/a.png', '#a.png',
+		]) expect(lookup(src, 'pages/home')).toBe(src)
+	})
+
 	it('only resolves current and legacy paths in the active app', () => {
 		const path = 'demo/main/static/icons/a.png?v=2#icon'
 		expect(resolve(`/${path}`)).toBe(base + path)

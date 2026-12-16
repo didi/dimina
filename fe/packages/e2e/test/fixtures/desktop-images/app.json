@@ -1,1 +1,1 @@
-{ "pages": ["pages/index", "resolvePackageAsset"], "resizable": true }
+{ "pages": ["pages/index", "pages/dynamic", "resolvePackageAsset"], "resizable": true }

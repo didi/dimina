@@ -81,6 +81,16 @@ describe('parseKeyExpression - 解析 key 表达式', () => {
 })
 
 describe('parseBraceExp - 解析双花括号表达式', () => {
+	it.each([
+		['{{q}}{{n}}.svg', '12.svg'],
+		['{{q}}{{n}}', '12'],
+		['icons/{{q+n}}.svg', 'icons/3.svg'],
+		['icons/{{q || n}}.svg', 'icons/1.svg'],
+		['{{q+n}}', 3],
+	])('evaluates each binding separately before concatenating %s', (template, expected) => {
+		expect(vm.runInNewContext(parseBraceExp(template), { q: 1, n: 2 })).toBe(expected)
+	})
+
 	it('纯文本字符串 - 应该包裹引号', () => {
 		expect(parseBraceExp('item-container')).toEqual('\'item-container\'')
 	})

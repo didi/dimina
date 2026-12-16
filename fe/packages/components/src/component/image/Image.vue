@@ -10,6 +10,10 @@ const props = defineProps({
 		type: String,
 		default: '',
 	},
+	diminaImageSource: {
+		type: String,
+		default: '',
+	},
 	lazyLoad: {
 		type: Boolean,
 		default: false,
@@ -105,16 +109,18 @@ const backgroundStyle = computed(() => {
 
 const imgRef = ref(null)
 const conRef = ref(null)
+const info = useInfo()
 const resolvePackageAsset = document[PACKAGE_ASSET_RESOLVER]
 const imageSrc = ref(props.lazyLoad ? '' : resolveImageSource(props.src))
-const renderedSrc = resolvePackageAsset ? computed(() => resolvePackageAsset(imageSrc.value)) : imageSrc
+const renderedSrc = resolvePackageAsset
+	? computed(() => resolvePackageAsset(imageSrc.value, props.diminaImageSource || info.path))
+	: imageSrc
 let intersectionObserver
 let resizeObserver
 let originalWidth = ''
 let originalHeight = ''
 let hasBeenShown = !props.lazyLoad
 
-const info = useInfo()
 let lastCompletedSrc = ''
 
 onMounted(() => {

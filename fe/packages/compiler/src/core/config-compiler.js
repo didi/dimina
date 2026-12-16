@@ -4,12 +4,13 @@ import {
 	getAppId,
 	getAppName,
 	getPageConfigInfo,
+	getProjectConfig,
 	getTargetPath,
 	getWorkPath,
 	isMiniGame,
 } from '../env.js'
 import { collectAssets } from '../common/utils.js'
-import { copyBinaryRuntimeAssets } from '../common/binary-assets.js'
+import { copyRuntimeAssets } from '../common/binary-assets.js'
 
 /**
  * 处理 tabBar.list 中的 iconPath / selectedIconPath。
@@ -46,13 +47,19 @@ function processTabBarIcons(app) {
  */
 function compileConfig(dependencyGraph, { ignoredPaths = [] } = {}) {
 	const app = getAppConfigInfo()
-	copyBinaryRuntimeAssets(getWorkPath(), getTargetPath(), app.subPackages, dependencyGraph, { ignoredPaths, owner: isMiniGame() ? app.entryPagePath : 'app' })
+	const imageAssets = copyRuntimeAssets(getWorkPath(), getTargetPath(), app.subPackages, dependencyGraph, {
+		ignoredPaths,
+		owner: isMiniGame() ? app.entryPagePath : 'app',
+		collectImages: !isMiniGame(),
+		packOptions: getProjectConfig()?.packOptions,
+	})
 
 	// 把 tabBar 图标复制到产物目录并改写 iconPath
 	processTabBarIcons(app)
 
 	const compileResInfo = {
 		app,
+		imageAssets: Object.keys(imageAssets).length ? imageAssets : undefined,
 		modules: getPageConfigInfo(),
 		projectName: getAppName(),
 	}
@@ -63,6 +70,7 @@ function compileConfig(dependencyGraph, { ignoredPaths = [] } = {}) {
 		fs.mkdirSync(mainDir, { recursive: true })
 	}
 	fs.writeFileSync(`${mainDir}/app-config.json`, json)
+	return imageAssets
 }
 
 export default compileConfig

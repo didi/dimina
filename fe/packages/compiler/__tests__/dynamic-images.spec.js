@@ -1,0 +1,131 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWatchBuildPlan } from '../src/bin/watch.js'
+import { createAppCacheEntry, createCachedAppBuildPlan } from '../src/common/compile-cache.js'
+import { DependencyGraph } from '../src/common/dependency-graph.js'
+import build from '../src/index.js'
+
+describe('runtime image paths', () => {
+	let root, output, published
+	function write(name, content) {
+		const file = path.join(root, name)
+		fs.mkdirSync(path.dirname(file), { recursive: true })
+		fs.writeFileSync(file, content)
+		return file
+	}
+	function readIndex() {
+		return JSON.parse(fs.readFileSync(path.join(published, 'main/app-config.json'), 'utf8')).imageAssets
+	}
+
+	beforeEach(() => {
+		root = fs.mkdtempSync(path.join(os.tmpdir(), 'dmcc-images-'))
+		output = path.join(root, 'dist')
+		published = path.join(output, 'demo')
+		vi.stubEnv('TARGET_PATH', path.join(root, 'staging'))
+		write('project.config.json', JSON.stringify({ appid: 'demo', packOptions: {
+			ignore: [{ type: 'folder', value: './private/' }, { type: 'file', value: 'icons/excluded.png' }],
+			include: [{ type: 'file', value: 'private/public.png' }],
+		} }))
+		write('app.json', JSON.stringify({ pages: ['pages/index'], subPackages: [{ root: 'feature', pages: ['home'] }] }))
+		write('app.js', 'App({})')
+		write('pages/index.json', '{}')
+		write('feature/home.json', '{}')
+	})
+
+	afterEach(() => {
+		vi.unstubAllEnvs()
+		fs.rmSync(root, { recursive: true, force: true })
+	})
+
+	it('indexes images by package path without relying on any static reference', async () => {
+		const names = ['icons/dot.png', 'feature/icons/dot.png', 'images/图 标.PNG', 'miniprogram_npm/card/a.webp', 'private/public.png']
+		for (const name of names) write(name, name)
+		for (const name of [
+			'private/hidden.png', 'icons/excluded.png', '.cache/old.png', 'node_modules/unused/icon.png',
+			'dist/demo/main/static/stale.png', 'dist/other/main/static/stale.png',
+		]) {
+			write(name, 'skip')
+		}
+		fs.symlinkSync(path.join(root, 'private/hidden.png'), path.join(root, 'icons/link.png'))
+		await build(output, root, true, { stages: [] })
+		const index = readIndex()
+		expect(Object.keys(index).sort()).toEqual(names.sort())
+		for (const name of names) {
+			expect(fs.readFileSync(path.join(published, 'main/static', index[name]), 'utf8')).toBe(name)
+		}
+		expect(fs.readdirSync(path.join(published, 'main/static')).sort()).toEqual(Object.values(index).sort())
+	})
+
+	it('compiles a static pathname even when its query or fragment contains bindings', async () => {
+		write('pages/cache.png', 'cached')
+		write('pages/index.wxml', `<image src="./cache.png?v={{version}}" />
+			<image src="./cache.png#{{fragment}}" />`)
+		write('feature/home.wxml', '<view />')
+		const result = await build(output, root, true, { stages: ['view'] })
+		const url = '/demo/main/static/' + readIndex()['pages/cache.png']
+		const code = fs.readFileSync(path.join(published, 'main/pages_index.js'), 'utf8')
+		expect(code).toContain(url + '?v=')
+		expect(code).toContain(url + '#')
+		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(path.join(root, 'pages/cache.png'))).toContain('view')
+	})
+
+	it('shortens long UTF-8 filenames consistently for both static and dynamic references', async () => {
+		const name = '图'.repeat(82) + '.png'
+		const other = 'a'.repeat(247) + '.PNG'
+		write('pages/' + name, 'first')
+		write('feature/' + other, 'second')
+		write('pages/index.wxml', `<image src="./${name}"/>`)
+		write('feature/home.wxml', '<view />')
+		await build(output, root, true, { stages: ['view'] })
+		const index = readIndex()
+		for (const [key, content] of [['pages/' + name, 'first'], ['feature/' + other, 'second']]) {
+			const filename = index[key]
+			expect(Buffer.byteLength(filename)).toBeLessThanOrEqual(255)
+			expect(path.extname(filename)).toBe(path.extname(key))
+			expect(fs.readFileSync(path.join(published, 'main/static', filename), 'utf8')).toBe(content)
+		}
+		const code = fs.readFileSync(path.join(published, 'main/pages_index.js'), 'utf8')
+		expect(code).toContain('/demo/main/static/' + index['pages/' + name])
+	})
+
+	it('replaces seeded game images in logic-only watch and cached builds', async () => {
+		write('project.config.json', JSON.stringify({ appid: 'demo', compileType: 'game' }))
+		write('game.json', '{}')
+		write('game.js', "globalThis.icon = './images/icon.png'")
+		const filePath = write('images/icon.png', 'first')
+		const result = await build(output, root)
+		const cacheEntry = createAppCacheEntry(result, root)
+		const staticDir = path.join(published, 'main/static')
+		const asset = path.join(staticDir, fs.readdirSync(staticDir)[0])
+		const watch = createWatchBuildPlan({ event: 'change', filePath, dependencyGraph: new DependencyGraph(result.dependencyGraph), publishedPath: published })
+		write('images/icon.png', 'watch')
+		const cached = createCachedAppBuildPlan({ cacheEntry, workPath: root, publishedPath: published })
+		for (const [plan, content] of [[watch, 'watch'], [cached, 'cache']]) {
+			expect(plan.options).toMatchObject({ stages: ['logic'], prepareConfig: false })
+			write('images/icon.png', content)
+			await build(output, root, true, plan.options)
+			expect(fs.readFileSync(asset, 'utf8')).toBe(content)
+		}
+	})
+
+	it('updates dynamic-only images without rebuilding pages and drops deleted entries on rebuild', async () => {
+		const filePath = write('images/icon.png', 'first')
+		const result = await build(output, root, true, { stages: [] })
+		const cacheEntry = createAppCacheEntry(result, root)
+		const plan = createWatchBuildPlan({ event: 'change', filePath, dependencyGraph: new DependencyGraph(result.dependencyGraph), publishedPath: published })
+		const options = { prepareConfig: true, affectedEntries: [], stages: [] }
+		expect(plan).toMatchObject({ skip: false, incremental: true, options })
+		write('images/icon.png', 'updated')
+		expect(createCachedAppBuildPlan({ cacheEntry, workPath: root, publishedPath: published }))
+			.toMatchObject({ mode: 'incremental', options })
+		await build(output, root, true, plan.options)
+		const asset = path.join(published, 'main/static', readIndex()['images/icon.png'])
+		expect(fs.readFileSync(asset, 'utf8')).toBe('updated')
+		fs.unlinkSync(filePath)
+		await build(output, root, true, { stages: [] })
+		expect(readIndex()?.['images/icon.png']).toBeUndefined()
+		expect(fs.existsSync(asset)).toBe(false)
+	})
+})

@@ -26,6 +26,12 @@ for (const mode of ['default', 'legacy absolute', 'legacy relative']) {
 				})
 				if (mode !== 'default') {
 					// Reproduce the two URL formats emitted by older compilers.
+					await page.context().route('**/packages/*/main/app-config.json', async (route) => {
+						const response = await route.fetch()
+						const config = await response.json()
+						delete config.imageAssets
+						await route.fulfill({ response, json: config })
+					})
 					await page.context().route('**/packages/*/main/*.{js,css}', async (route) => {
 						const response = await route.fetch()
 						const prefix = 'wxheadlessimages001/main/static/'
@@ -112,3 +118,56 @@ test('a page named resolvePackageAsset can render images', async () => {
 		assert.match(src ?? '', /\/packages\/wxheadlessimages001\/main\/static\//)
 	})
 })
+
+for (const desktop of [true, false]) {
+	test(`resolves getImageInfo from the caller during onHide on ${desktop ? 'desktop' : 'Web'}`, async () => {
+		await withMiniProgram({ ...desktopImages, desktop, pagePath: 'pages/dynamic' }, async ({ page }) => {
+			const worker = page.workers()[0]
+			const getWidth = () => worker.evaluate(async () => (await wx.getImageInfo({ src: './images/dot.svg' })).width)
+			assert.equal(await getWidth(), 12)
+			await worker.evaluate(() => wx.navigateTo({ url: '/resolvePackageAsset' }))
+			const hidden = await worker.evaluate(() => getApp().hiddenImage)
+			assert.equal(hidden.path, './images/dot.svg')
+			assert.equal(hidden.width, 12)
+			assert.equal(await getWidth(), 24)
+		})
+	})
+
+	test(`resolves dynamic package images from the declaring WXML on ${desktop ? 'desktop' : 'Web'}`, async () => {
+		const requests = []
+		await withMiniProgram({
+			...desktopImages,
+			desktop,
+			pagePath: 'pages/dynamic',
+			preparePage: page => page.on('request', (request) => {
+				if (request.url().includes('.svg')) requests.push(new URL(request.url()).pathname)
+			}),
+		}, async ({ page, currentPage }) => {
+			const frame = currentPage()
+			const widths = () => frame.locator('.dd-image img').evaluateAll(async (nodes) => {
+				await Promise.allSettled(nodes.map(node => node.decode()))
+				return nodes.map(node => node.naturalWidth)
+			})
+			assert.deepEqual(await widths(), [16, 20, 24, 24, 32])
+			const icon = frame.locator('#joined img')
+			const src = await icon.evaluate(node => node.src)
+			assert.equal(src, (await frame.locator('#bound img').evaluate(node => node.src)) + '?v=2#icon')
+			assert.equal(await background(frame, '#joined'), `url("${src}")`)
+			const worker = page.workers()[0]
+			assert.equal(await worker.evaluate(() => getCurrentPages()[0].data.src), '../images/dot.svg')
+			const info = await worker.evaluate(() => new Promise((resolve) => {
+				wx.getImageInfo({ src: './resources/kind/dot.svg', success: resolve, fail: resolve })
+			}))
+			assert.equal(info.width, 16)
+			assert.equal(info.path, './resources/kind/dot.svg')
+			await worker.evaluate(() => {
+				getCurrentPages()[0].setData({ name: 'square', dir: './resources/kind/', 'items[0].id': 'square' })
+			})
+			await frame.locator('#included img[src*="square.svg"]').waitFor({ state: 'attached' })
+			assert.deepEqual(await widths(), [20, 20, 20, 24, 36])
+			const base = desktop ? '/desktop/packages/' : '/'
+			assert.ok(requests.length >= 4)
+			for (const path of requests) assert.ok(path.startsWith(`${base}wxheadlessimages001/main/static/`), path)
+		})
+	})
+}

@@ -248,7 +248,7 @@ function readViewContent(filePath) {
 if (!isMainThread) {
 	parentPort.on('message', async ({ pages, storeInfo, sourcemap, compatibilityReport }) => {
 		try {
-			resetAssetCache()
+			resetAssetCache(storeInfo.imageAssets)
 			resetCompatibilityDiagnostics()
 			clearViewCaches()
 			if (compatibilityReport) collectCompatibilityReferences()
@@ -1053,7 +1053,7 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 			if (calls.length) calls.attr(TEMPLATE_SCOPE_PROP, registerTemplateScope(record))
 		}
 		if (stats.hasImage) {
-			transAsses(dom, root.find('image'), record.sourcePath, modulePath)
+			transformImageSources(dom, root.find('image'), record.sourcePath, modulePath)
 		}
 		if (stats.hasInclude) {
 			root.find('include').each((_, node) => {
@@ -1147,22 +1147,24 @@ function getSourceLine(newlineOffsets, index = 0) {
 	return lo + 1
 }
 
-function transAsses($, imageNodes, path, graphOwnerPath = path) {
+function transformImageSources($, imageNodes, sourcePath, graphOwnerPath) {
+	const externalTemplate = sourcePath.replace(/^\//, '') !== graphOwnerPath.replace(/^\//, '')
 	imageNodes.each((_, elem) => {
-		// 获取所有的图片，不支持动态引用本地资源
-		const imgSrc = $(elem).attr('src').trim()
-		if (!imgSrc.startsWith('{{')) {
-			if (!imgSrc.startsWith('http')
-				&& !imgSrc.startsWith('//')
-				&& isCollectableImageAsset(imgSrc)) {
-				getDependencyGraph().addFile(
-					graphOwnerPath,
-					resolveAssetSourcePath(getWorkPath(), path, imgSrc),
-					'view',
-				)
-			}
-			$(elem).attr('src', collectAssets(getWorkPath(), path, imgSrc, getTargetPath(), getAppId()))
+		const image = $(elem)
+		const rawSrc = image.attr('src')
+		const imgSrc = rawSrc?.trim()
+		if (imgSrc !== rawSrc) image.attr('src', imgSrc)
+		if (!imgSrc) return
+		// Bindings in the query or fragment do not affect which file is copied.
+		const pathname = imgSrc.split(/[?#]/, 1)[0]
+		if (pathname.includes('{{')) {
+			// Included/imported markup resolves relative paths from the declaring WXML.
+			if (externalTemplate) image.attr('dimina-image-source', sourcePath)
+			return
 		}
+		if (imgSrc.startsWith('http') || imgSrc.startsWith('//') || !isCollectableImageAsset(imgSrc)) return
+		getDependencyGraph().addFile(graphOwnerPath, resolveAssetSourcePath(getWorkPath(), sourcePath, imgSrc), 'view')
+		image.attr('src', collectAssets(getWorkPath(), sourcePath, imgSrc, getTargetPath(), getAppId()))
 	})
 }
 
@@ -2255,6 +2257,7 @@ const RESERVED_TEMPLATE_CONTEXT_ALIASES = new Map([
 const RESERVED_TEMPLATE_CONTEXT_NAMES = new Map(
 	[...RESERVED_TEMPLATE_CONTEXT_ALIASES].map(([name, alias]) => [alias, name]),
 )
+const simpleBindingPattern = /^(?:[\w$.]+|'[^'\\]*'|"[^"\\]*")$/
 
 function encodeReservedTemplateContextIdentifier(expression) {
 	return RESERVED_TEMPLATE_CONTEXT_ALIASES.get(expression) || expression
@@ -2282,7 +2285,12 @@ function parseBraceExp(exp) {
 				}
 				const statement = encodeReservedTemplateContextIdentifier(exp.slice(i + 2, closeIndex).trim())
 				if (statement) {
-					parts.push(hasTernaryPattern(statement) ? `(${statement})` : statement)
+					// A single binding preserves its type. In a mixed value each
+					// expression is evaluated before string concatenation.
+					const mixed = i > 0 || closeIndex + 2 < exp.length
+					if (i === 0 && exp.startsWith('{{', closeIndex + 2)) parts.push("''")
+					const group = mixed ? !simpleBindingPattern.test(statement) : hasTernaryPattern(statement)
+					parts.push(group ? `(${statement})` : statement)
 				}
 				i = closeIndex + 2
 				staticStart = i

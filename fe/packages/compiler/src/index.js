@@ -103,6 +103,7 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 									ctx.dependencyGraph = new DependencyGraph(ctx.storeInfo.dependencyGraph)
 									ctx.resourceIgnoredPaths = [
 										getTargetPath(),
+										targetPath,
 										path.resolve(targetPath, useAppIdDir ? getAppId() : '.'),
 										seedPath,
 									].filter(directory => directory && path.resolve(directory) !== path.resolve(getWorkPath()))
@@ -117,7 +118,7 @@ async function runBuild(targetPath, workPath, useAppIdDir = true, options = {}) 
 							...(shouldPrepareConfig ? [{
 								title: '编译配置信息',
 								task: (ctx) => {
-									compileConfig(ctx.dependencyGraph, { ignoredPaths: ctx.resourceIgnoredPaths })
+									ctx.storeInfo.imageAssets = compileConfig(ctx.dependencyGraph, { ignoredPaths: ctx.resourceIgnoredPaths })
 								},
 							}] : []),
 						],

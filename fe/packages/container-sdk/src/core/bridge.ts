@@ -268,6 +268,7 @@ export class Bridge {
 				baseUrl: this.parent?.getResourceBaseUrl?.() ?? '/',
 				resourceUrls: this.parent?.appInfo?.resourceUrls,
 				resourceContents: this.parent?.appInfo?.resourceContents,
+				imageAssets: this.parent?.appConfig?.imageAssets,
 			},
 		})
 

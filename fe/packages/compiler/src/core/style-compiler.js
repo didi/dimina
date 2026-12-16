@@ -61,7 +61,7 @@ function loadSass() {
 if (!isMainThread) {
 	parentPort.on('message', async ({ pages, storeInfo, sourcemap }) => {
 		try {
-			resetAssetCache()
+			resetAssetCache(storeInfo.imageAssets)
 			clearStyleCaches()
 			resetStoreInfo(storeInfo)
 

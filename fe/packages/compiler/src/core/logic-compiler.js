@@ -42,7 +42,7 @@ function readLogicContent(modulePath) {
 if (!isMainThread) {
 	parentPort.on('message', async ({ pages, storeInfo, sourcemap, sourcemapTargetPath: targetPath, compatibilityReport }) => {
 		try {
-			resetAssetCache()
+			resetAssetCache(storeInfo.imageAssets)
 			resetCompatibilityDiagnostics()
 			clearLogicCaches()
 			if (compatibilityReport) collectCompatibilityReferences()

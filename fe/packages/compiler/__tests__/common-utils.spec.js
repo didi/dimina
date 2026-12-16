@@ -156,7 +156,7 @@ describe('collectAssets', () => {
 		expect(fs.existsSync(path.join(secondTarget, 'main/static', second.split('/').pop()))).toBe(true)
 	})
 
-	it('copies one asset directory group only once per build target', () => {
+	it('copies only the requested images once per build target', () => {
 		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'compiler-assets-'))
 		const workPath = path.join(tempDir, 'project')
 		const targetPath = path.join(tempDir, 'output')
@@ -167,6 +167,8 @@ describe('collectAssets', () => {
 		const copySpy = vi.spyOn(fs, 'copyFileSync')
 
 		collectAssets(workPath, '/pages/detail/index', './images/first.png', targetPath, 'test-app')
+		expect(copySpy).toHaveBeenCalledTimes(1)
+		collectAssets(workPath, '/pages/detail/index', './images/first.png?v=2', targetPath, 'test-app')
 		collectAssets(workPath, '/pages/detail/index', './images/second.png', targetPath, 'test-app')
 
 		expect(copySpy).toHaveBeenCalledTimes(2)

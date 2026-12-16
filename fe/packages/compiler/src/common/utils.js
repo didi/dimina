@@ -45,8 +45,8 @@ function getAbsolutePath(workPath, pagePath, src) {
 	return path.resolve(workPath, relativePath, src)
 }
 
-const assetsMap = {}
-const copiedAssetGroups = new Set()
+const assetsMap = new Map()
+let preparedImages
 const collectableImageAssetPattern = /\.(?:png|jpe?g|gif|svg|webp|heic|heif)$/i
 
 function splitAssetReference(src) {
@@ -56,11 +56,9 @@ function splitAssetReference(src) {
 		: { sourcePath: src.slice(0, suffixIndex), suffix: src.slice(suffixIndex) }
 }
 
-function resetAssetCache() {
-	for (const assetPath of Object.keys(assetsMap)) {
-		delete assetsMap[assetPath]
-	}
-	copiedAssetGroups.clear()
+function resetAssetCache(imageAssets) {
+	preparedImages = imageAssets
+	assetsMap.clear()
 }
 
 function isCollectableImageAsset(src) {
@@ -96,9 +94,23 @@ function resolveAssetSourcePath(workPath, pagePath, reference) {
 	return path.resolve(projectRoot, src.replace(/^(?:\.\.[/\\])+/, ''))
 }
 
-/**
- * 将静态资源存储到 static 文件夹
- */
+const utf8 = new TextEncoder()
+function copyImageAsset(source, targetPath) {
+	const cacheKey = `${path.resolve(targetPath)}\0${source}`
+	const cached = assetsMap.get(cacheKey)
+	if (cached) return cached
+	const dir = path.dirname(source).split(path.sep).join('/')
+	let filename = `${uuid(dir)}_${path.basename(source)}`
+	// Keep the extension and a unique file identity within the filesystem's
+	// 255-byte component limit, including multi-byte source names.
+	if (utf8.encode(filename).length > 255) filename = `${uuid(source)}${path.extname(source)}`
+	const output = path.join(targetPath, 'main/static', filename)
+	fs.mkdirSync(path.dirname(output), { recursive: true })
+	fs.copyFileSync(source, output, fs.constants?.COPYFILE_FICLONE || 0)
+	assetsMap.set(cacheKey, filename)
+	return filename
+}
+
 function collectAssets(workPath, pagePath, src, targetPath, appId) {
 	if (src.startsWith('http') || src.startsWith('//')) {
 		// TODO: 处理网络地址的资源，提取地址后加入 dns-fetch
@@ -112,45 +124,16 @@ function collectAssets(workPath, pagePath, src, targetPath, appId) {
 
 	const { sourcePath, suffix } = splitAssetReference(src)
 	const absolutePath = resolveAssetSourcePath(workPath, pagePath, sourcePath)
-	// 同一源文件可以被并发发布到不同目录；缓存必须包含目标目录，不能只按源路径复用。
-	const cacheKey = `${path.resolve(targetPath)}\0${absolutePath}`
-
-	if (assetsMap[cacheKey]) {
-		return `${assetsMap[cacheKey]}${suffix}`
+	// An incremental build may have seeded the output with an older copy.
+	// Only reuse files that this build's config pass or this worker copied.
+	const relative = path.relative(workPath, absolutePath).split(path.sep).join('/')
+	let filename = preparedImages?.[relative]
+	if (!filename) {
+		if (!isPathInside(path.resolve(workPath), absolutePath) || !fs.existsSync(absolutePath)
+			|| !(fs.lstatSync ?? fs.statSync)(absolutePath).isFile()) return src
+		filename = copyImageAsset(absolutePath, targetPath)
 	}
-
-	try {
-		// 复制将文件夹下所有同类型的资源文件并加上前缀
-		const ext = path.extname(sourcePath)
-		const dirPath = absolutePath.split(path.sep).slice(0, -1).join('/')
-		const prefix = uuid(dirPath)
-
-		const targetStatic = `${targetPath}/main/static`
-		if (!fs.existsSync(targetStatic)) {
-			fs.mkdirSync(targetStatic, { recursive: true })
-		}
-
-		const groupKey = `${path.resolve(targetPath)}\0${dirPath}\0${ext}`
-		if (!copiedAssetGroups.has(groupKey)) {
-			for (const file of getFilesWithExtension(dirPath, ext)) {
-				const sourceFile = path.resolve(dirPath, file)
-				fs.copyFileSync(sourceFile, `${targetStatic}/${prefix}_${file}`, fs.constants?.COPYFILE_FICLONE || 0)
-				assetsMap[`${path.resolve(targetPath)}\0${sourceFile}`]
-					= `/${appId}/main/static/${prefix}_${file}`
-			}
-			copiedAssetGroups.add(groupKey)
-		}
-	}
-	catch (error) {
-		console.log(error)
-	}
-	return assetsMap[cacheKey] ? `${assetsMap[cacheKey]}${suffix}` : src
-}
-
-function getFilesWithExtension(directory, extension) {
-	const files = fs.readdirSync(directory)
-	const filteredFiles = files.filter(file => path.extname(file) === extension)
-	return filteredFiles
+	return `/${appId}/main/static/${filename}${suffix}`
 }
 
 function filterFilesByRegex(directoryPath, regex) {
@@ -264,6 +247,7 @@ const miniProgramBuiltinTags = new Set([
 export {
 	artCode,
 	collectAssets,
+	copyImageAsset,
 	filterFilesByRegex,
 	getAbsolutePath,
 	hasCompileInfo,

@@ -1,0 +1,4 @@
+<image wx:for="{{items}}" wx:key="id" class="kind" src=" resources/kind/{{item.id}}.svg " />
+<image id="joined" src="{{dir}}{{name}}.svg?v=2#icon" />
+<image id="bound" rendering-mode="img" src="{{src}}" />
+<include src="../shared/icon.wxml" />

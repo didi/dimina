@@ -122,6 +122,7 @@ interface AppConfigApp {
 
 export interface MiniAppConfig {
 	app: AppConfigApp
+	imageAssets?: Record<string, string>
 	modules: Record<string, PageConfig>
 }
 
@@ -3760,13 +3761,13 @@ export class MiniApp {
 		input.click()
 	}
 
-	getImageInfo(opts: ApiCallbackOptions & { src?: string }): void {
+	getImageInfo(opts: ApiCallbackOptions & { src?: string }, callerBridge?: Bridge): void {
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks(opts)
 		if (!opts.src) {
 			const result = { errMsg: 'getImageInfo:fail src is required' }
 			onFail?.(result); onComplete?.(result); return
 		}
-		void this._resolveMediaObjectUrl(opts.src).then((src) => {
+		void this._resolveMediaObjectUrl(opts.src, callerBridge?.opts.pagePath).then((src) => {
 			const image = new Image()
 			image.onload = () => {
 				const pathname = opts.src!.split('?')[0]
@@ -3792,13 +3793,13 @@ export class MiniApp {
 		})
 	}
 
-	getVideoInfo(opts: ApiCallbackOptions & { src?: string }): void {
+	getVideoInfo(opts: ApiCallbackOptions & { src?: string }, callerBridge?: Bridge): void {
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks(opts)
 		if (!opts.src) {
 			const result = { errMsg: 'getVideoInfo:fail src is required' }
 			onFail?.(result); onComplete?.(result); return
 		}
-		void this._resolveMediaObjectUrl(opts.src).then((src) => {
+		void this._resolveMediaObjectUrl(opts.src, callerBridge?.opts.pagePath).then((src) => {
 			const video = document.createElement('video')
 			video.preload = 'metadata'
 			video.onloadedmetadata = async () => {
@@ -3838,7 +3839,7 @@ export class MiniApp {
 	previewMedia(opts: ApiCallbackOptions & {
 		sources?: Array<{ url?: string, type?: 'image' | 'video', poster?: string }>
 		current?: number
-	}): void {
+	}, callerBridge?: Bridge): void {
 		const { onSuccess, onFail, onComplete } = this._createApiCallbacks(opts)
 		const sources = (opts.sources ?? []).filter(source => source.url)
 		if (sources.length === 0) {
@@ -3846,6 +3847,7 @@ export class MiniApp {
 			onFail?.(result); onComplete?.(result); return
 		}
 		this._mediaPreviewEl?.remove()
+		const ownerPath = callerBridge?.opts.pagePath ?? (this.appConfig?.imageAssets && this.getCurrentPagePath())
 		let current = Math.max(0, Math.min(opts.current ?? 0, sources.length - 1))
 		const overlay = document.createElement('div')
 		overlay.style.cssText = 'position:absolute;inset:0;z-index:10000;background:#000;display:flex;align-items:center;justify-content:center;'
@@ -3862,14 +3864,14 @@ export class MiniApp {
 			content.textContent = ''
 			const source = sources[current]
 			try {
-				const url = await this._resolveMediaObjectUrl(source.url!)
+				const url = await this._resolveMediaObjectUrl(source.url!, ownerPath)
 				if (renderIndex !== current) return
 				const media = source.type === 'video' ? document.createElement('video') : document.createElement('img')
 				media.style.cssText = 'max-width:100%;max-height:100%;object-fit:contain;'
 				if (media instanceof HTMLVideoElement) {
 					media.controls = true
 					media.autoplay = true
-					media.poster = source.poster ? await this._resolveMediaObjectUrl(source.poster) : ''
+					media.poster = source.poster ? await this._resolveMediaObjectUrl(source.poster, ownerPath) : ''
 				}
 				if (renderIndex !== current) return
 				media.src = url
@@ -4018,13 +4020,16 @@ export class MiniApp {
 		settle(false, 'scope is not supported on Web')
 	}
 
-	private _resolveMediaUrl(source: string): string {
+	private _resolveMediaUrl(source: string, ownerPath?: string): string {
 		const base = new URL(this.getResourceBaseUrl(), window.location.origin)
-		const resolveAsset = createPackageAssetResolver(this.appId, base.href)
-		return new URL(resolveAsset?.(source) ?? source, base).href
+		const images = this.appConfig?.imageAssets
+		const resolveAsset = createPackageAssetResolver(this.appId, base.href, images)
+		// During onHide, the new page is already at the top of the stack.
+		const resolved = resolveAsset?.(source, ownerPath ?? (images && this.getCurrentPagePath()))
+		return new URL(resolved ?? source, base).href
 	}
 
-	private async _resolveMediaObjectUrl(source: string): Promise<string> {
+	private async _resolveMediaObjectUrl(source: string, ownerPath?: string): Promise<string> {
 		const virtualFilePrefix = this.appInfo.virtualFilePrefix
 		const virtualUserPrefix = `${virtualFilePrefix}usr/`
 		if (source.startsWith(virtualUserPrefix)) {
@@ -4036,7 +4041,7 @@ export class MiniApp {
 		if (source.startsWith(virtualFilePrefix)) {
 			throw new Error(`temporary virtual file is not available on Web: ${source}`)
 		}
-		return this._resolveMediaUrl(source)
+		return this._resolveMediaUrl(source, ownerPath)
 	}
 
 	/**

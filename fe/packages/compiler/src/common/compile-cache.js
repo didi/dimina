@@ -5,7 +5,7 @@ import process from 'node:process'
 import { getCompileStagesForFiles } from './compile-stages.js'
 import { DependencyGraph } from './dependency-graph.js'
 
-const COMPILE_CACHE_VERSION = 2
+const COMPILE_CACHE_VERSION = 3
 
 function getProjectFileManifest(workPath) {
 	const files = []
@@ -200,7 +200,8 @@ function createCachedAppBuildPlan({ cacheEntry, workPath, publishedPath }) {
 	const affectedEntries = [...new Set(
 		changedFilePaths.flatMap(filePath => dependencyGraph.getAffectedEntries(filePath)),
 	)].sort()
-	if (affectedEntries.length === 0) {
+	const prepareConfig = changedFilePaths.some(filePath => dependencyGraph.getFileKinds(filePath).includes('config'))
+	if (!affectedEntries.length && !prepareConfig) {
 		return {
 			mode: 'skip',
 			reason: 'no-affected-entry',
@@ -218,7 +219,7 @@ function createCachedAppBuildPlan({ cacheEntry, workPath, publishedPath }) {
 			stages,
 			seedPath: publishedPath,
 			dependencyGraph: hydratedDependencyGraph,
-			prepareConfig: changedFilePaths.some(filePath => dependencyGraph.getFileKinds(filePath).includes('config')),
+			prepareConfig,
 			prepareNpm: changedFilePaths.some(isNpmPackageFile),
 		},
 	}

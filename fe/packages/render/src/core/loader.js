@@ -137,7 +137,12 @@ class Loader {
 
 		if (this.pendingLoad !== load) return false
 		this.pendingLoad = null
-		this.readyPage = { bridgeId, pagePath, resourceLoadId, styles: load.styles, resolveAsset }
+		this.readyPage = {
+			bridgeId, pagePath, resourceLoadId, styles: load.styles,
+			// Dynamic image lookup is also needed on root deployments, where
+			// stylesheets can still be loaded directly by the browser.
+			resolveAsset: opts.imageAssets ? createPackageAssetResolver(appId, packageBase, opts.imageAssets) : resolveAsset,
+		}
 		this.reportResourceLoaded({ bridgeId, resourceLoadId })
 		return true
 	}
