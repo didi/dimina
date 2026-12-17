@@ -4,6 +4,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { modDefine, modRequire } from '@dimina/common'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { formatLogicModule } from '../../compiler/src/core/sourcemap.js'
 
 describe('compiled page lifecycle with repeated real components', () => {
 	const pagePath = 'pages/real-lifecycle/index'
@@ -23,12 +24,6 @@ describe('compiled page lifecycle with repeated real components', () => {
 		const fullPath = path.join(projectDir, filePath)
 		fs.mkdirSync(path.dirname(fullPath), { recursive: true })
 		fs.writeFileSync(fullPath, content)
-	}
-
-	function evaluateLogicModule(module) {
-		vm.runInThisContext(module.code, {
-			filename: path.join(projectDir, `${module.path.replace(/^\//, '')}.js`),
-		})
 	}
 
 	beforeEach(() => {
@@ -63,7 +58,6 @@ describe('compiled page lifecycle with repeated real components', () => {
 		delete globalThis.__realComponentLifecycleLogs
 		delete globalThis.__realComponentPropertyLogs
 		delete globalThis.__realRelationLogs
-		delete globalThis.__extraInfo
 		delete globalThis.modDefine
 		delete globalThis.modRequire
 		delete globalThis.Module
@@ -259,15 +253,15 @@ describe('compiled page lifecycle with repeated real components', () => {
 		globalThis.modRequire = modRequire
 		globalThis.Module = window.Module
 		renderRuntime.installVueRuntimeHelpers(globalThis)
+		vm.runInThisContext(logicModules.map(formatLogicModule).join(''))
+		modRequire(pagePath)
+		for (const modulePath of [componentPath, nestedPath, relationParentPath, pagePath]) {
+			expect(serviceLoader.getModuleByPath(modulePath), `missing registered logic module ${modulePath}`).toBeDefined()
+		}
 		vm.runInThisContext(compiledView, {
 			filename: path.join(outputDir, 'main/pages_real-lifecycle_index.js'),
 		})
 
-		for (const modulePath of [componentPath, nestedPath, relationParentPath, pagePath]) {
-			const module = logicModules.find(candidate => candidate.path === modulePath)
-			expect(module, `missing compiled logic module ${modulePath}`).toBeDefined()
-			evaluateLogicModule(module)
-		}
 		const bridgeId = 'bridge-real-lifecycle'
 		const filename = pagePath.replaceAll('/', '_')
 		await expect(renderLoader.loadResource({

@@ -28,6 +28,7 @@ class Service {
 
 	init() {
 		this.message.on('loadResource', (msg) => {
+			if (loader.deferLoad(msg)) return
 			const { appId, bridgeId, pagePath, root = '.', baseUrl = '/', hostEnv: hostEnvSnapshot, query, resourceLoadId, runtimeType, scene, referrerInfo, resourceUrls, resourceContents } = msg
 			fonts.beginPage(bridgeId)
 			fonts.supported = runtimeType !== 'game'
@@ -129,7 +130,9 @@ class Service {
 			})
 		})
 
-		this.message.on('resourceLoadFailed', ({ bridgeId, pagePath, eventChannelId, errors = [] }) => {
+		this.message.on('resourceLoadFailed', (msg) => {
+			loader.cancelRegistration(msg)
+			const { bridgeId, pagePath, eventChannelId, errors = [] } = msg
 			takeOpenerEventChannel(eventChannelId)
 			fonts.removePage(bridgeId)
 			router.cancelTabSwitch(bridgeId)
@@ -186,6 +189,7 @@ class Service {
 			page?.sendInitialData()
 		}
 		this.message.on('resourceLoaded', (msg) => {
+			loader.finishRegistration(msg)
 			const openerEventChannel = takeOpenerEventChannel(msg.eventChannelId)
 			const prepared = fonts.preparePage(msg.bridgeId)
 			const page = fonts.pages.get(msg.bridgeId)
@@ -252,6 +256,7 @@ class Service {
 		})
 
 		this.message.on('pageUnload', (msg) => {
+			loader.cancelRegistration(msg)
 			takeOpenerEventChannel(msg.eventChannelId)
 			fonts.removePage(msg.bridgeId)
 			// 页面销毁时执行

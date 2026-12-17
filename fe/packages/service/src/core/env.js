@@ -1,4 +1,4 @@
-import { modDefine, modRequire } from '@dimina/common'
+import { getCurrentModuleInfo, modDefine, modRequire } from '@dimina/common'
 import { installDebug } from './debug'
 import { registerBehavior } from './definition-filter'
 import globalApi, { registerEnumerableApiNames } from '../api'
@@ -56,13 +56,9 @@ class Env {
 			runtime.createApp()
 		}
 
-		globalThis.Page = (moduleInfo) => {
-			loader.createModule(moduleInfo, globalThis.__extraInfo, PageModule.type)
-		}
-
-		globalThis.Component = (moduleInfo) => {
-			loader.createModule(moduleInfo, globalThis.__extraInfo, ComponentModule.type)
-		}
+		const readLegacyInfo = () => globalThis.__extraInfo
+		globalThis.Page = definition => loader.createModule(definition, getCurrentModuleInfo(readLegacyInfo), PageModule.type)
+		globalThis.Component = definition => loader.createModule(definition, getCurrentModuleInfo(readLegacyInfo), ComponentModule.type)
 
 		/**
 		 * https://developers.weixin.qq.com/miniprogram/dev/reference/api/Behavior.html

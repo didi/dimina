@@ -1,5 +1,5 @@
 // 从 core/amd 导入
-export { hasModule, modDefine, modRequire, onModuleRollback, withModuleErrorHandler } from './core/amd'
+export { getCurrentModuleInfo, getModuleInfo, hasModule, hasModuleUpdate, modDefine, modRequire, onModuleRollback, withModuleErrorHandler } from './core/amd'
 
 // 从 core/callback 导入
 export { default as callback } from './core/callback'

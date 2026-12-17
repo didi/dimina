@@ -93,43 +93,38 @@ describe('mergeSourcemap', () => {
 		expect(mappings.find(m => m.originalLine === 2).generatedLine).toBe(3)
 	})
 
-	it('带 extraInfoCode 的模块 — 行号偏移正确', () => {
+	it('注册元数据位于工厂函数之后，不占用业务源码行', () => {
 		const code = 'var x = 42;\n'
 		const map = makeSimpleSourcemap('/src/page.js', code)
-		const extraInfoCode = 'globalThis.__extraInfo = {"page":true};\n'
 
 		const { bundleCode, sourcemap } = mergeSourcemap([
-			{ path: 'pages/index', code, map, extraInfoCode },
+			{ path: 'pages/index', code, map, meta: { usingComponents: {} } },
 		])
 
-		// line1=modDefine header, line2=extraInfoCode, line3=var x, line4=});
 		expect(getLine(bundleCode, 1)).toContain('modDefine(')
-		expect(getLine(bundleCode, 2)).toContain('__extraInfo')
-		expect(getLine(bundleCode, 3)).toBe('var x = 42;')
-		expect(getLine(bundleCode, 4)).toBe('});')
+		expect(getLine(bundleCode, 2)).toBe('var x = 42;')
+		expect(getLine(bundleCode, 3)).toBe('}, {"usingComponents":{}});')
 
 		const mappings = collectMappings(sourcemap)
-		// code line 1 应映射到 bundle line 3（跳过 header + extraInfoCode）
-		expect(mappings.find(m => m.originalLine === 1).generatedLine).toBe(3)
+		expect(mappings.find(m => m.originalLine === 1).generatedLine).toBe(2)
 	})
 
-	it('带多行 extraInfoCode — 行号偏移正确', () => {
+	it('元数据中的换行不影响多行源码映射', () => {
 		const code = 'console.log("hello");\nconsole.log("world");\n'
 		const map = makeSimpleSourcemap('/src/page.js', code)
-		const extraInfoCode = 'globalThis.__extraInfo = {\n  "components": {}\n};\n'
 
 		const { bundleCode, sourcemap } = mergeSourcemap([
-			{ path: 'pages/index', code, map, extraInfoCode },
+			{ path: 'pages/index', code, map, meta: { pureDataPattern: 'a\nb' } },
 		])
 
-		// line1=modDefine, line2-4=extraInfoCode(3 lines), line5=hello, line6=world, line7=});
 		expect(getLine(bundleCode, 1)).toContain('modDefine(')
-		expect(getLine(bundleCode, 5)).toBe('console.log("hello");')
-		expect(getLine(bundleCode, 6)).toBe('console.log("world");')
+		expect(getLine(bundleCode, 2)).toBe('console.log("hello");')
+		expect(getLine(bundleCode, 3)).toBe('console.log("world");')
+		expect(getLine(bundleCode, 4)).toContain('a\\nb')
 
 		const mappings = collectMappings(sourcemap)
-		expect(mappings.find(m => m.originalLine === 1).generatedLine).toBe(5)
-		expect(mappings.find(m => m.originalLine === 2).generatedLine).toBe(6)
+		expect(mappings.find(m => m.originalLine === 1).generatedLine).toBe(2)
+		expect(mappings.find(m => m.originalLine === 2).generatedLine).toBe(3)
 	})
 
 	it('多模块 — 第二个模块行号偏移正确', () => {
@@ -159,25 +154,25 @@ describe('mergeSourcemap', () => {
 		expect(mod2Mappings.find(m => m.originalLine === 2).generatedLine).toBe(6)
 	})
 
-	it('多模块 + extraInfoCode 组合', () => {
+	it('多模块分别携带独立的注册元数据', () => {
 		const code1 = 'var a = 1;\n'
 		const map1 = makeSimpleSourcemap('/src/mod1.js', code1)
 		const code2 = 'var b = 2;\n'
 		const map2 = makeSimpleSourcemap('/src/mod2.js', code2)
 
 		const { bundleCode, sourcemap } = mergeSourcemap([
-			{ path: 'mod1', code: code1, map: map1, extraInfoCode: 'globalThis.__e1 = {};\n' },
-			{ path: 'mod2', code: code2, map: map2, extraInfoCode: 'globalThis.__e2 = {};\n' },
+			{ path: 'mod1', code: code1, map: map1, meta: { component: true } },
+			{ path: 'mod2', code: code2, map: map2, meta: {} },
 		])
 
-		// mod1: line1=header, line2=extra, line3=var a, line4=});
-		// mod2: line5=header, line6=extra, line7=var b, line8=});
-		expect(getLine(bundleCode, 3)).toBe('var a = 1;')
-		expect(getLine(bundleCode, 7)).toBe('var b = 2;')
+		expect(getLine(bundleCode, 2)).toBe('var a = 1;')
+		expect(getLine(bundleCode, 3)).toBe('}, {"component":true});')
+		expect(getLine(bundleCode, 5)).toBe('var b = 2;')
+		expect(getLine(bundleCode, 6)).toBe('}, {});')
 
 		const mappings = collectMappings(sourcemap)
-		expect(mappings.find(m => m.source === '/src/mod1.js' && m.originalLine === 1).generatedLine).toBe(3)
-		expect(mappings.find(m => m.source === '/src/mod2.js' && m.originalLine === 1).generatedLine).toBe(7)
+		expect(mappings.find(m => m.source === '/src/mod1.js' && m.originalLine === 1).generatedLine).toBe(2)
+		expect(mappings.find(m => m.source === '/src/mod2.js' && m.originalLine === 1).generatedLine).toBe(5)
 	})
 
 	it('无 sourcemap 的模块不产生映射', () => {

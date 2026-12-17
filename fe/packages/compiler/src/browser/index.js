@@ -6,6 +6,7 @@ import { resetAssetCache } from '../common/utils.js'
 import { compileML } from '../core/view-compiler.js'
 import { compileSS } from '../core/style-compiler.js'
 import { compileJS } from '../core/logic-compiler.js'
+import { formatLogicModule } from '../core/sourcemap.js'
 import compileConfig from '../core/config-compiler.js'
 
 let initialization
@@ -26,7 +27,7 @@ export async function compile(files, { appId = 'generated-app', name = '我的�
 	const stylePages = [{ path: 'app', id: getAppStyleScopeId() }, ...pages.mainPages]
 	await compileSS(stylePages, null, { completedTasks: 0 })
 	const logic = await compileJS(pages.mainPages, null, null, { completedTasks: 0 })
-	fs.writeFileSync('/output/main/logic.js', logic.map(module => `modDefine(${JSON.stringify(module.path)}, function(require, module, exports) {\n${module.code}\n});`).join('\n'))
+	fs.writeFileSync('/output/main/logic.js', logic.map(formatLogicModule).join(''))
 	compileConfig()
 	return outputFiles()
 }

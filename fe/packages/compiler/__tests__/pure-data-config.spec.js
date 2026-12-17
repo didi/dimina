@@ -3,8 +3,10 @@ import os from 'node:os'
 import path from 'node:path'
 import vm from 'node:vm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { getCurrentModuleInfo, modDefine, modRequire } from '../../common/src/core/amd.js'
 import { getComponent, getPages, storeInfo } from '../src/env.js'
 import { compileJS } from '../src/core/logic-compiler.js'
+import { formatLogicModule } from '../src/core/sourcemap.js'
 
 describe('JSON pureDataPattern compilation', () => {
 	let tempDir
@@ -42,15 +44,21 @@ describe('JSON pureDataPattern compilation', () => {
 		const main = await compileJS(pages.mainPages, null, null, { completedTasks: 0 })
 		const sub = await compileJS(Object.values(pages.subPages)[0].info, 'sub', main, { completedTasks: 0 })
 		const output = [...main, ...sub]
+		const registrations = new Map()
+		vm.runInNewContext(output.map(formatLogicModule).join(''), {
+			modDefine,
+			Component() {
+				const { path, pureDataPattern } = getCurrentModuleInfo()
+				registrations.set(path, pureDataPattern)
+			},
+		})
 		for (const [id, pattern] of [
 			['pages/home', '^main_'],
 			['/components/card', '^private_'],
 			['sub/details', '^sub_'],
 		]) {
-			const source = output.find(module => module.path === id)
-			const sandbox = { Component() {} }
-			vm.runInNewContext(source.code, sandbox)
-			expect(sandbox.__extraInfo.pureDataPattern).toBe(pattern)
+			modRequire(id)
+			expect(registrations.get(id)).toBe(pattern)
 		}
 	})
 })

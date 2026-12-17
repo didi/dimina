@@ -1,4 +1,4 @@
-import { hasModule, isWebWorker, modRequire, onModuleRollback, withModuleErrorHandler } from '@dimina/common'
+import { getModuleInfo, hasModule, hasModuleUpdate, isWebWorker, modRequire, onModuleRollback, withModuleErrorHandler } from '@dimina/common'
 import { disposeCanvasNodes, installMiniGameGlobals } from '../api/core/ui/canvas/canvas-node'
 import { AppModule } from '../instance/app/app-module'
 import { ComponentModule } from '../instance/component/component-module'
@@ -32,6 +32,39 @@ function describeModuleError(error) {
 class Loader {
 	constructor() {
 		this.staticModules = {}
+		this.deferredLoads = new Map()
+	}
+
+	// A Promise callback can register a page after its factory returns. Only
+	// one such load can own an unscoped Page() at a time. Normal synchronous
+	// entries never take this path.
+	deferLoad(request) {
+		if (!this.pendingPage) return false
+		this.deferredLoads.set(request.bridgeId, request)
+		return true
+	}
+
+	finishRegistration({ bridgeId, resourceLoadId }) {
+		const pending = this.pendingPage
+		if (!pending || pending.bridgeId !== bridgeId) return
+		if (resourceLoadId != null && resourceLoadId !== pending.resourceLoadId) return
+		this.pendingPage = undefined
+		if (!this.deferredLoads.size) return
+		Promise.resolve().then(() => {
+			for (const [id, body] of this.deferredLoads) {
+				if (this.pendingPage) break
+				this.deferredLoads.delete(id)
+				message.handleMsg({ type: 'loadResource', body })
+			}
+		})
+	}
+
+	cancelRegistration(request) {
+		const queued = this.deferredLoads.get(request.bridgeId)
+		if (request.resourceLoadId == null || queued?.resourceLoadId === request.resourceLoadId) {
+			this.deferredLoads.delete(request.bridgeId)
+		}
+		this.finishRegistration(request)
 	}
 
 	/**
@@ -91,6 +124,26 @@ class Loader {
 			modRequire('app')
 		}
 		modRequire(pagePath)
+		const info = getModuleInfo(pagePath) ?? (globalThis.__extraInfo?.path === pagePath ? globalThis.__extraInfo : undefined)
+		const page = this.staticModules[pagePath]
+		if (info && page?.extraInfo !== info) {
+			this.pendingPage = { info, bridgeId, resourceLoadId: opts.resourceLoadId }
+		}
+		else if (hasModuleUpdate()) {
+			this.refreshComponents(page?.usingComponents, new Set())
+		}
+	}
+
+	// A cached page factory does not require its children again. Only walk
+	// the registered graph if a bundle replaced an existing definition.
+	refreshComponents(usingComponents, seen) {
+		if (!usingComponents) return
+		for (const path of Object.values(usingComponents)) {
+			if (seen.has(path)) continue
+			seen.add(path)
+			if (hasModuleUpdate(path)) modRequire(path)
+			this.refreshComponents(this.staticModules[path]?.usingComponents, seen)
+		}
 	}
 
 	/**
@@ -110,8 +163,21 @@ class Loader {
 	 * @param {*} type {{type: string}} type
 	 */
 	createModule(moduleInfo, extraInfo, type) {
+		if (!extraInfo) {
+			const pending = this.pendingPage
+			if (!pending) throw new Error('Page or Component called outside a module registration')
+			try {
+				return this.createModule(moduleInfo, pending.info, type)
+			}
+			finally {
+				this.finishRegistration(pending)
+			}
+		}
 		const { path, usingComponents } = extraInfo
-		if (this.staticModules[path]) {
+		// Identical definitions keep their AMD record. A redefinition gets
+		// its own metadata even if only the page JSON or the factory changed.
+		const previous = this.staticModules[path]
+		if (previous?.extraInfo === extraInfo) {
 			return
 		}
 
@@ -121,6 +187,9 @@ class Loader {
 			}
 		}
 
+		// Page/Component preparation writes options and merged behavior
+		// fields. Keep the original require() export intact for later loads.
+		moduleInfo = { ...moduleInfo }
 		if (type === PageModule.type) {
 			const pageModule = new PageModule(moduleInfo, extraInfo)
 			this.staticModules[path] = pageModule
@@ -137,7 +206,9 @@ class Loader {
 		// dependencies remain cached and must keep their own registrations.
 		const registered = this.staticModules[path]
 		onModuleRollback(() => {
-			if (this.staticModules[path] === registered) delete this.staticModules[path]
+			if (this.staticModules[path] !== registered) return
+			if (previous) this.staticModules[path] = previous
+			else delete this.staticModules[path]
 		})
 	}
 

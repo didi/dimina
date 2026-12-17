@@ -1,11 +1,47 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hasModule, modDefine, modRequire } from '../src/core/amd'
+import { getCurrentModuleInfo, hasModule, modDefine, modRequire } from '../src/core/amd'
 
 // Contract checked against WebNode in the developer tool's bundled 2.25.3 WAService.js.
 describe('mini-program module loading', () => {
 	let prefix
 	beforeEach(() => { prefix = 'amd-' + crypto.randomUUID() + '/' })
 	afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+	it('restores registration metadata on return, caught errors and uncaught errors', () => {
+		const page = prefix + 'page'
+		const card = prefix + 'card'
+		const helper = prefix + 'helper'
+		modDefine(helper, () => {
+			expect(getCurrentModuleInfo()).toEqual({ path: page })
+		})
+		modDefine(card, () => {
+			expect(getCurrentModuleInfo()).toEqual({ path: card, component: true })
+			throw new Error('card failed')
+		}, { component: true })
+		modDefine(page, (require) => {
+			const info = getCurrentModuleInfo()
+			require(helper)
+			expect(getCurrentModuleInfo()).toBe(info)
+			expect(() => require(card)).toThrow('card failed')
+			expect(getCurrentModuleInfo()).toBe(info)
+			throw new Error('page failed')
+		}, {})
+		expect(() => modRequire(page)).toThrow('page failed')
+		expect(getCurrentModuleInfo()).toBeUndefined()
+	})
+
+	it('keeps imports cached until registration metadata changes', async () => {
+		const id = prefix + 'page'
+		const factory = (require, module) => { module.exports = getCurrentModuleInfo().usingComponents }
+		modDefine(id, factory, { usingComponents: { card: 'a' } })
+		const first = await modRequire.import(id)
+		expect(first.card).toBe('a')
+		modDefine(id, factory, { usingComponents: { card: 'a' } })
+		expect(await modRequire.import(id)).toBe(first)
+		modDefine(id, factory, { usingComponents: { card: 'b' } })
+		expect((await modRequire.import(id)).card).toBe('b')
+		expect(getCurrentModuleInfo()).toBeUndefined()
+	})
 
 	it('exposes partially initialized exports to circular dependencies', () => {
 		modDefine(prefix + 'a', (require, module, exports) => {

@@ -8,10 +8,8 @@ import { transform } from 'esbuild'
 import { collectCompatibilityReferences, getWxMemberName, resetCompatibilityDiagnostics, takeCompatibilityReferences, takeCompatibilityWarnings, warnUnsupportedWxApi } from '../common/compatibility.js'
 import { collectAssets, hasCompileInfo, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath } from '../common/utils.js'
 import { getAppConfigInfo, getAppId, getComponent, getContentByPath, getDependencyGraph, getNpmResolver, getTargetPath, getWorkPath, isMiniGame, resetStoreInfo, resolveAppAlias } from '../env.js'
-import { mergeSourcemap, remapSourcemap } from './sourcemap.js'
+import { formatLogicModule, mergeSourcemap, remapSourcemap } from './sourcemap.js'
 
-// 用于缓存已处理的模块
-const processedModules = new Set()
 const resolvedModuleIdCache = new Map()
 const jsAbsolutePathCache = new Map()
 const logicContentCache = new Map()
@@ -22,7 +20,6 @@ let sourcemapTargetPath = null
 let logicCacheEnabled = false
 
 function clearLogicCaches() {
-	processedModules.clear()
 	resolvedModuleIdCache.clear()
 	jsAbsolutePathCache.clear()
 	logicContentCache.clear()
@@ -154,9 +151,7 @@ async function writeCompileRes(compileRes, root) {
 	else {
 		let mergeCode = ''
 		if (compileRes.length > 0) {
-			const bundleSource = compileRes.map(module => (
-				`modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});\n`
-			)).join('')
+			const bundleSource = compileRes.map(formatLogicModule).join('')
 			try {
 				//TODO: 替换成 https://oxc.rs/docs/guide/usage/minifier.html
 				const { code: minifiedCode } = await transform(bundleSource, {
@@ -169,8 +164,7 @@ async function writeCompileRes(compileRes, root) {
 			}
 			catch {
 				const chunks = await Promise.all(compileRes.map(async (module) => {
-					const amdFormat = `modDefine('${module.path}', function(require, module, exports) {\n${module.code}\n});`
-					const { code: minifiedCode } = await transform(amdFormat, {
+					const { code: minifiedCode } = await transform(formatLogicModule(module), {
 						minify: true,
 						target: ['es2020'],
 						platform: 'neutral',
@@ -215,7 +209,7 @@ async function compileJS(pages, root, mainCompileRes, progress, options = {}) {
 		}
 
 		for (const page of pages) {
-			await buildJSByPath(root, page, compileRes, mainCompileRes, true, new Set(), false, state)
+			await buildJSByPath(root, page, compileRes, mainCompileRes, !page.game, new Set(), false, state)
 			progress.completedTasks++
 		}
 
@@ -235,7 +229,7 @@ async function compileJS(pages, root, mainCompileRes, progress, options = {}) {
 	}
 }
 
-async function buildJSByPath(packageName, module, compileRes, mainCompileRes, addExtra, activePaths = new Set(), putMain = false, state = null) {
+async function buildJSByPath(packageName, module, compileRes, mainCompileRes, isEntry, activePaths = new Set(), putMain = false, state = null) {
 	const currentPath = module.path
 
 	if (!currentPath) {
@@ -289,25 +283,21 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 	// 使用 MagicString 进行代码修改
 	const s = new MagicString(sourceCode)
 
-	// 构建 extraInfo 对象（使用 JSON 而不是 AST）
-	const extraInfo = {
-		path: module.path,
-		configuredStyleIsolation: module.configuredStyleIsolation,
-	}
+	const meta = { configuredStyleIsolation: module.configuredStyleIsolation }
+	if (isEntry) compileInfo.meta = meta
 	activePaths.add(currentPath)
 
 	// https://developers.weixin.qq.com/miniprogram/dev/framework/custom-component/
 	// 将 component 字段设为 true 可将这一组文件设为自定义组件
 	if (module.component) {
-		extraInfo.component = true
+		meta.component = true
 	}
 	if (typeof module.pureDataPattern === 'string') {
-		extraInfo.pureDataPattern = module.pureDataPattern
+		meta.pureDataPattern = module.pureDataPattern
 	}
 
 	if (module.usingComponents) {
 		const componentsObj = {}
-		const allSubPackages = getAppConfigInfo().subPackages
 		const graphDependencies = getDependencyGraph().getDirectDependencies(module.path, 'component')
 		const componentDependencies = graphDependencies.length > 0
 			? new Set(graphDependencies)
@@ -317,34 +307,17 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 			if (componentDependencies && !componentDependencies.has(path)) {
 				continue
 			}
-			let toMainSubPackage = true
-			if (packageName) {
-				// 如果依赖的组件不在当前的分包，则跳过该组件的编译逻辑，保证分包代码的独立性
-				// 考虑到路径可能是 'test/src' 这样的格式，使用前缀匹配而不是分割比较
-				const normalizedPath = path.startsWith('/') ? path.substring(1) : path
-
-				// 如果不属于任意分包则将逻辑移动到主包
-				for (const subPackage of allSubPackages) {
-					if (normalizedPath.startsWith(`${subPackage.root}/`)) {
-						toMainSubPackage = false
-						break
-					}
-				}
-			}
-			else {
-				toMainSubPackage = false
-			}
-
 			const componentModule = getComponent(path)
 			if (!componentModule) {
 				continue
 			}
 
-			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain || toMainSubPackage, state)
+			const toMain = packageName && mainCompileRes && !getSubpackageRoot(path)
+			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain || toMain, state)
 
 			componentsObj[name] = path
 		}
-		extraInfo.usingComponents = componentsObj
+		meta.usingComponents = componentsObj
 	}
 
 	if (module.componentGenerics) {
@@ -353,17 +326,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 			const componentModule = getComponent(genericDef.default)
 			if (!componentModule) continue
 			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain, state)
-		}
-	}
-
-	// 如果需要添加 extraInfo，在代码开头注入
-	if (addExtra) {
-		const extraInfoCode = `globalThis.__extraInfo = ${JSON.stringify(extraInfo)};\n`
-		if (enableSourcemap) {
-			// 存到 compileInfo，在 modDefine header 中注入，避免影响 sourcemap 行号
-			compileInfo.extraInfoCode = extraInfoCode
-		} else {
-			s.prepend(extraInfoCode)
 		}
 	}
 
@@ -380,7 +342,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 	// 收集需要修改的路径信息和依赖模块
 	const pathReplacements = []
 	const dynamicImports = []
-	const dependenciesToProcess = []
+	const dependenciesToProcess = new Set()
 	let hasEsmSyntax = false
 
 	walk(ast, {
@@ -405,9 +367,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 				if (target) {
 					dynamicImports.push({ node, id: target.id })
 					getDependencyGraph().addDependency(currentPath, target.id, 'logic')
-					if (target.shouldProcess && !processedModules.has(packageName + target.id)) {
-						dependenciesToProcess.push(target.id)
-					}
+					if (target.shouldProcess) dependenciesToProcess.add(target.id)
 					this.skip()
 					return
 				}
@@ -462,9 +422,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 								newValue: id,
 							})
 
-							if (!processedModules.has(packageName + id)) {
-								dependenciesToProcess.push(id)
-							}
+							dependenciesToProcess.add(id)
 						}
 					}
 				}
@@ -484,9 +442,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 							newValue: id,
 						})
 
-						if (!processedModules.has(packageName + id)) {
-							dependenciesToProcess.push(id)
-						}
+						dependenciesToProcess.add(id)
 					}
 				}
 			}
@@ -509,9 +465,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 							newValue: id,
 						})
 
-						if (!processedModules.has(packageName + id)) {
-							dependenciesToProcess.push(id)
-						}
+						dependenciesToProcess.add(id)
 					}
 				}
 			}
@@ -534,18 +488,20 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 							newValue: id,
 						})
 
-						if (!processedModules.has(packageName + id)) {
-							dependenciesToProcess.push(id)
-						}
+						dependenciesToProcess.add(id)
 					}
 				}
 			}
 		}
 	})
 
-	// 处理所有依赖模块（异步）
+	// A JS import may reach a component before its declaring page is visited.
+	// Compile it once with its JSON and nested components, regardless of order.
 	for (const depId of dependenciesToProcess) {
-		await buildJSByPath(packageName, { path: depId }, compileRes, mainCompileRes, false, activePaths, putMain, state)
+		if (state?.compiledPaths.has(depId)) continue
+		const component = getComponent(depId)
+		const toMain = component && packageName && mainCompileRes && !getSubpackageRoot(depId)
+		await buildJSByPath(packageName, component || { path: depId }, compileRes, mainCompileRes, !!component, activePaths, putMain || toMain, state)
 	}
 
 	// 反向遍历修改，避免位置偏移
@@ -600,12 +556,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 				if (statement.directive === undefined) break
 				directives.push(`${statement.expression.raw};`)
 			}
-			if (compileInfo.extraInfoCode) {
-				// In mapped bundles this line normally lives before module.code. Move
-				// it behind the directives so it does not disable strict mode.
-				directives.push(compileInfo.extraInfoCode.trimEnd())
-				delete compileInfo.extraInfoCode
-			}
 			esbuildOpts.banner = [...directives, `const ${importLoader} = require.import;`].join('\n')
 		}
 		/*
@@ -646,8 +596,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, ad
 		}
 	}
 	
-	// 将当前模块标记为已处理
-	processedModules.add(packageName + currentPath)
 	activePaths.delete(currentPath)
 }
 

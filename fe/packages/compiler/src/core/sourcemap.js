@@ -1,12 +1,17 @@
 import { SourceMapConsumer, SourceMapGenerator } from 'source-map-js'
 
-// 统一将模块包装为 modDefine 格式
+// Keep registration metadata outside the factory so directives, bindings and
+// source positions stay identical for all logic bundle formats.
 function wrapModDefine(module) {
 	const code = module.code.endsWith('\n') ? module.code : module.code + '\n'
-	const extraLine = module.extraInfoCode || ''
-	const header = `modDefine('${module.path}', function(require, module, exports) {\n${extraLine}`
-	const footer = '});\n'
+	const header = `modDefine(${JSON.stringify(module.path)}, function(require, module, exports) {\n`
+	const footer = module.meta ? `}, ${JSON.stringify(module.meta)});\n` : '});\n'
 	return { header, code, footer }
+}
+
+function formatLogicModule(module) {
+	const { header, code, footer } = wrapModDefine(module)
+	return header + code + footer
 }
 
 function appendSourceMap(smg, map, lineOffset, columnOffset) {
@@ -151,4 +156,4 @@ function remapSourcemap(nextMap, prevMap) {
 	return smg.toString()
 }
 
-export { concatSourcemap, createLineSourcemap, mergeSourcemap, remapSourcemap }
+export { concatSourcemap, createLineSourcemap, formatLogicModule, mergeSourcemap, remapSourcemap }

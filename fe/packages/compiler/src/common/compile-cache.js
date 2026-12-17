@@ -5,7 +5,7 @@ import process from 'node:process'
 import { getCompileStagesForFiles } from './compile-stages.js'
 import { DependencyGraph } from './dependency-graph.js'
 
-const COMPILE_CACHE_VERSION = 3
+const COMPILE_CACHE_VERSION = 4
 
 function getProjectFileManifest(workPath) {
 	const files = []

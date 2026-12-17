@@ -4,6 +4,7 @@ import path from 'node:path'
 import vm from 'node:vm'
 import { modDefine, modRequire } from '@dimina/common'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
+import { formatLogicModule } from '../../compiler/src/core/sourcemap.js'
 
 let project, output, previousTarget, previousUint8
 let storeInfo, getPages, compileML, compileJS, serviceEntry, renderEntry, service, serviceLoader, render, renderLoader
@@ -90,10 +91,12 @@ async function openPage(pagePath, bridgeId, componentPaths) {
 	globalThis.modRequire = modRequire
 	globalThis.Module = window.Module
 	render.installVueRuntimeHelpers(globalThis)
+	// The test shares one AMD registry between Service and Render. Load the
+	// logic entries before the view bundle defines the same module IDs.
+	vm.runInThisContext(logic.map(formatLogicModule).join(''))
+	modRequire(pagePath)
+	for (const id of componentPaths) expect(serviceLoader.getModuleByPath(id)).toBeDefined()
 	vm.runInThisContext(fs.readFileSync(path.join(output, 'main', pagePath.replaceAll('/', '_') + '.js'), 'utf8'))
-	for (const modulePath of [...componentPaths, pagePath]) {
-		vm.runInThisContext(logic.find(module => module.path === modulePath).code)
-	}
 	const filename = pagePath.replaceAll('/', '_')
 	await expect(renderLoader.loadResource({
 		bridgeId, appId: bridgeId, pagePath, root: 'main', baseUrl: '/',

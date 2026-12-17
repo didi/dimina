@@ -22,7 +22,12 @@ declare module '@dimina/service?url' {
 // 模块导出形状编译期未知，用 unknown，调用方按需收窄。
 declare module '@dimina/common' {
 	export function createPackageAssetResolver(appId: string, base: string, imageAssets?: Record<string, string>): ((source: string, ownerPath?: string) => string) | undefined
-	export function modDefine(id: string, factory: (...args: unknown[]) => unknown): void
+	export function modDefine(id: string, factory: (...args: unknown[]) => unknown, meta?: {
+		component?: boolean
+		usingComponents?: Record<string, string>
+		configuredStyleIsolation?: string | null
+		pureDataPattern?: string
+	}): void
 	export function modRequire<T = unknown>(
 		id: string,
 		callback?: (exports: T) => void,
@@ -65,7 +70,7 @@ interface ImportMeta {
 // vconsole.ts 挂出 window.__dimina_enable_vconsole__() 按需启用调试面板。
 // 本文件没有顶层 import/export，属全局脚本，Window 直接在此声明合并。
 interface Window {
-	modDefine: (id: string, factory: (...args: unknown[]) => unknown) => void
+	modDefine: typeof import('@dimina/common').modDefine
 	modRequire: (<T = unknown>(
 		id: string,
 		callback?: (exports: T) => void,

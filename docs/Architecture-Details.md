@@ -72,8 +72,22 @@ modDefine('app', function (require, module, exports) {
 
 modDefine('pages/index/index', function (require, module, exports) {
   Page({})
-})
+}, { usingComponents: { card: '/components/card' } })
 ```
+
+页面和组件通过第三个参数传递注册配置，路径取自模块 ID。普通依赖可以代入口调用 `Page()` 或 `Component()`。嵌套组件使用自己的配置，注册失败时回滚本次注册，保留已成功加载的独立组件。仅修改组件 JSON 后，再次打开已缓存的页面也会更新组件配置。
+
+建议在入口同步注册页面。页面入口通过 Promise 或包内动态导入委托注册时，须在宿主发回 `resourceLoaded` 前完成。Service 在此期间按顺序处理后续页面加载，注册完成、加载失败或页面卸载后释放该页面的注册上下文。
+
+先升级宿主运行时，再发布使用第三个参数的新编译产物。新运行时兼容通过 `globalThis.__extraInfo` 注册的旧包，允许主包和分包分批升级。
+
+如果旧编译器先把组件作为普通 JS 依赖打包，产物中会缺少组件配置。组件源码声明的局部 `globalThis` 也可能使旧包的注册代码失效。遇到这两种情况，需用新版 DMCC 重新编译包含该组件的包。例如，分包页面使用主包里的组件时，需要重新编译主包。
+
+| 宿主 | 升级方式 |
+| --- | --- |
+| Android、iOS、HarmonyOS | 更新 `shared/jssdk` 中的配置和压缩包，随宿主分发 JSSDK `1.0.109`（版本码 `110`）或更新版本。 |
+| Web | 更新 `@dimina/fe-container-sdk`，重新构建并部署站点，确保 Worker 加载新版 `service.js`。 |
+| 桌面端 | 重新构建 `desktop/frontend`，再打包桌面应用。可执行文件会嵌入 `frontend/dist` 里的运行时。 |
 
 #### 视图编译
 

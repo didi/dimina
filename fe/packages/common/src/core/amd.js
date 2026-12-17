@@ -1,6 +1,7 @@
-import { isFunction } from './utils'
+import { deepEqual, isFunction } from './utils'
 
 const JSModules = Object.create(null)
+const pendingUpdates = new Set()
 const MODULES_STATUS_UNLOAD = 1
 const MODULES_STATUS_LOADED = 2
 
@@ -26,17 +27,56 @@ function onModuleRollback(callback) {
 	if (currentFrame) (currentFrame.rollbacks ??= []).push(callback)
 }
 
-function modDefine(id, factory) {
+function getCurrentModuleInfo(readLegacyInfo) {
+	if (!currentFrame?.mod || currentFrame.info) return currentFrame?.info
+	// Legacy entries write their own ID before requiring a registration
+	// helper. Match an active ancestor, never a previously loaded sibling.
+	const legacy = readLegacyInfo?.()
+	for (let frame = currentFrame; frame?.mod; frame = frame.parent) {
+		if (frame.info) return frame.info
+		if (frame.id === legacy?.path) {
+			frame.info = legacy
+			return legacy
+		}
+	}
+}
+
+function resetModule(mod) {
+	mod.status = MODULES_STATUS_UNLOAD
+	mod.exports = undefined
+	// A cached side-effect helper would skip Page/Component on the next
+	// attempt. Independent entries keep their exports and registrations.
+	for (const helper of mod.registrationHelpers ?? []) {
+		helper.importResult = undefined
+		resetModule(helper)
+	}
+	mod.registrationHelpers = undefined
+}
+
+function modDefine(id, factory, meta) {
 	const previous = JSModules[id]
-	// WebNode keeps identical definitions cached, but replaces a changed factory.
-	if (previous?.factory && previous.factory.toString() === factory?.toString()) {
+	const info = meta && { ...meta, path: id }
+	// A JSON-only edit can change registration without changing the factory.
+	if (previous?.factory && previous.factory.toString() === factory?.toString()
+		&& (previous.info === info || deepEqual(previous.info, info))) {
 		return
 	}
-	JSModules[id] = { factory, status: MODULES_STATUS_UNLOAD, exports: undefined }
+	if (previous?.registrationHelpers) resetModule(previous)
+	if (previous && info) pendingUpdates.add(id)
+	else pendingUpdates.delete(id)
+	JSModules[id] = { factory, info, status: MODULES_STATUS_UNLOAD, exports: undefined }
 }
 
 function hasModule(id) {
 	return Object.prototype.hasOwnProperty.call(JSModules, id)
+}
+
+function getModuleInfo(id) {
+	return JSModules[id]?.info
+}
+
+function hasModuleUpdate(id) {
+	return id === undefined ? pendingUpdates.size > 0 : pendingUpdates.has(id)
 }
 
 function evaluateModule(id) {
@@ -45,26 +85,36 @@ function evaluateModule(id) {
 		throw new Error(`module ${id} not found`)
 	}
 	if (mod.status === MODULES_STATUS_UNLOAD) {
+		// An explicit require can retry a failed update. Cached consumers
+		// keep the last good registration until the next definition.
+		pendingUpdates.delete(id)
 		const module = { exports: {} }
 		// Circular requires must see the initial exports object before the factory runs.
 		mod.exports = module.exports
 		mod.status = MODULES_STATUS_LOADED
 		const parent = currentFrame
-		if (parent) currentFrame = {}
+		const frame = { id, mod, parent, info: mod.info }
+		currentFrame = frame
 		try {
 			const factory = mod.factory
 			const result = factory?.(modRequire, module, module.exports)
 			mod.exports = module.exports === undefined ? result : module.exports
+			// A helper can fail on its own or succeed before its caller fails.
+			// Propagate its undo actions only as far as the owning entry.
+			if (!frame.info && frame.rollbacks && parent?.mod) {
+				(parent.rollbacks ??= []).push(...frame.rollbacks)
+				parent.mod.registrationHelpers ??= []
+				parent.mod.registrationHelpers.push(mod)
+			}
 		}
 		catch (error) {
-			mod.status = MODULES_STATUS_UNLOAD
-			mod.exports = undefined
+			resetModule(mod)
 			if (parent) {
-				const source = currentFrame.failures?.get(error) ?? id
+				const source = frame.failures?.get(error) ?? id
 				parent.failures ??= new Map()
 				parent.failures.set(error, source)
-				for (const rollback of currentFrame.rollbacks ?? []) rollback()
 			}
+			for (const rollback of frame.rollbacks ?? []) rollback()
 			throw error
 		}
 		finally {
@@ -140,4 +190,4 @@ function importModule(id) {
 
 modRequire.import = importModule
 
-export { hasModule, modDefine, modRequire, onModuleRollback, withModuleErrorHandler }
+export { getCurrentModuleInfo, getModuleInfo, hasModule, hasModuleUpdate, modDefine, modRequire, onModuleRollback, withModuleErrorHandler }
