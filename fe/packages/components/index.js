@@ -1,5 +1,5 @@
 import { animationToStyle, getDataAttributes, toCamelCase } from '@dimina/common'
-import { hasInteractionEvent, triggerEvent, useInfo } from '@/common/events'
+import { hasEvent, hasInteractionEvent, triggerEvent, useInfo } from '@/common/events'
 import { inlineStyleDirective } from '@/common/inlineStyle'
 import { attachTouchEvents } from '@/common/touchGestures'
 import { deepToRaw, install, replaceExternalClassTokens } from '@/common/utils'
@@ -198,6 +198,7 @@ function mountCanvasGestures(el, vnode) {
 	if (!info || (!hasInteractionEvent(info) && !canvasDisableScroll(info.attrs))) {
 		return
 	}
+	el.classList.toggle('dd-canvas-touchmove', hasEvent(info, 'touchmove'))
 	const detach = attachTouchEvents(info, el, {
 		disableScroll: () => canvasDisableScroll(info.attrs),
 		getRelativeElement: () => el,
@@ -235,6 +236,7 @@ function updateCanvasGestures(el, vnode) {
 		mountCanvasGestures(el, vnode)
 		return
 	}
+	el.classList.toggle('dd-canvas-touchmove', hasEvent({ attrs }, 'touchmove'))
 	state.latestVNode = vnode
 	// 交互事件全部撤掉时也走同一条路：mountCanvasGestures 对没有交互事件的 canvas 不装手势。
 	if (!hasInteractionEvent({ attrs }) && !canvasDisableScroll(attrs)) {

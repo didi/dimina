@@ -5,6 +5,45 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('a draggable canvas receives horizontal movement without scrolling its parent (#447)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/charts/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+		contextOptions: { hasTouch: true },
+	}, async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const charts = frame.locator('#charts')
+		await charts.waitFor()
+		const box = await charts.boundingBox()
+		// Synthetic DOM touch events bypass Chromium's scroll handling.
+		const input = await page.context().newCDPSession(page)
+		async function drag(selector) {
+			const canvas = await frame.locator(selector).boundingBox()
+			const y = canvas.y + canvas.height / 2
+			for (let step = 0; step <= 8; step++) {
+				const x = box.x + box.width * (0.8 - step * 0.075)
+				await input.send('Input.dispatchTouchEvent', {
+					type: step === 0 ? 'touchStart' : 'touchMove',
+					touchPoints: [{ x, y }],
+				})
+			}
+			await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+		}
+		await drag('#second')
+		const result = frame.locator('#result').filter({ hasText: ':' })
+		const [id, distance] = (await result.textContent()).split(':')
+		assert.equal(id, 'second')
+		assert.ok(Number(distance) > box.width * 0.4, `Canvas moved only ${distance}px`)
+		assert.equal(await charts.evaluate(el => el.scrollLeft), 0)
+
+		await frame.locator('#tap-only').tap({ position: { x: 40, y: 40 } })
+		await frame.getByText('tap', { exact: true }).waitFor()
+		await drag('#tap-only')
+		assert.ok(await charts.evaluate(el => el.scrollLeft > 0))
+	})
+})
+
 test('compiles, renders, updates through import() and navigates a mini program in Chromium', async () => {
 	await withMiniProgram({
 		projectRoot,

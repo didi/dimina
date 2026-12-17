@@ -456,7 +456,23 @@ describe('a directive-installed bare canvas uses normal event propagation', () =
 	})
 })
 
-describe('bare canvas disable-scroll', () => {
+describe('bare canvas scrolling', () => {
+	it('reserves horizontal dragging only while a move handler is bound', async () => {
+		const move = ref(false)
+		const { container } = mountApp(() => {
+			providePageContext({ bridgeId: BRIDGE_ID, path: PATH, moduleId: nextModuleId() })
+			return () => canvasWithEventNode({ bindtap: 'tap', 'bind:touchmove': move.value ? 'drag' : undefined })
+		})
+		const canvas = container.querySelector('canvas')
+		expect(canvas.classList.contains('dd-canvas-touchmove')).toBe(false)
+		move.value = true
+		await nextTick()
+		expect(canvas.classList.contains('dd-canvas-touchmove')).toBe(true)
+		move.value = false
+		await nextTick()
+		expect(canvas.classList.contains('dd-canvas-touchmove')).toBe(false)
+	})
+
 	it('prevents the native touchmove default without requiring catchtouchmove', () => {
 		const moduleId = nextModuleId()
 		const { container } = mountApp(() => {

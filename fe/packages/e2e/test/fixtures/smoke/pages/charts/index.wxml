@@ -1,0 +1,6 @@
+<scroll-view id="charts" scroll-x>
+	<canvas wx:for="{{charts}}" wx:key="*this" type="2d" id="{{item}}" canvas-id="{{item}}"
+		style="width:200vw;height:100px" bindtouchstart="start" bindtouchmove="move" bindtouchend="end" />
+	<canvas id="tap-only" type="2d" style="width:200vw;height:100px" bindtap="tap" />
+</scroll-view>
+<view id="result">{{result}}</view>

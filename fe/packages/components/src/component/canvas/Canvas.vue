@@ -23,7 +23,7 @@ import {
 	canvasPixelBudgetError,
 	normalizeCanvasBitmapDimension,
 } from '@dimina/common'
-import { triggerComponentEvent, useInfo } from '@/common/events'
+import { hasEvent, triggerComponentEvent, useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -224,6 +224,7 @@ onUnmounted(() => {
 	<div ref="rootRef" v-bind="$attrs" class="dd-canvas" :style="isError ? { display: 'none' } : undefined" @touchmove="preventScroll">
 		<canvas
 			ref="canvasRef" :canvas-id="canvasId" :type="type || undefined"
+			:class="{ 'dd-canvas-touchmove': hasEvent(info, 'touchmove') }"
 			:width="safeRenderSize.width" :height="safeRenderSize.height"
 		/>
 		<div class="dd-canvas-slot">
@@ -233,6 +234,12 @@ onUnmounted(() => {
 </template>
 
 <style lang="scss">
+// 外层横向滚动会让画布跟着手指移动，抵消小程序收到的画布相对位移。
+// 只在画布表面保留横拖，覆盖层、纵向滚动和双指缩放仍走各自的默认行为。
+canvas.dd-canvas-touchmove {
+	touch-action: pan-y pinch-zoom;
+}
+
 .dd-canvas {
 	display: block;
 	position: relative;
