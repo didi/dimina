@@ -1,0 +1,29 @@
+fe/packages/service/__tests__/resource-loading.spec.js
+  eb9984e5fd7f193b 1,6,9,18-250
+shared/jssdk/config.json
+  eb9984e5fd7f193b 2-3,5,7,9
+fe/packages/render/__tests__/wxml-tree-integration.spec.js
+  eb9984e5fd7f193b 7,94-98
+fe/packages/render/__tests__/real-component-lifecycle.spec.js
+  eb9984e5fd7f193b 7,256-260
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "c89f9d151dee43e8492a8fd5e3fed25164202e9d",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 272,
+      "total_deletions": 42,
+      "accepted_lines": 253,
+      "overriden_lines": 0
+    }
+  }
+}
