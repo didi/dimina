@@ -1,0 +1,23 @@
+harmony/scripts/package-launch.test.mjs
+  eb9984e5fd7f193b 10,12-15,17,23,29-32,34-40,57,71,74-76,78,84-85,112,114,167,220,222-223,225,227-230,252-323,325,327-328,331-349,351-374,376,378-381,383,386,388,390-392,395,398,404-748
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "bb530b6676737a0ab5c0d2ee3f8a3a2bdc7c981c",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 520,
+      "total_deletions": 47,
+      "accepted_lines": 513,
+      "overriden_lines": 0
+    }
+  }
+}
