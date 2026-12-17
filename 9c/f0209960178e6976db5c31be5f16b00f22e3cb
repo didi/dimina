@@ -1,0 +1,41 @@
+fe/packages/service/__tests__/websocket-hostile-options.spec.js
+  eb9984e5fd7f193b 151,160
+fe/packages/service/src/api/core/network/websocket/index.js
+  eb9984e5fd7f193b 65,71-74
+iOS/DiminaKitTests/DMPWebSocketManagerTests.swift
+  eb9984e5fd7f193b 10,142-145,147-156,158-170,173-174,204
+iOS/DiminaKitTests/DMPWebSocketValidationTests.swift
+  eb9984e5fd7f193b 297-298,303
+iOS/dimina/DiminaKit/Container/Api/Network/DMPWebSocketManager.swift
+  eb9984e5fd7f193b 657-659
+docs/websocket-architecture.md
+  eb9984e5fd7f193b 103-104,150
+shared/jssdk/config.json
+  eb9984e5fd7f193b 2-3,5-6,9
+fe/packages/service/__tests__/websocket-binary-header-rollback.spec.js
+  eb9984e5fd7f193b 131-132,135,138,141,147
+fe/packages/service/__tests__/websocket-dimina-task-behavior.spec.js
+  eb9984e5fd7f193b 333-339,343-349,351-354
+harmony/dimina/src/main/ets/Bridges/Network/DMPWebSocketManager.ts
+  eb9984e5fd7f193b 1265-1266,1380
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "9cf0209960178e6976db5c31be5f16b00f22e3cb",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 7316,
+      "total_deletions": 579,
+      "accepted_lines": 8622,
+      "overriden_lines": 0
+    }
+  }
+}
