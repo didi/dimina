@@ -19,8 +19,9 @@ export class StatusMonitor<T> {
 
   setStatus(status: T, data?: Object) {
     this._currentStatus = status;
-    for (let listener of this.statusListeners) {
-      listener(status, data); // 直接调用函数
+    // A callback may start a retry. Its listener belongs to the next transition.
+    for (const listener of Array.from(this.statusListeners)) {
+      if (this.statusListeners.has(listener)) listener(status, data);
     }
   }
 

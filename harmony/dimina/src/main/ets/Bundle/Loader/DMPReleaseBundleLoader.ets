@@ -20,7 +20,25 @@ import { DialogManager } from '../../Bridges/Widget/DialogManager';
 import { EngineStatus } from '../../DApp/utils/DMPStatusMonitor';
 import { DMPRemoteUpdateManager } from '../DMPRemoteUpdateManager';
 
+const VERSION_READ_TIMEOUT_MS = 5000;
+
+// Only bound local metadata reads. Downloads and installation have their own lifetimes.
+async function readVersion<T>(request: Promise<T>): Promise<T> {
+  let timer = -1;
+  const timeout = new Promise<T>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('Host version lookup timed out')), VERSION_READ_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([request, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export class DMPReleaseBundleLoader implements DMPBundleLoader {
+  // Share only a completed lookup. A cold launch must have its own timeout
+  // even if another mini program is still waiting for Bundle Manager.
+  private static hostBundle?: bundleManager.BundleInfo;
   //文件管理
   private fileManager: DMPFileManager = DMPFileManager.sharedInstance();
   installConfig: DMPBundleInstallConfig | null = null;
@@ -47,9 +65,11 @@ export class DMPReleaseBundleLoader implements DMPBundleLoader {
     bundleLoadInfo.appId = installConfig.appId
     bundleLoadInfo.appIndex = installConfig.appIndex;
     this.installConfig = installConfig;
+    const generation = this.app.runtimeGeneration;
     try {
       this.fileManager.initRootDir(this.installConfig!.appId)
       await this.loadAppVersion(bundleLoadInfo);
+      if (generation !== this.app.runtimeGeneration) return bundleLoadInfo;
       await this.loadLocalPackage(bundleLoadInfo);
       // 只有完整启动配置已交付，才允许清理历史版本。
       if (this.isLaunchBundleReady) {
@@ -91,13 +111,15 @@ export class DMPReleaseBundleLoader implements DMPBundleLoader {
 
   async loadAppVersion(bundleLoadInfo: DMPBundleLoadInfo) {
     DMPLogger.i(Tags.BUNDLE, "加载应用版本");
-    let bundle = await bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_WITH_APPLICATION);
+    const bundle = DMPReleaseBundleLoader.hostBundle ?? await readVersion(
+      bundleManager.getBundleInfoForSelf(bundleManager.BundleFlag.GET_BUNDLE_INFO_DEFAULT)
+    );
+    DMPReleaseBundleLoader.hostBundle ??= bundle;
     bundleLoadInfo.appVersionName = bundle.versionName;
     bundleLoadInfo.appVersionCode = bundle.versionCode;
-    bundleLoadInfo.cacheVersionName =
-      await DMPPreference.getInstance().get<string>(bundleLoadInfo.appId + "_versionName", "1.0.0")
-    bundleLoadInfo.cacheVersionCode =
-      await DMPPreference.getInstance().get<number>(bundleLoadInfo.appId + "_versionCode", 0)
+    const preferences = DMPPreference.getInstance();
+    bundleLoadInfo.cacheVersionName = await readVersion(preferences.get<string>(bundleLoadInfo.appId + "_versionName", "1.0.0"));
+    bundleLoadInfo.cacheVersionCode = await readVersion(preferences.get<number>(bundleLoadInfo.appId + "_versionCode", 0));
     DMPLogger.i(Tags.BUNDLE,
       `appVersionName=${bundleLoadInfo.appVersionName} appVersionCode=${bundleLoadInfo.appVersionCode}`);
     DMPLogger.i(Tags.BUNDLE,

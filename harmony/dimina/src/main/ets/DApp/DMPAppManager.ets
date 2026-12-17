@@ -564,17 +564,15 @@ export class DMPAppManager {
       launchConfig.query = targetPath.query
       launchConfig.scene = currentLaunchConfig?.scene ?? DMPScene.fromMainEntry
       launchConfig.referrerInfo = currentLaunchConfig?.referrerInfo
-      const routeAccepted = new Promise<void>((resolve, reject) => {
-        launchConfig.completion = (success: boolean) => {
-          if (success) {
-            resolve()
-          } else {
-            reject(new Error(`${apiName}:fail restart launch failed`))
-          }
-        }
+      // reEnter itself can fail while flushing the old Worker. In that case
+      // there is no caller left to catch a second rejection from completion.
+      const routeAccepted = new Promise<boolean>((resolve) => {
+        launchConfig.completion = (success: boolean) => resolve(success)
       })
       await currentApp.reEnter(launchConfig)
-      await routeAccepted
+      if (!await routeAccepted) {
+        throw new Error(`${apiName}:fail restart launch failed`)
+      }
     } finally {
       this.endMiniProgramOperation()
     }

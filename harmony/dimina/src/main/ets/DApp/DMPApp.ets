@@ -75,6 +75,8 @@ export class DMPApp {
   private _hostEntryPending: boolean = false
   private _closeInProgress?: Promise<void>
   private _deferredLaunchConfigs: DMPLaunchConfig[] = []
+  private _restarting: boolean = false
+  private _pendingLaunchConfigs?: Set<DMPLaunchConfig>
   private _webViewCachePool: DMPWebViewCachePool = new DMPWebViewCachePool(this)
   private _service: DMPService
   private _lastLaunchFailed: boolean = false
@@ -276,32 +278,61 @@ export class DMPApp {
   }
 
   async reEnter(config?: DMPLaunchConfig) {
-    const currentLaunchConfig = this.navigatorManager.getCurNavigator()?.getLaunchConfig()
-    const nextLaunchConfig = currentLaunchConfig ?? config ?? new DMPLaunchConfig()
-    if (config) {
-      nextLaunchConfig.appEntryPath = config.appEntryPath
-      nextLaunchConfig.query = config.query
-      nextLaunchConfig.scene = config.scene
-      nextLaunchConfig.referrerInfo = config.referrerInfo
-      nextLaunchConfig.firstDomReadyListener = config.firstDomReadyListener
-      // Keep the current config object so host custom page mounting survives, but hand the new
-      // runtime its own one-shot route completion used by restartMiniProgram.
-      nextLaunchConfig.completion = config.completion
+    if (this._restarting) {
+      if (config) this._deferredLaunchConfigs.push(config)
+      return
     }
+    const current = this.getLaunchConfig()
+    const generation = this._runtimeGeneration
+    try {
+      this.beginRuntimeReplacement()
+      // Drain terminal callbacks before terminating the old Worker.
+      await this._service.flush()
+      if (generation !== this._runtimeGeneration || this._runtimeLifecycle.isClosing) {
+        throw new Error('restart superseded by runtime teardown')
+      }
+      this.destroyEngine()
+      // Keep the host's custom mounting options. Only replace the completion
+      // after STOP has settled any in-flight route on the old config.
+      if (current && config && current !== config) {
+        current.appEntryPath = config.appEntryPath
+        current.query = config.query
+        current.scene = config.scene
+        current.referrerInfo = config.referrerInfo
+        current.firstDomReadyListener = config.firstDomReadyListener
+        current.completion = config.completion
+      }
+      this.resetAndStartDimina(current ?? config ?? new DMPLaunchConfig())
+    } catch (error) {
+      this._restarting = false
+      this.settleLaunchCompletion(config, false)
+      this.failDeferredLaunches()
+      throw error as Error
+    }
+  }
+
+  private beginRuntimeReplacement(): void {
+    // The old engine is still RUN while its Worker drains. Keep host clicks
+    // off that engine until the new runtime has claimed its first page.
+    this._restarting = true
     this.notifyRuntimeTeardownHide()
-    // restart 是「关掉再重开」而不是一次路由：上面已经发过 App.onHide，旧运行时紧接着
-    // 整体销毁，所以和退出同源，不补 onUnload。
     this.navigatorManager.closeAllNavigators(DMPPageStateTeardown.Exit, false)
-    // Terminal API callbacks are queued to the Worker. Drain them before terminating the old
-    // runtime; a fixed timeout cannot provide this ordering guarantee.
-    await this._service.flush()
-    this.destroyEngine()
-    this.resetAndStartDimina(nextLaunchConfig)
   }
 
   resetAndStartDimina(config: DMPLaunchConfig) {
+    if (!this._runtimeLifecycle.isDestroyed) {
+      this.beginRuntimeReplacement()
+      this.destroyEngine()
+    }
     this.rebuildRuntime()
-    this.startDimina(DMPContextUtils.getUIAbilityContext(), config);
+    this._restarting = false
+    const engine = this._engineStatus
+    this.startDimina(DMPContextUtils.getUIAbilityContext(), config).catch((error: Error) => {
+      if (engine !== this._engineStatus) return
+      DMPLogger.e(Tags.LAUNCH, `restart failed: ${error.message}`)
+      this.stopFailedLaunch(config)
+    })
+    this.resumeDeferredLaunches()
   }
 
   /**
@@ -334,9 +365,17 @@ export class DMPApp {
       this._visibilityLedger.markRuntimeReplaced()
     }
     this.setLocationForeground(this._visibilityLedger.isVisible)
-    const deferredLaunchConfigs = this._deferredLaunchConfigs.splice(0)
-    deferredLaunchConfigs.forEach((launchConfig: DMPLaunchConfig): void => {
+  }
+
+  private resumeDeferredLaunches(): void {
+    this._deferredLaunchConfigs.splice(0).forEach((launchConfig: DMPLaunchConfig): void => {
       this.launchWhenRuntimeReady(launchConfig)
+    })
+  }
+
+  private failDeferredLaunches(): void {
+    this._deferredLaunchConfigs.splice(0).forEach((launchConfig: DMPLaunchConfig): void => {
+      this.settleLaunchCompletion(launchConfig, false)
     })
   }
 
@@ -349,6 +388,7 @@ export class DMPApp {
     appManager.restoreExitedApp(this)
     try {
       this.rebuildRuntime(true)
+      this.resumeDeferredLaunches()
     } catch (error) {
       appManager.exitApp(this.appConfig.appId, this.appIndex)
       throw error as Error
@@ -380,13 +420,13 @@ export class DMPApp {
     }
     this.startPackageLoader(context, launchConfig).catch((error: Error) => {
       DMPLogger.e(Tags.LAUNCH, `startDimina failed: ${error.message}`)
-      this._engineStatus.setStatus(EngineStatus.STOP)
-      this.settleLaunchCompletion(launchConfig, false)
+      this.stopFailedLaunch(launchConfig)
     })
     this.launch(launchConfig)
   }
 
   async startPackageLoader(context: common.UIAbilityContext, launchConfig?: DMPLaunchConfig) {
+    if (this._restarting) return
     this._lastLaunchFailed = false
     let requestGeneration = this._runtimeGeneration
     try {
@@ -430,9 +470,7 @@ export class DMPApp {
           DMPLogger.e(Tags.LAUNCH, `startPackageLoader failed code=${code} errMsg=${errMsg}`)
           DMPRuntimeDiagnostics.launch('launch-failed', this.appConfig.appId, launchConfig?.appEntryPath,
             undefined, undefined, phase)
-          this._lastLaunchFailed = true
-          this._engineStatus.setStatus(EngineStatus.STOP)
-          this.settleLaunchCompletion(launchConfig, false)
+          this.stopFailedLaunch(launchConfig)
         }
 
         let waitLaunchBundleReady = async (config: DMPBundleLoadInfo) => {
@@ -477,11 +515,18 @@ export class DMPApp {
       if (requestGeneration !== this._runtimeGeneration) return
       DMPRuntimeDiagnostics.launch('launch-failed', this.appConfig.appId, launchConfig?.appEntryPath,
         undefined, undefined, 'app-package')
-      this._lastLaunchFailed = true
-      this._engineStatus.setStatus(EngineStatus.STOP)
-      this.settleLaunchCompletion(launchConfig, false)
+      this.stopFailedLaunch(launchConfig)
       DMPLogger.e(Tags.LAUNCH, `startPackageLoader failed: ${(error as Error).message}`)
     }
+  }
+
+  private stopFailedLaunch(config?: DMPLaunchConfig): void {
+    this._lastLaunchFailed = true
+    // STOP settles registered callers synchronously. A callback may already
+    // have reused the same config for a retry by the time setStatus returns.
+    const waiting = config && this._pendingLaunchConfigs?.has(config)
+    this._engineStatus.setStatus(EngineStatus.STOP)
+    if (!waiting) this.settleLaunchCompletion(config, false)
   }
 
   //启动页面
@@ -490,7 +535,7 @@ export class DMPApp {
       this.settleLaunchCompletion(launchConfig, false)
       return
     }
-    if (this._runtimeLifecycle.shouldDeferLaunch()) {
+    if (this._restarting || this._runtimeLifecycle.shouldDeferLaunch()) {
       this._deferredLaunchConfigs.push(launchConfig)
       return
     }
@@ -507,29 +552,96 @@ export class DMPApp {
   private launchWhenRuntimeReady(launchConfig: DMPLaunchConfig) {
     if (this._lastLaunchFailed) {
       this.settleLaunchCompletion(launchConfig, false)
-    } else if (this._engineStatus.currentStatus == EngineStatus.RUN) {
-      this.launchInner(launchConfig)
-    } else {
-      const listener = (status: EngineStatus) => {
-        if (status == EngineStatus.RUN) {
-          this._engineStatus.removeStatusListener(listener)
+      return
+    }
+    if (this._pendingLaunchConfigs) {
+      this._pendingLaunchConfigs.add(launchConfig)
+      return
+    }
+    const engine = this._engineStatus
+    if (engine.currentStatus === EngineStatus.RUN &&
+      (this.navigatorManager.isRetainedInBackground || !this.navigatorManager.isEmpty())) {
+      DMPAppManager.sharedInstance().resumeRetainedApp(this, launchConfig)
+      return
+    }
+
+    // RUN only means the engine is ready. Subpackage loading and the first
+    // native push can still fail, so keep later entries waiting for the route.
+    const pending = new Set<DMPLaunchConfig>([launchConfig])
+    this._pendingLaunchConfigs = pending
+    const listener = (status: EngineStatus): void => {
+      if (status === EngineStatus.STOP || this._restarting || this._runtimeLifecycle.isClosing) {
+        this.settleLaunchCompletion(launchConfig, false)
+      } else if (status === EngineStatus.RUN) {
+        try {
           this.launchInner(launchConfig)
-        } else if (status == EngineStatus.STOP) {
-          this._engineStatus.removeStatusListener(listener)
+        } catch (error) {
+          DMPLogger.e(Tags.LAUNCH, `launch failed: ${(error as Error).message}`)
           this.settleLaunchCompletion(launchConfig, false)
         }
-      };
-      this._engineStatus.addStatusListener(listener);
+      }
+    }
+    const completion = launchConfig.completion
+    launchConfig.completion = (success: boolean): void => {
+      engine.removeStatusListener(listener)
+      this._pendingLaunchConfigs = undefined
+      pending.delete(launchConfig)
+      // A rejected push may already have preloaded a page. It cannot be
+      // resumed by a retry as if it were a retained, visible page.
+      if (!success && engine.currentStatus === EngineStatus.RUN && this.getLaunchConfig() === launchConfig) {
+        this.navigatorManager.closeAllNavigators(DMPPageStateTeardown.Exit, false)
+      }
+      this.invokeLaunchCompletion(completion, success)
+      this.finishWaitingLaunches(pending, launchConfig, engine, success)
+    }
+    engine.addStatusListener(listener)
+    if (engine.currentStatus === EngineStatus.RUN) listener(EngineStatus.RUN)
+  }
+
+  private finishWaitingLaunches(pending: Set<DMPLaunchConfig>, first: DMPLaunchConfig,
+    engine: StatusMonitor<EngineStatus>, success: boolean): void {
+    let previous = first
+    for (const config of pending) {
+      if (!success || engine !== this._engineStatus || this._restarting || this._runtimeLifecycle.isClosing) {
+        this.settleLaunchCompletion(config, false)
+        continue
+      }
+      // Identical clicks share one outcome. Different host links still have
+      // to update App.onShow and getEnterOptionsSync on the accepted page.
+      try {
+        if (this.sameLaunchEntry(previous, config)) {
+          this.settleLaunchCompletion(config, true)
+        } else {
+          DMPAppManager.sharedInstance().resumeRetainedApp(this, config)
+          previous = config
+        }
+      } catch (error) {
+        DMPLogger.e(Tags.LAUNCH, `resume launch failed: ${(error as Error).message}`)
+        this.settleLaunchCompletion(config, false)
+      }
     }
   }
 
+  private sameLaunchEntry(current: DMPLaunchConfig, next: DMPLaunchConfig): boolean {
+    return (!next.appEntryPath || next.appEntryPath.replace(/^\/+/, '') === current.appEntryPath?.replace(/^\/+/, ''))
+      && (next.scene ?? DMPScene.fromMainEntry) === (current.scene ?? DMPScene.fromMainEntry)
+      && next.query?.toStr() === current.query?.toStr()
+      && next.referrerInfo?.toStr() === current.referrerInfo?.toStr()
+  }
+
   private settleLaunchCompletion(launchConfig: DMPLaunchConfig | undefined, success: boolean): void {
-    if (!launchConfig) {
-      return
-    }
+    if (!launchConfig) return
     const completion = launchConfig.completion
     launchConfig.completion = undefined
-    completion?.(success)
+    this.invokeLaunchCompletion(completion, success)
+  }
+
+  private invokeLaunchCompletion(completion: ((success: boolean) => void) | undefined, success: boolean): void {
+    try {
+      completion?.(success)
+    } catch (error) {
+      DMPLogger.e(Tags.LAUNCH, `launch completion failed: ${(error as Error).message}`)
+    }
   }
 
   public closeDimina(afterPagesClosed?: () => Promise<void>): Promise<void> {
@@ -547,10 +659,7 @@ export class DMPApp {
     }, (error: Error): void => {
       this._runtimeLifecycle.cancelClose()
       this._closeInProgress = undefined
-      const deferredLaunchConfigs = this._deferredLaunchConfigs.splice(0)
-      deferredLaunchConfigs.forEach((launchConfig: DMPLaunchConfig): void => {
-        this.settleLaunchCompletion(launchConfig, false)
-      })
+      this.failDeferredLaunches()
       throw error
     })
     return this._closeInProgress
@@ -878,14 +987,6 @@ export class DMPApp {
   }
 
   private launchInner(launchConfig: DMPLaunchConfig) {
-    if (this.navigatorManager.isRetainedInBackground) {
-      DMPAppManager.sharedInstance().resumeRetainedApp(this, launchConfig)
-      return
-    }
-    if (!this.navigatorManager.isEmpty()) {
-      DMPAppManager.sharedInstance().resumeRetainedApp(this, launchConfig)
-      return
-    }
     DMPLogger.i(Tags.LAUNCH, "launchInner start");
     const appModuleConfig = this.bundleManager.getJsAppModuleConfig()
     if (appModuleConfig.runtimeType === 'game') {

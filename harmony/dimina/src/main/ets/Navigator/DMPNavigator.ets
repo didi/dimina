@@ -104,7 +104,12 @@ export class DMPNavigator {
     params.set('query', launchConfig?.query ?? new DMPMap())
 
     const pagePath: string = launchConfig.appEntryPath!
+    const generation = this.app.runtimeGeneration
     const callback: DMPBridgeCallback = (_, cbType: DMPBridgeCallbackType) => {
+      // The host may have closed or replaced this navigator during the load.
+      if (generation !== this.app.runtimeGeneration || this.app.navigatorManager.getCurNavigator()?.getNavigator() !== this) {
+        return
+      }
       DMPLogger.d(Tags.LAUNCH, "loadSubPackage end");
       if (cbType == DMPBridgeCallbackType.Success) {
         const routeStarted = this.openPage(stackId, pagePath, params, launchConfig.openType,
