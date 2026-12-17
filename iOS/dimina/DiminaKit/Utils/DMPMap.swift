@@ -7,6 +7,12 @@
 
 import Foundation
 
+/// Preserve JSON number tokens across the native message queue. Only native
+/// readers need a Foundation object. The service parses the text in its own VM.
+struct DMPJSONText {
+    let text: String
+}
+
 public class DMPMap: NSObject, NSCopying {
     private var dictionary: [String: Any] = [:]
     
@@ -41,50 +47,58 @@ public class DMPMap: NSObject, NSCopying {
         dictionary[key] = value
     }
     
-    public func get(_ key: String) -> Any? {
-        return dictionary[key]
+    private static func nativeValue(_ value: Any) -> Any {
+        guard let json = value as? DMPJSONText else { return value }
+        return (try? JSONSerialization.jsonObject(with: Data(json.text.utf8), options: .fragmentsAllowed)) ?? json.text
     }
-    
+
+    public func get(_ key: String) -> Any? {
+        dictionary[key].map(Self.nativeValue)
+    }
+
     func getString(key: String) -> String? {
-        return dictionary[key] as? String
+        return get(key) as? String
     }
     
     func getInt(key: String) -> Int? {
-        if let value = dictionary[key] as? Int {
+        let raw = get(key)
+        if let value = raw as? Int {
             return value
         }
-        if let value = dictionary[key] as? NSNumber {
+        if let value = raw as? NSNumber {
             return value.intValue
         }
-        if let value = dictionary[key] as? String {
+        if let value = raw as? String {
             return Int(value)
         }
         return nil
     }
     
     func getBool(key: String) -> Bool? {
-        if let value = dictionary[key] as? Bool {
+        let raw = get(key)
+        if let value = raw as? Bool {
             return value
         }
-        if let value = dictionary[key] as? NSNumber {
+        if let value = raw as? NSNumber {
             return value.boolValue
         }
         return nil
     }
     
     func getDMPMap(key: String) -> DMPMap? {
-        if let dict = dictionary[key] as? [String: Any] {
+        if let dict = get(key) as? [String: Any] {
             return DMPMap(dict)
         }
         return nil
     }
     
     func getDict(key: String) -> [String: Any]? {
-        return dictionary[key] as? [String: Any]
+        return get(key) as? [String: Any]
     }
         
     func toJsonString() -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: dictionary, options: []) else {
+        let values = dictionary.mapValues(Self.nativeValue)
+        guard let data = try? JSONSerialization.data(withJSONObject: values, options: []) else {
             return "{}"
         }
         return String(data: data, encoding: .utf8) ?? "{}"
@@ -120,7 +134,7 @@ public class DMPMap: NSObject, NSCopying {
     // 添加下标赋值方法
     public subscript(key: String) -> Any? {
         get {
-            return dictionary[key]
+            return self.get(key)
         }
         set {
             dictionary[key] = newValue
@@ -129,7 +143,7 @@ public class DMPMap: NSObject, NSCopying {
 
     public subscript<T>(key: String, as type: T.Type) -> T? {
         get {
-            return dictionary[key] as? T
+            return self.get(key) as? T
         }
         set {
             dictionary[key] = newValue
@@ -137,17 +151,18 @@ public class DMPMap: NSObject, NSCopying {
     }
 
     func getDictionary(key: String) -> [String: Any]? {
-        return dictionary[key] as? [String: Any]
+        return get(key) as? [String: Any]
     }
     
     func getDouble(key: String) -> Double? {
-        if let doubleValue = dictionary[key] as? Double {
+        let raw = get(key)
+        if let doubleValue = raw as? Double {
             return doubleValue
         }
-        if let intValue = dictionary[key] as? Int {
+        if let intValue = raw as? Int {
             return Double(intValue)
         }
-        if let stringValue = dictionary[key] as? String {
+        if let stringValue = raw as? String {
             return Double(stringValue)
         }
         return nil

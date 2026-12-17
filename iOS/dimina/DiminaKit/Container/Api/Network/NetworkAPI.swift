@@ -28,12 +28,12 @@ public class NetworkAPI: DMPContainerApi {
         if responseType.lowercased() == "arraybuffer" {
             return ["__diminaArrayBufferBase64": data.base64EncodedString()]
         }
-        if dataType.lowercased() == "json",
-           let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) {
-            return object
-        }
         let text = String(decoding: data, as: UTF8.self)
-        return text.first == "\u{feff}" ? String(text.dropFirst()) : text
+        let body = text.first == "\u{feff}" ? String(text.dropFirst()) : text
+        if dataType.lowercased() == "json" {
+            return DMPJSONText(text: body)
+        }
+        return body
     }
 
     // API method names

@@ -5,6 +5,17 @@ import JavaScriptCore
 /// values, never JSValues retained by another thread or engine.
 enum DMPBinaryBridge {
     static func encode(_ value: Any, in context: JSContext) -> JSValue {
+        if let json = value as? DMPJSONText {
+            // JSValue(object:) can round NSDecimalNumber differently from JSON.parse.
+            // Parse as data, falling back to the original text on invalid JSON.
+            if let source = JSStringCreateWithCFString(json.text as CFString) {
+                defer { JSStringRelease(source) }
+                if let parsed = JSValueMakeFromJSONString(context.jsGlobalContextRef, source) {
+                    return JSValue(jsValueRef: parsed, in: context)
+                }
+            }
+            return JSValue(object: json.text, in: context)
+        }
         if let data = value as? Data {
             // JSCore owns this independent copy until the ArrayBuffer is collected.
             // Retaining Data's withUnsafeBytes pointer would outlive its valid scope.

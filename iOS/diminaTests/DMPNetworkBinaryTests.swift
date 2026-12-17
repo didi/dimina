@@ -1,4 +1,5 @@
 import Foundation
+import JavaScriptCore
 import Network
 import Testing
 @testable import dimina
@@ -55,16 +56,73 @@ struct DMPNetworkBinaryTests {
         #expect(server.requestBody == Data(form.utf8))
     }
 
-    @Test(arguments: ["false", "[1,2]", "not-json"])
+    @Test
+    func requestJSONNumbersMatchJavaScriptParse() async throws {
+        let body = #"{"a":0.314159000000000000,"b":0.012345000000000000}"#
+        let server = try BinaryHTTPServer(status: 200, response: Data(body.utf8))
+        defer { server.stop() }
+        let url = try await server.start()
+        let context = try #require(JSContext())
+        for mode in ["json", "text"] {
+            let result = await invoke(["url": url.absoluteString, "dataType": mode])
+            #expect(result.values.map(\.1) == [.success, .complete])
+            let response = try #require(result.values.first?.0)
+            if mode == "json" {
+                #expect(response.getDict(key: "data")?["a"] is NSNumber)
+            } else {
+                #expect(response.getString(key: "data") == body)
+            }
+            let value = DMPBinaryBridge.encode(response.toDictionary(), in: context)
+            context.setObject(value, forKeyedSubscript: mode as NSString)
+        }
+        context.evaluateScript("const parsed = JSON.parse(text.data)")
+        #expect(context.evaluateScript("json.data.a === parsed.a")?.toBool() == true)
+        #expect(context.evaluateScript("json.data.b === parsed.b")?.toBool() == true)
+        #expect(context.evaluateScript("String(json.data.a)")?.toString() == "0.314159")
+        #expect(context.evaluateScript("String(json.data.b)")?.toString() == "0.012345")
+    }
+
+    @Test(arguments: [
+        "-0.314159000000000000",
+        "1.00000000000000011102230246251565404236316680908203126",
+        "1e-324",
+        "1e309",
+        "-0",
+        "9007199254740993",
+        #"[{"n":1.23450000000000000e-156},true,null,"0.314159000000000000"]"#,
+    ])
+    func jsonNumberBoundariesMatchJavaScript(_ text: String) throws {
+        let context = try #require(JSContext())
+        let data = NetworkAPI.responseData(Data(text.utf8), dataType: "json", responseType: "text")
+        context.setObject(DMPBinaryBridge.encode(data, in: context), forKeyedSubscript: "actual" as NSString)
+        context.setObject(text, forKeyedSubscript: "raw" as NSString)
+        let equal = try #require(context.evaluateScript("""
+            const expected = JSON.parse(raw)
+            Array.isArray(expected)
+                ? JSON.stringify(actual) === JSON.stringify(expected)
+                : Object.is(actual, expected)
+            """))
+        #expect(equal.toBool())
+    }
+
+    @Test(arguments: ["false", "[1,2]", "not-json", ""])
     func jsonPrimitivesAndInvalidJsonPreserveTheResponse(_ text: String) async throws {
         let server = try BinaryHTTPServer(status: 200, response: Data(text.utf8))
         defer { server.stop() }
         let result = await invoke(["url": try await server.start().absoluteString, "dataType": "json"])
         #expect(result.values.map(\.1) == [.success, .complete])
-        let data = try #require(result.values.first?.0.get("data"))
+        let response = try #require(result.values.first?.0)
+        let data = try #require(response.get("data"))
         if text == "false" { #expect((data as? NSNumber)?.boolValue == false) }
         else if text == "[1,2]" { #expect(data as? [Int] == [1, 2]) }
         else { #expect(data as? String == text) }
+
+        let context = try #require(JSContext())
+        let js = DMPBinaryBridge.encode(response.toDictionary(), in: context)
+        let value = try #require(js.forProperty("data"))
+        if text == "false" { #expect(value.isBoolean && !value.toBool()) }
+        else if text == "[1,2]" { #expect(value.toArray() as? [Int] == [1, 2]) }
+        else { #expect(value.isString && value.toString() == text) }
     }
 
     @Test
