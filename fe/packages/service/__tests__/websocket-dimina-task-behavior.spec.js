@@ -330,23 +330,28 @@ describe('header 处理', () => {
 		})
 
 		expect(api.lastParamsOf('connectSocket').header).toEqual({
-			'X-Str': 'v',
-			'X-Num': '1',
-			'X-Arr': '[object Array]',
-			'X-Obj': '[object Object]',
-			'X-Null': '[object Null]',
-			'X-Undef': '[object Undefined]',
-			'X-Bool': '[object Boolean]',
+			'x-str': 'v',
+			'x-num': '1',
+			'x-arr': '[object Array]',
+			'x-obj': '[object Object]',
+			'x-null': '[object Null]',
+			'x-undef': '[object Undefined]',
+			'x-bool': '[object Boolean]',
 		})
 	})
 
-	it('只是大小写不同的键不做折叠去重，两条都原样下发', () => {
-		api.connect({
-			url: 'wss://example.com',
-			header: { 'X-Token': 'a', 'x-token': 'b' },
-		})
+	it.each([
+		[{ 'X-Dimina-Case': 'upper', 'x-dimina-case': 'lower' }, 'lower'],
+		[{ 'x-dimina-case': 'lower', 'X-Dimina-Case': 'upper' }, 'upper'],
+		[{ 'x-dimina-case': 'first', 'x-Dimina-Case': 'second', 'X-Dimina-Case': 3 }, '3'],
+	])('同名请求头按枚举顺序保留最后一个值 %j', (fields, expected) => {
+		const header = Object.freeze({ ...fields, 'X-Other': 'ok' })
+		api.connect({ url: 'wss://example.com', header })
 
-		expect(api.lastParamsOf('connectSocket').header).toEqual({ 'X-Token': 'a', 'x-token': 'b' })
+		expect(api.lastParamsOf('connectSocket').header).toEqual({
+			'x-dimina-case': expected,
+			'x-other': 'ok',
+		})
 	})
 
 	// typeof [] === 'object'，所以数组不落进「非 object 静默丢弃」那条，继续按

@@ -1262,18 +1262,8 @@ export class DMPWebSocketManager {
   }
 
   /**
-   * `headers`（校验层产出，不折叠大小写，两个仅大小写不同的字段名各占一个键）转换成
-   * `webSocket.WebSocketRequestOptions.header` 要的 `{[key:string]:string}`。
-   *
-   * 真机实测证实：`headers` 到这一步时两个大小写变体都还在，交给 `transport.connect()` 之后
-   * 落到线上的握手报文里只剩一个——`@ohos.net.webSocket` 把 header 存成大小写不敏感的结构，
-   * 折叠发生在这个方法转出去之后、我们够不到的地方，是平台的结构性限制，不是这里能修的
-   * （与 iOS `URLRequest` 装不下两个仅大小写不同的字段名同属一类）。
-   *
-   * 但"折叠之后留哪个"不能听天由命：实测里赢家固定是 JS 属性遍历顺序中后写入的那个，这只是
-   * native 内部实现细节的副作用，不是任何契约保证的行为，换一个 SDK 版本完全可能不一样。
-   * 这里在转出去之前，对仅大小写不同的字段名自己按字典序选一个确定的赢家（字典序小者留），
-   * 保证同一份 header 每次拨号都产出同一个结果，不把这个决定权交给 native 的内部实现。
+   * service 层按 JS 属性枚举顺序合并同名请求头。旧版 SDK 可能仍传入多个大小写变体，
+   * 而 @ohos.net.webSocket 只保留一个。此时沿用字典序最小的字段名，保证拨号结果稳定。
    */
   private buildOutgoingHeaderObject(headers: Map<string, string>): { [key: string]: string } {
     const headerObj: { [key: string]: string } = {};
@@ -1387,8 +1377,7 @@ export class DMPWebSocketManager {
    * 合并的前提是字段名**大小写不敏感相等**：`Set-Cookie` 与 `set-cookie` 是同一个头，
    * 只拼接不折叠大小写的话，它们分两次到达仍会变成两个键。键保留首次出现的大小写。
    *
-   * 注意这条规则只管**响应**头。请求头那边（validateHeader）刻意**不**折叠大小写，
-   * 因为微信脚本层不折叠，两处规则不同是有意的。
+   * 请求头由 service 层保留最后一项，只有响应头在这里拼接。
    */
   private mergeResponseHeader(entry: DMPSocketEntry, name: string, value: string): void {
     const lower = name.toLowerCase();

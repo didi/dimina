@@ -148,7 +148,7 @@ describe('抛异常的 options getter 不会留下坏掉的脚本层状态', () 
 		expect(api.paramsOf('connectSocket')).toHaveLength(5)
 	})
 
-	// 契约是「header 的键名不做任何加工」。`__proto__` 是普通对象上唯一会走继承 setter 的
+	// `__proto__` 是普通对象上唯一会走继承 setter 的
 	// 键名，写进去既不报错也不落成自有字段，这个头就凭空没了——而 header 常常来自服务端
 	// 下发的 JSON，`JSON.parse` 造出来的正是自有的 `__proto__` 键。
 	it('名为 __proto__ 的 header 字段照常下发，不会被原型 setter 吞掉', async () => {
@@ -157,7 +157,7 @@ describe('抛异常的 options getter 不会留下坏掉的脚本层状态', () 
 		const header = JSON.parse('{"__proto__": "sentinel", "X-Normal": "v"}')
 		const handle = api.connect({ url: 'wss://example.com', header })
 
-		expect(handle.params.header['X-Normal']).toBe('v')
+		expect(handle.params.header['x-normal']).toBe('v')
 		const own = Object.getOwnPropertyDescriptor(handle.params.header, '__proto__')
 		expect(own).toBeDefined()
 		expect(own.value).toBe('sentinel')

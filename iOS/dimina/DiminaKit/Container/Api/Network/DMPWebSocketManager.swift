@@ -654,23 +654,9 @@ final class DMPWebSocketManager {
         }
     }
 
-    /// The header fields to put on the dial, with field names that differ only in case collapsed to
-    /// one deterministic winner.
-    ///
-    /// The validated header keeps every spelling the caller wrote — WeChat does not fold request
-    /// header case and neither does this container. `URLRequest` does: measured against a server
-    /// that dumps the raw request head, `setValue`, a whole-dictionary `allHTTPHeaderFields`
-    /// assignment, and `URLSessionConfiguration.httpAdditionalHeaders` all emit exactly one field
-    /// for `X-Dimina-Case` + `x-dimina-case` (and `addValue` folds them into one comma-joined
-    /// value, which is a different header again). There is no entry point on
-    /// `URLSessionWebSocketTask` that takes an ordered, case-preserving field list, so on this
-    /// platform "send both" is not expressible — see the PR's known limitations.
-    ///
-    /// What is fully in our hands is *which* one survives. Feeding a `[String: String]` straight to
-    /// `setValue` let dictionary iteration order pick the winner, so the very same call sent
-    /// `upper` on one run and `lower` on the next. Collapsing here by lowercased name and keeping
-    /// the lexicographically smallest spelling makes the outcome a property of the caller's input
-    /// alone. Names that do not collide keep their spelling exactly as written.
+    /// The service folds names while JS property order is still available. Older SDKs can
+    /// send multiple spellings in an unordered dictionary. Keep the lexicographically
+    /// smallest spelling in that case so URLRequest gets a consistent value.
     private func dialableHeaderFields(_ header: [String: String]) -> [(name: String, value: String)] {
         var winnerByLowercasedName: [String: String] = [:]
         for name in header.keys {

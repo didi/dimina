@@ -128,23 +128,23 @@ describe('二进制帧入站：base64 + isBuffer -> ArrayBuffer', () => {
 	})
 })
 
-describe('connectSocket header 键名不被加工', () => {
-	it('键名原样保留，不做 trim', () => {
+describe('connectSocket 请求头字段名', () => {
+	it('只转换 ASCII 字母大小写，保留空格和非法字符供原生校验', () => {
 		api.connect({
 			url: 'wss://example.com',
-			header: { ' X-Spaced ': 'v' },
+			header: { ' X-Spaced ': 'v', 'X-K': 'invalid' },
 		})
 
-		expect(api.lastParamsOf('connectSocket').header).toEqual({ ' X-Spaced ': 'v' })
+		expect(api.lastParamsOf('connectSocket').header).toEqual({ ' x-spaced ': 'v', 'x-K': 'invalid' })
 	})
 
-	it('大小写不同但确实是不同字段时两个都保留', () => {
+	it('不同字段转成小写后都保留', () => {
 		api.connect({
 			url: 'wss://example.com',
 			header: { 'X-A': '1', 'X-B': '2' },
 		})
 
-		expect(api.lastParamsOf('connectSocket').header).toEqual({ 'X-A': '1', 'X-B': '2' })
+		expect(api.lastParamsOf('connectSocket').header).toEqual({ 'x-a': '1', 'x-b': '2' })
 	})
 })
 

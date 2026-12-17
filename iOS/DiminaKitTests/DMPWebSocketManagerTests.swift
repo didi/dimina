@@ -7,6 +7,7 @@
 //  FakeTransport/FakeTransportFactory and a manually-advanced FakeScheduling
 //  clock so every race is deterministic (no real networking, no real sleep).
 
+import JavaScriptCore
 import XCTest
 @testable import dimina
 
@@ -122,19 +123,6 @@ final class DMPWebSocketManagerTests: XCTestCase {
     }
 
     // MARK: header names differing only in case
-    //
-    // Two field names that differ only in case are two fields on the request side, and the caller
-    // wrote both on purpose. Folding them is the response-side rule and the exact opposite of this
-    // one. There are two tiers to what an implementation can achieve here, and they are tested
-    // separately so the outcome is legible whichever tier it lands on:
-    //
-    //   contract  — both fields reach the handshake
-    //   floor     — if the platform's request type cannot carry both, whichever one survives is
-    //               chosen by a rule, not by chance
-    //
-    // The floor is not a matter of taste. A header that is present on some launches and absent on
-    // others turns any server-side behaviour keyed on it — auth, routing, feature flags — into an
-    // intermittent failure that reproduces on no one's machine.
 
     private func caseVariantHeaderParams(socketId: String) -> DMPMap {
         return DMPMap(["socketId": socketId, "url": "wss://example.com/socket",
@@ -151,44 +139,39 @@ final class DMPWebSocketManagerTests: XCTestCase {
             .joined(separator: "&")
     }
 
-    func test_connect_bothCaseVariantsOfAHeaderNameReachTheHandshake() throws {
+    /// The JS object still has property order here. A Swift dictionary alone cannot
+    /// distinguish the two calls. Route only these dials to the test transport.
+    @MainActor
+    func test_connect_bundledSDKUsesLastCaseVariant() async {
         let (manager, factory, _) = makeManager()
-
-        manager.connectSocket(params: caseVariantHeaderParams(socketId: "s1"), appId: "app1", appVersion: "0",
-                              callback: CallbackRecorder().makeCallback())
-        drain(manager)
-
-        let request = try XCTUnwrap(factory.createdTransports.first?.lastRequest)
-        let fields = request.allHTTPHeaderFields ?? [:]
-
-        // Kept as an expected failure rather than deleted: the contract point is real and the day
-        // the platform can express it, this test starts passing and says so out loud. Deleting it
-        // would leave nothing to notice that day, and nothing to tell a future reader that sending
-        // both spellings was ever the intent.
-        //
-        // `URLSessionWebSocketTask` takes its request headers only through `URLRequest`, whose
-        // field names are case-insensitive, and CFNetwork folds them again when it writes the
-        // request head — measured against a server dumping the raw head, `setValue`, a whole
-        // `allHTTPHeaderFields` assignment and `URLSessionConfiguration.httpAdditionalHeaders` all
-        // put exactly one field on the wire even when the configuration dictionary really does
-        // hold both keys (`addValue` instead comma-joins them into a third, different header).
-        // Expressing two spellings needs `NWProtocolWebSocket.Options.setAdditionalHeaders`, which
-        // means replacing the transport with `NWConnection`. Android's OkHttp `addHeader` keeps
-        // both, so this is an iOS platform limit, not a dimina decision.
-        XCTExpectFailure("iOS cannot put two header names differing only in case on the wire") {
-            let variants = fields.filter { $0.key.lowercased() == "x-dimina-case" }
-            XCTAssertEqual(variants.count, 2, "both field names the caller wrote must be on the wire")
-            XCTAssertEqual(fields["X-Dimina-Case"], "upper")
-            XCTAssertEqual(fields["x-dimina-case"], "lower")
+        let app = DMPApp(appConfig: DMPAppConfig(appName: "headers", appId: "headers-\(UUID())"), appIndex: 0)
+        let service = DMPService(app: app)
+        app.service = service
+        defer { service.destroy() }
+        DMPResourceManager.prepareSdk()
+        let engine = service.getEngine()
+        engine.registerMethod(name: "__testConnect") { params in
+            manager.connectSocket(params: DMPMap(params.toDictionary() ?? [:]),
+                                  appId: "app1", appVersion: "0", callback: nil)
+            return nil
         }
+        await engine.evaluateScript("""
+            DiminaServiceBridge.invoke = ({body}) => {
+                if (body && body.name === 'connectSocket') __testConnect(body.params)
+            }
+            """)
+        await service.loadFile(path: DMPSandboxManager.sdkServicePath())
+        await engine.evaluateScript("""
+            wx.connectSocket({url: 'wss://example.com/a', header: {'X-Dimina-Case': 'upper', 'x-dimina-case': 'lower'}})
+            wx.connectSocket({url: 'wss://example.com/b', header: {'x-dimina-case': 'lower', 'X-Dimina-Case': 'upper'}})
+            """)
+        drain(manager)
+        XCTAssertEqual(factory.createdTransports.map { caseVariantFields(of: $0.lastRequest) },
+                       ["x-dimina-case=lower", "x-dimina-case=upper"])
     }
 
-    func test_connect_caseVariantHeaderCollapsesToTheLowestSpelling() throws {
-        // The floor the platform limit leaves us: which spelling survives is decided by the
-        // caller's input alone. Grouping by lowercased name and keeping the lexicographically
-        // smallest spelling makes `X-Dimina-Case` (`X` is 0x58) win over `x-dimina-case` (0x78).
-        // Any rule would do; having one is the point, because the alternative is what this
-        // replaced — dictionary iteration order picking the winner per call.
+    func test_connect_legacyUnorderedHeadersCollapseToTheLowestSpelling() throws {
+        // Legacy dictionaries have no insertion order. "X" sorts before "x".
         let (manager, factory, _) = makeManager()
 
         manager.connectSocket(params: caseVariantHeaderParams(socketId: "s1"), appId: "app1", appVersion: "0",
@@ -218,9 +201,7 @@ final class DMPWebSocketManagerTests: XCTestCase {
                        "the same header input must always produce the same request; got \(outcomes.sorted())")
     }
 
-    func test_connect_headerNamesThatDoNotCollideKeepTheirSpelling() {
-        // Collapsing collisions must not turn into blanket case normalisation: names the caller
-        // wrote that collide with nothing go out exactly as written.
+    func test_connect_legacyNoncollidingHeadersKeepTheirSpelling() {
         let (manager, factory, _) = makeManager()
         let params = DMPMap(["socketId": "s1", "url": "wss://example.com/socket",
                              "header": ["X-MiXeD-CaSe": "kept", "lower-only": "kept-too"]])

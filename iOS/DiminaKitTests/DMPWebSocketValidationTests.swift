@@ -294,15 +294,13 @@ final class DMPWebSocketValidationTests: XCTestCase {
                         "url and header values are two different rule sets")
     }
 
-    /// Request headers are deliberately not case-folded: WeChat sends what the caller wrote, and
-    /// two names differing only in case are two separate fields. Validation gets this right today,
-    /// which localises the loss further down the chain — the request builder, not this function.
-    func test_validateHeader_keepsBothCaseVariantsOfAFieldName() {
+    /// Validate each spelling from a legacy SDK before the request builder resolves collisions.
+    func test_validateHeader_keepsBothCaseVariantsFromLegacySDK() {
         let result = DMPWebSocketValidation.validateHeader(["X-Dimina-Case": "upper",
                                                             "x-dimina-case": "lower"])
         XCTAssertEqual(result.value?["X-Dimina-Case"], "upper")
         XCTAssertEqual(result.value?["x-dimina-case"], "lower")
-        XCTAssertEqual(result.value?.count, 2, "case folding request header names is the response-side rule, not this one")
+        XCTAssertEqual(result.value?.count, 2)
     }
 
     func test_validateHeader_dropsNullValue() {

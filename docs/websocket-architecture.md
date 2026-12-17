@@ -100,7 +100,8 @@ Dimina 在 Android、iOS、HarmonyOS 和 Web 提供微信小程序 WebSocket API
 
 - `url` 只接受 `wss`，必须包含有效主机，且不能包含 fragment、非法字符或残缺百分号编码。
 - 连接超时依次取调用参数、`app.json` 的 `networkTimeout.connectSocket` 和默认值 60000 毫秒；有效范围为 1～2147483647 毫秒。
-- 请求头值在 service 层转换为字符串；非法请求头会被拒绝，受限请求头会被过滤。
+- service 层将请求头名称中的 ASCII 大写字母转成小写，值转换为字符串。同名字段按 `Object.keys(header)` 的顺序取最后一项。例如 `{ 'X-Token': 'a', 'x-token': 'b' }` 只发送 `x-token: b`，交换顺序则只发送 `x-token: a`。该行为来自微信开发者工具基础库 3.18.2 的握手实测，[微信文档](https://developers.weixin.qq.com/miniprogram/dev/api/network/websocket/wx.connectSocket.html)未规定同名字段的取值顺序。
+- 非法请求头会被拒绝，受限请求头会被过滤。
 - `protocols` 由平台 WebSocket API 设置，不通过自定义请求头传递。
 
 ### 3.2 连接和全局绑定
@@ -146,7 +147,7 @@ Native Manager 为进程级单例并按 `appId` 隔离状态；Web Manager 随 `
 - Native `Referer` 的结构与微信一致，但域名有意使用 `servicedimina.com`，而不是微信的 `servicewechat.com`；Web 端无法覆盖浏览器生成的 `Referer`。
 - Android 通过 OkHttp、iOS 通过 `URLSessionTaskMetrics` 采集 `profile`。HarmonyOS 和浏览器无法取得符合官方语义的分段指标，因此不返回 `profile`，也不使用回填值冒充。
 - HarmonyOS 和浏览器会由平台自动添加 `Origin`，容器无法关闭该行为。浏览器还不提供握手响应头或自定义握手请求头接口，Web 端的 `header` 为空对象，调用方传入的 `header` 不会上线传输。
-- iOS 和 HarmonyOS 无法在线上传输两个仅大小写不同的请求头；当前按字段名字典序保留一个。
+- 旧版 JSSDK 可能将同名请求头的多个大小写变体传给原生层。此时 iOS 和 HarmonyOS 仍保留字段名字典序最小的一项。
 - HarmonyOS 只提供第一条重复响应头，且不能稳定区分连接拒绝、DNS 失败和平台超时。
 - 国际化域名的主机名行为未由微信 API 文档定义；当前 Android 和 HarmonyOS 拒绝非 ASCII 主机名，iOS 和 Web 接受。
 - 多条 `Set-Cookie` 在可取得重复值的平台会合并为逗号分隔字符串，无法可靠还原。

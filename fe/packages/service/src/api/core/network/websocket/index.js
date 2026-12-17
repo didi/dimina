@@ -62,14 +62,16 @@ function applyOutgoingData(params, data) {
 // header 的值在三端各自用宿主语言的字符串化实现，同一个 {'X-A': [1,2], 'X-B': {a:1}}
 // 在各端得到的结果都不一样。这里在下发前统一归一化：string 原样保留，number 转成字符串，
 // 其余一切类型取 Object.prototype.toString 的结果（'[object Array]'、'[object Null]' 等）。
-// 键名不做任何加工：大小写不同的两个键是两个字段，不折叠、不去重、不 trim。
+// 微信开发者工具实测同名请求头取最后一项。进入原生字典后顺序可能丢失，在这里按枚举顺序覆盖。
 function normalizeHeader(header) {
 	// 无原型：普通对象上写 `__proto__` 会打到继承的 setter，那个 header 既不报错也不落成
 	// 自有字段，直接消失。header 常常来自服务端下发的 JSON，`JSON.parse` 造出来的正是
 	// 自有的 `__proto__` 键，用 `{}` 接就会静默丢掉它。
 	const normalized = Object.create(null)
-	for (const name of Object.keys(header)) {
-		const value = header[name]
+	for (const key of Object.keys(header)) {
+		// 只转换 ASCII 大写字母，保留空白和非法字符供原生校验。
+		const name = key.replace(/[A-Z]/g, letter => letter.toLowerCase())
+		const value = header[key]
 		if (typeof value === 'string') {
 			normalized[name] = value
 		}
