@@ -1,0 +1,25 @@
+fe/packages/e2e/test/smoke.test.js
+  eb9984e5fd7f193b 8-46
+fe/packages/components/__tests__/bare-canvas-gesture.spec.js
+  eb9984e5fd7f193b 459-475
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b8a7bbc1c325e05b315a877863f0161bf0257ade",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 231,
+      "total_deletions": 18,
+      "accepted_lines": 56,
+      "overriden_lines": 4
+    }
+  }
+}
