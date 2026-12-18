@@ -150,9 +150,11 @@ describe('WeChat built-in component alignment', () => {
 		Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, writable: true, value: scrollToSpy })
 		Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 })
 
-		const host = mountTree(() => h(ScrollView, { bindtap: 'onScrollTap', scrollTop: '200rpx', scrollLeft: '30px' }))
+		mountTree(() => h(ScrollView, { scrollX: true, scrollY: true, scrollTop: '200rpx', scrollLeft: '30px' }))
 		expect(scrollToSpy).toHaveBeenCalledWith(expect.objectContaining({ top: 100, left: 30 }))
 
+		const host = mountTree(() => h(ScrollView, { bindtap: 'onScrollTap', scrollTop: '200rpx', scrollLeft: '30px' }))
+		expect(scrollToSpy).toHaveBeenCalledTimes(1)
 		const el = host.querySelector('.dd-scroll-view')
 		await tapElement(el)
 		const tapCalls = window.__message.send.mock.calls.filter(([m]) => m.type === 't' && m.body.methodName === 'onScrollTap')

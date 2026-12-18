@@ -1,0 +1,29 @@
+<scroll-view id="column" scroll-y type="{{mode}}" scroll-into-view="{{target}}" bindscroll="onScroll" style="height:150px">
+	<view class="item">A</view>
+	<view class="item">B</view>
+	<view class="item" id="last">C</view>
+</scroll-view>
+<text id="position">{{position}}</text>
+<scroll-view id="row" scroll-x enable-flex="{{enabled}}">
+	<view class="tile">D</view>
+	<view class="tile">E</view>
+</scroll-view>
+<scroll-view id="block" enable-flex>
+	<view class="tile">F</view>
+	<view class="tile">G</view>
+</scroll-view>
+<button id="toggle" bindtap="toggle">{{enabled ? 'Disable flex' : 'Enable flex'}}</button>
+<scroll-view id="sticky" scroll-y using-sticky>
+	<view id="header">Header</view>
+	<view class="item">Body</view>
+</scroll-view>
+<scroll-view id="initial" class="app-strip" scroll-x scroll-left="25" scroll-into-view="initial-end">
+	<view class="cell">Start</view><view class="cell" id="initial-end">End</view>
+</scroll-view>
+<text id="ready-offset">ready: {{initialLeft}}</text>
+<scroll-view id="positioned" class="app-strip" scroll-x scroll-y scroll-left="75" scroll-top="10">
+	<view class="cell" style="height:80px">Start</view><view class="cell">End</view>
+</scroll-view>
+<scroll-view wx:if="{{enabled}}" id="inserted" class="app-strip" scroll-x scroll-into-view="inserted-end" scroll-into-view-offset="{{-10}}">
+	<view class="cell">Start</view><view class="cell" id="inserted-end">End</view>
+</scroll-view>

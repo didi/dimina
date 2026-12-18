@@ -133,6 +133,18 @@ describe('ScrollView programmatic scroll behavior', () => {
 		expect(scrollToSpy).not.toHaveBeenCalled()
 	})
 
+	it('preserves the disabled axis when both offsets are provided', async () => {
+		const offset = ref(80)
+		const { scrollToSpy } = mountScrollView(
+			() => ({ scrollX: true, scrollLeft: offset.value, scrollTop: 30 }),
+			{ currentScrollTop: 12 },
+		)
+		expect(scrollToSpy).toHaveBeenCalledWith({ left: 80, top: 12, behavior: 'instant' })
+		offset.value = 100
+		await nextTick()
+		expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 100, top: 12, behavior: 'instant' })
+	})
+
 	it('keeps the current scroll-left when only scroll-top is set on mount', () => {
 		const { scrollToSpy } = mountScrollView(
 			() => ({ scrollY: true, scrollTop: 120 }),

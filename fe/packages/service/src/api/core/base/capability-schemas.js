@@ -32,7 +32,7 @@ const components = {
 	'radio-group': '',
 	'rich-text': 'nodes space user-select',
 	'root-portal': 'enable',
-	'scroll-view': 'scroll-x scroll-y upper-threshold lower-threshold scroll-top scroll-left scroll-into-view scroll-with-animation enable-back-to-top refresher-enabled refresher-threshold refresher-default-style refresher-background refresher-triggered bounces show-scrollbar enable-flex enhanced paging-enabled',
+	'scroll-view': 'scroll-x scroll-y upper-threshold lower-threshold scroll-top scroll-left scroll-into-view scroll-into-view-offset scroll-with-animation enable-back-to-top refresher-enabled refresher-threshold refresher-default-style refresher-background refresher-triggered bounces show-scrollbar enable-flex enhanced paging-enabled using-sticky',
 	slider: 'min max step disabled value color selected-color active-color background-color block-size block-color show-value',
 	slot: 'name',
 	swiper: 'indicator-dots indicator-color indicator-active-color autoplay current current-item-id interval duration circular vertical display-multiple-items previous-margin easing-function next-margin snap-to-edge',

@@ -5,6 +5,77 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('scroll-into-view measures app.wxss layout before onReady and on later mounts (#453)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/scroll/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ currentPage }) => {
+		const frame = currentPage()
+		const ready = frame.locator('#ready-offset').filter({ hasText: /ready: \d+/ })
+		assert.equal(await ready.textContent(), 'ready: 150')
+		const position = id => frame.locator(id).evaluate(el => [el.clientWidth, el.scrollWidth, el.scrollLeft])
+		assert.deepEqual(await position('#initial'), [150, 300, 150])
+		const axes = await frame.locator('#positioned').evaluate((el) => {
+			const { overflowX, overflowY } = getComputedStyle(el)
+			return [overflowX, overflowY, el.scrollLeft, el.scrollTop]
+		})
+		assert.deepEqual(axes, ['auto', 'auto', 75, 10])
+
+		await frame.locator('#toggle').click()
+		assert.deepEqual(await position('#inserted'), [150, 300, 140])
+		await frame.locator('#toggle').click()
+		await frame.locator('#inserted').waitFor({ state: 'detached' })
+		await frame.locator('#toggle').click()
+		assert.deepEqual(await position('#inserted'), [150, 300, 140])
+	})
+})
+
+test('scroll-view only passes flex layout to children when enable-flex is set (#453)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/scroll/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ currentPage }) => {
+		const frame = currentPage()
+		const column = frame.locator('#column')
+		const layout = await column.evaluate(el => ({
+			display: getComputedStyle(el).display,
+			heights: [...el.querySelectorAll('.item')].map(item => item.offsetHeight),
+			firstTop: el.querySelector('.item').getBoundingClientRect().top - el.getBoundingClientRect().top,
+			scrollHeight: el.scrollHeight,
+			clientHeight: el.clientHeight,
+		}))
+		assert.deepEqual(layout, { display: 'flex', heights: [150, 150, 150], firstTop: 0, scrollHeight: 450, clientHeight: 150 })
+		assert.equal(await column.getAttribute('type'), null)
+
+		const tileOffsets = id => frame.locator(id).evaluate(el => [...el.querySelectorAll('.tile')].map(tile => (
+			tile.getBoundingClientRect().left - el.getBoundingClientRect().left
+		)))
+		assert.deepEqual(await tileOffsets('#row'), [0, 0])
+		assert.deepEqual(await tileOffsets('#block'), [0, 0])
+		await frame.locator('#toggle').click()
+		await frame.getByText('300/450', { exact: true }).waitFor()
+		assert.equal(await column.getAttribute('type'), null)
+		assert.deepEqual(await tileOffsets('#row'), [0, 100])
+		assert.equal(await frame.locator('#row .tile').first().evaluate(el => el.offsetHeight), 80)
+		const horizontal = await frame.locator('#row').evaluate((el) => {
+			el.scrollLeft = el.scrollWidth
+			return [el.scrollWidth, el.scrollLeft]
+		})
+		assert.deepEqual(horizontal, [200, 50])
+		await frame.locator('#toggle').click()
+		await frame.getByText('Enable flex', { exact: true }).waitFor()
+		assert.deepEqual(await tileOffsets('#row'), [0, 0])
+
+		const sticky = await frame.locator('#sticky').evaluate((el) => {
+			el.scrollTop = 90
+			return [el.scrollTop, el.querySelector('#header').getBoundingClientRect().top - el.getBoundingClientRect().top]
+		})
+		assert.deepEqual(sticky, [90, 0])
+	})
+})
+
 test('WXSS preserves view.counter > .counter > view across app and page styles (#452)', async () => {
 	await withMiniProgram({
 		projectRoot,
@@ -48,7 +119,9 @@ test('canvas touch bindings and native scrolling coexist unless the gesture is c
 			}
 			await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 		}
-		for (const id of ['plain', 'second', 'caught']) {
+		// Chromium can make the next touch sequence non-cancelable during a native
+		// fling. Exercise the gestures that need preventDefault before free panning.
+		for (const id of ['second', 'caught', 'plain']) {
 			await drag(`#${id}`)
 			const result = frame.locator('#result').filter({ hasText: `${id}:` })
 			const [, distance, clientDistance] = (await result.textContent()).split(':').map(Number)

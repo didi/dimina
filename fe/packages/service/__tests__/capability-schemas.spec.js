@@ -14,7 +14,7 @@ describe('qualified capability schemas', () => {
 	it('checks implemented built-in components, attributes and attribute values', () => {
 		const invoke = globalThis.DiminaServiceBridge.invoke
 		invoke.mockImplementation(message => message.body.params === 'openSetting')
-		for (const schema of ['text', 'text.selectable', 'text.space.nbsp', 'button.size.mini', 'button.open-type.openSetting', 'scroll-view.refresher-enabled']) {
+		for (const schema of ['text', 'text.selectable', 'text.space.nbsp', 'button.size.mini', 'button.open-type.openSetting', 'scroll-view.refresher-enabled', 'scroll-view.scroll-into-view-offset', 'scroll-view.using-sticky']) {
 			expect(canIUse(schema)).toBe(true)
 		}
 		for (const schema of ['live-player', 'text.missing', 'text.space.unknown', 'button.open-type.contact', 'button.open-type.getUserInfo', 'button..size']) {

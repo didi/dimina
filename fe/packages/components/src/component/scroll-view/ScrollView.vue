@@ -28,6 +28,8 @@ function parseLengthToPx(value, fallback = 0) {
 }
 
 const props = defineProps({
+	// 当前按普通滚动区域渲染，消费 type 以免透传到原生元素。
+	type: String,
 	/**
 	 * 允许横向滚动
 	 */
@@ -73,6 +75,11 @@ const props = defineProps({
 	 */
 	scrollIntoView: {
 		type: String,
+	},
+	/** 目标元素与滚动区域起点之间的附加偏移量。 */
+	scrollIntoViewOffset: {
+		type: [Number, String],
+		default: 0,
 	},
 	/**
 	 * 在设置滚动条位置时使用动画过渡
@@ -201,6 +208,7 @@ const props = defineProps({
 })
 
 const info = useInfo()
+const afterStyleSync = inject('dimina-after-style-sync', callback => callback())
 const scrollView = ref(null)
 
 const hideScrollBar = computed(() => {
@@ -410,49 +418,45 @@ watch([() => props.refresherEnabled, () => props.refresherTriggered], ([enabled,
 
 useTouchEvents(info, scrollView)
 
-// 监听滚动位置的变化
-watch(
-	() => [props.scrollTop, props.scrollLeft],
-	([newScrollTop, newScrollLeft]) => {
-		if (scrollView.value) {
-			scrollView.value.scrollTo({
-				top: newScrollTop === undefined ? scrollView.value.scrollTop : parseLengthToPx(newScrollTop, 0),
-				left: newScrollLeft === undefined ? scrollView.value.scrollLeft : parseLengthToPx(newScrollLeft, 0),
-				behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
-			})
-		}
-	},
-	{ flush: 'post' },
-)
+const requestedTop = () => props.scrollY ? props.scrollTop : undefined
+const requestedLeft = () => props.scrollX ? props.scrollLeft : undefined
 
-function scrollToChild(id) {
-	if (!id || !scrollView.value) return
-	const escapedId = window.CSS?.escape ? CSS.escape(id) : id.replace(/(["'\\#.:[\],>+~*^$|=()])/g, '\\$1')
-	const target = scrollView.value.querySelector(`#${escapedId}`)
-	if (!target) return
-	const rootRect = scrollView.value.getBoundingClientRect()
-	const targetRect = target.getBoundingClientRect()
-	scrollView.value.scrollTo({
-		top: props.scrollY ? scrollView.value.scrollTop + targetRect.top - rootRect.top : scrollView.value.scrollTop,
-		left: props.scrollX ? scrollView.value.scrollLeft + targetRect.left - rootRect.left : scrollView.value.scrollLeft,
+function scrollToPosition() {
+	const el = scrollView.value
+	const top = requestedTop()
+	const left = requestedLeft()
+	if (!el || (top === undefined && left === undefined)) return
+	el.scrollTo({
+		top: top === undefined ? el.scrollTop : parseLengthToPx(top),
+		left: left === undefined ? el.scrollLeft : parseLengthToPx(left),
 		behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
 	})
 }
 
-watch(() => props.scrollIntoView, scrollToChild, { flush: 'post' })
+function scrollToChild() {
+	const el = scrollView.value
+	const id = props.scrollIntoView
+	if (!el || !id || (!props.scrollX && !props.scrollY)) return
+	const escapedId = window.CSS?.escape ? CSS.escape(id) : id.replace(/(["'\\#.:[\],>+~*^$|=()])/g, '\\$1')
+	const target = el.querySelector(`#${escapedId}`)
+	if (!target) return
+	const rootRect = el.getBoundingClientRect()
+	const targetRect = target.getBoundingClientRect()
+	const offset = parseLengthToPx(props.scrollIntoViewOffset)
+	el.scrollTo({
+		top: props.scrollY ? el.scrollTop + targetRect.top - rootRect.top + offset : el.scrollTop,
+		left: props.scrollX ? el.scrollLeft + targetRect.left - rootRect.left + offset : el.scrollLeft,
+		behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
+	})
+}
+
+watch([requestedTop, requestedLeft], () => afterStyleSync(scrollToPosition), { flush: 'post' })
+watch(() => props.scrollIntoView, () => afterStyleSync(scrollToChild), { flush: 'post' })
 
 onMounted(() => {
-	// 初始化滚动位置
-	if (scrollView.value) {
-		if (props.scrollTop !== undefined || props.scrollLeft !== undefined) {
-			scrollView.value.scrollTo({
-				top: props.scrollTop === undefined ? scrollView.value.scrollTop : parseLengthToPx(props.scrollTop, 0),
-				left: props.scrollLeft === undefined ? scrollView.value.scrollLeft : parseLengthToPx(props.scrollLeft, 0),
-				behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
-			})
-		}
-		if (props.scrollIntoView) scrollToChild(props.scrollIntoView)
-	}
+	// 先应用初始位置，再按目标元素定位，保证 scroll-into-view 优先。
+	if (requestedTop() !== undefined || requestedLeft() !== undefined) afterStyleSync(scrollToPosition)
+	if (props.scrollIntoView) afterStyleSync(scrollToChild)
 })
 </script>
 
@@ -464,14 +468,19 @@ onMounted(() => {
 		@touchstart="handleTouchStart" @touchmove="handleTouchMove($event); handleEnhancedTouchMove($event)"
 		@touchend="handleTouchEnd" @touchcancel="handleTouchEnd"
 	>
-		<slot />
+		<div
+			class="dd-scroll-view-content"
+			:class="{ 'enable-flex': props.enableFlex, 'using-sticky': props.usingSticky }"
+		>
+			<slot />
+		</div>
 	</div>
 </template>
 
 <style lang="scss">
 .dd-scroll-view {
 	position: relative;
-	overflow: auto;
+	overflow: hidden !important;
 	width: 100%;
 	height: inherit;
 	-webkit-overflow-scrolling: touch;
@@ -483,17 +492,10 @@ onMounted(() => {
 
 	&.scroll-x {
 		overflow-x: auto !important;
-		overflow-y: hidden !important;
 	}
 
 	&.scroll-y {
-		overflow-x: hidden !important;
 		overflow-y: auto !important;
-	}
-
-	// 当两个方向都允许滚动时
-	&.scroll-x.scroll-y {
-		overflow: auto;
 	}
 
 	&.scroll-disabled {
@@ -508,6 +510,24 @@ onMounted(() => {
 		width: 0;
 		height: 0;
 	}
+}
 
+.dd-scroll-view-content {
+	// 占满视口，避免外层 flex 的收缩和居中改变子项尺寸或裁掉内容起点。
+	width: 100%;
+	height: 100%;
+
+	// 吸顶元素的包含块要覆盖全部内容，不能在第一屏结束。
+	&.using-sticky {
+		height: auto;
+	}
+
+	&.enable-flex {
+		display: inherit;
+		flex-direction: inherit;
+		flex-wrap: inherit;
+		align-items: inherit;
+		justify-content: inherit;
+	}
 }
 </style>

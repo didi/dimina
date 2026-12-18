@@ -1,2 +1,4 @@
 .counter { align-items: center; justify-content: center; }
 view.counter { flex-direction: column; }
+.app-strip { display: block; white-space: nowrap; width: 150px; height: 40px; }
+.app-strip .cell { display: inline-block; width: 150px; height: 100%; }

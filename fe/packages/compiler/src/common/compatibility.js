@@ -242,6 +242,15 @@ function inspectTemplateElement(tagName, attrs, startIndex, getLine, filePath, c
 	if (components?.[tagName]) {
 		return
 	}
+	if (tagName === 'scroll-view' && (attrs?.type === 'list' || attrs?.type === 'custom')) {
+		const location = formatLocation(filePath, getLine(startIndex))
+		warnOnce(
+			'component-attribute',
+			`scroll-view.type.${attrs.type}`,
+			location,
+			`[compat] Unsupported <scroll-view type="${attrs.type}"> mode, falling back to standard scrolling${location}`,
+		)
+	}
 
 	const isKnownBuiltin = reference.supportedBuiltinComponents.has(tagName) || miniProgramBuiltinTags.has(tagName)
 	if (references && isKnownBuiltin) {

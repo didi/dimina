@@ -76,6 +76,24 @@ describe('compatibility diagnostics', () => {
 		expect(warn.mock.calls[0][0]).toContain('/pages/index/index.js:2')
 	})
 
+	it('warns only for static list and custom modes on the built-in scroll-view', () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const template = [
+			'<scroll-view scroll-y />',
+			'<scroll-view type="list" />',
+			'<scroll-view type="custom" />',
+			'<scroll-view type="{{mode}}" />',
+		].join('\n')
+		checkTemplateCompatibility(template, '/pages/scroll.wxml')
+		checkTemplateCompatibility(template, '/pages/override.wxml', { 'scroll-view': '/components/scroll' })
+
+		expect(warn).toHaveBeenCalledTimes(2)
+		expect(warn.mock.calls[0][0]).toContain('<scroll-view type="list">')
+		expect(warn.mock.calls[0][0]).toContain('/pages/scroll.wxml:2')
+		expect(warn.mock.calls[1][0]).toContain('<scroll-view type="custom">')
+		expect(warn.mock.calls[1][0]).toContain('/pages/scroll.wxml:3')
+	})
+
 	it('warns for unsupported template components but skips declared custom components', () => {
 		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 

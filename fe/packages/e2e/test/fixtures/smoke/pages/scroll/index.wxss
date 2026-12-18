@@ -1,0 +1,7 @@
+scroll-view { display: flex; flex-direction: column; justify-content: center; }
+.item { height: 150px; }
+#row { width: 150px; height: 80px; flex-direction: row; justify-content: flex-start; align-items: center; }
+#row .tile { height: 100%; }
+#block, #sticky { display: block; flex-direction: row; height: 80px; }
+#header { position: sticky; top: 0; height: 20px; }
+.tile { flex: none; width: 100px; height: 20px; }

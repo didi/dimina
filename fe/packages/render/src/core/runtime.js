@@ -208,7 +208,8 @@ function observeStyleScopeRoot(root, scopeIds, pageScopeId, addedScopes) {
 	}
 	applyStyleScopeAttributes(root, scopeIds, true, pageScopeId, addedScopes)
 
-	const observer = new MutationObserver((records) => {
+	const syncChanges = (records) => {
+		if (!records.length) return
 		const changed = new Set()
 		for (const record of records) {
 			if (record.type === 'attributes') {
@@ -229,14 +230,18 @@ function observeStyleScopeRoot(root, scopeIds, pageScopeId, addedScopes) {
 				addedScopes,
 			)
 		}
-	})
+	}
+	const observer = new MutationObserver(syncChanges)
 	observer.observe(root, {
 		childList: true,
 		subtree: true,
 		attributes: true,
 		attributeFilter: [COMPONENT_HOST_ATTRIBUTE, STYLE_ISOLATION_ATTRIBUTE],
 	})
-	return observer
+	return {
+		flush: () => syncChanges(observer.takeRecords()),
+		disconnect: () => observer.disconnect(),
+	}
 }
 
 function collectVNodeRootElements(vnode, result = [], isComponentBoundary) {
@@ -263,14 +268,37 @@ function collectVNodeRootElements(vnode, result = [], isComponentBoundary) {
 	return result
 }
 
-function installStyleScopeSync(roots, scopeIds, pageScopeId) {
+function usePageStyleScopes(instance, scopeIds, pageScopeId) {
 	const normalizedScopeIds = [...new Set(scopeIds.filter(Boolean))]
 	// Keep the scope attributes Vue applied for lexical page ownership intact.
 	const addedScopes = new WeakMap()
-	const observers = roots
-		.map(root => observeStyleScopeRoot(root, normalizedScopeIds, pageScopeId, addedScopes))
-		.filter(Boolean)
-	return () => observers.forEach(observer => observer.disconnect())
+	const pending = new Set()
+	let observers
+	let clearFrameScopes
+
+	// Child mounted hooks run before the page's. Later inserts can also be
+	// measured before MutationObserver has delivered their scope changes.
+	provide('dimina-after-style-sync', (measure) => {
+		if (!observers) {
+			pending.add(measure)
+			return
+		}
+		for (const observer of observers) observer.flush()
+		measure()
+	})
+	onMounted(() => {
+		clearFrameScopes = installPageFrameStyleScopes(normalizedScopeIds)
+		observers = collectVNodeRootElements(instance.subTree)
+			.map(root => observeStyleScopeRoot(root, normalizedScopeIds, pageScopeId, addedScopes))
+			.filter(Boolean)
+		for (const measure of pending) measure()
+		pending.clear()
+	})
+	onUnmounted(() => {
+		pending.clear()
+		observers?.forEach(observer => observer.disconnect())
+		clearFrameScopes?.()
+	})
 }
 
 function installPageFrameStyleScopes(scopeIds) {
@@ -1013,8 +1041,7 @@ class Runtime {
 							const instance = vueInstance.proxy
 							instance.__page__ = true
 							that.setModuleInstance(that.pageId, instance)
-							let stopStyleScopeSync = () => {}
-							let clearPageFrameStyleScopes = () => {}
+							usePageStyleScopes(vueInstance, globalStyleScopeIds, sId)
 
 							let pageScrollController
 							const sendPageEvent = (type, detail = {}) => message.send({
@@ -1022,12 +1049,6 @@ class Runtime {
 							})
 
 							onMounted(() => {
-								clearPageFrameStyleScopes = installPageFrameStyleScopes(globalStyleScopeIds)
-								stopStyleScopeSync = installStyleScopeSync(
-									collectVNodeRootElements(vueInstance.subTree),
-									globalStyleScopeIds,
-									sId,
-								)
 								pageScrollController = createPageScrollController({
 									config: pageModule.moduleInfo.pageConfig,
 									onScroll: scrollTop => sendPageEvent('pageScroll', { scrollTop }),
@@ -1057,8 +1078,6 @@ class Runtime {
 							})
 
 							onUnmounted(() => {
-								stopStyleScopeSync()
-								clearPageFrameStyleScopes()
 								pageScrollController?.dispose()
 								if (that.pageScrollController === pageScrollController) that.pageScrollController = null
 							})
