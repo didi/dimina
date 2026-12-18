@@ -1,6 +1,17 @@
-<scroll-view id="charts" scroll-x>
-	<canvas wx:for="{{charts}}" wx:key="*this" type="2d" id="{{item}}" canvas-id="{{item}}"
-		style="width:200vw;height:100px" bindtouchstart="start" bindtouchmove="move" bindtouchend="end" />
-	<canvas id="tap-only" type="2d" style="width:200vw;height:100px" bindtap="tap" />
+<scroll-view id="vertical" scroll-y style="height:100vh">
+	<view id="result" style="height:90px">{{result}}</view>
+	<canvas id="plain" canvas-id="plain" type="2d" style="width:200vw;height:90px"
+		bindtouchstart="start" bindtouchmove="move" bindtouchend="end" />
+	<view id="overflow" style="width:100%;overflow:auto">
+		<canvas id="native" canvas-id="native" type="2d" style="width:200vw;height:90px"
+			bindtouchstart="start" bindtouchmove="move" bindtouchend="end" />
+	</view>
+	<scroll-view id="charts" scroll-x>
+		<canvas wx:for="{{charts}}" wx:key="*this" type="2d" id="{{item}}" canvas-id="{{item}}"
+			style="width:200vw;height:90px" disable-scroll="{{true}}" bindtouchstart="start" bindtouchmove="move" bindtouchend="end" />
+		<canvas id="caught" canvas-id="caught" type="2d" style="width:200vw;height:90px"
+			bindtouchstart="start" catchtouchmove="move" bindtouchend="end" />
+		<canvas id="tap-only" type="2d" style="width:200vw;height:90px" disable-scroll="{{true}}" bindtap="tap" />
+	</scroll-view>
+	<view style="height:100vh"></view>
 </scroll-view>
-<view id="result">{{result}}</view>

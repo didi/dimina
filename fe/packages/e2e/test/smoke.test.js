@@ -5,7 +5,7 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
-test('a draggable canvas receives horizontal movement without scrolling its parent (#447)', async () => {
+test('canvas touch bindings and native scrolling coexist unless the gesture is captured (#447)', async () => {
 	await withMiniProgram({
 		projectRoot,
 		pagePath: 'pages/charts/index',
@@ -18,11 +18,11 @@ test('a draggable canvas receives horizontal movement without scrolling its pare
 		const box = await charts.boundingBox()
 		// Synthetic DOM touch events bypass Chromium's scroll handling.
 		const input = await page.context().newCDPSession(page)
-		async function drag(selector) {
+		async function drag(selector, vertical = false) {
 			const canvas = await frame.locator(selector).boundingBox()
-			const y = canvas.y + canvas.height / 2
 			for (let step = 0; step <= 8; step++) {
-				const x = box.x + box.width * (0.8 - step * 0.075)
+				const x = box.x + box.width * (vertical ? 0.5 : 0.8 - step * 0.075)
+				const y = canvas.y + canvas.height / 2 - (vertical ? step * 12 : 0)
 				await input.send('Input.dispatchTouchEvent', {
 					type: step === 0 ? 'touchStart' : 'touchMove',
 					touchPoints: [{ x, y }],
@@ -30,17 +30,29 @@ test('a draggable canvas receives horizontal movement without scrolling its pare
 			}
 			await input.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
 		}
-		await drag('#second')
-		const result = frame.locator('#result').filter({ hasText: ':' })
-		const [id, distance] = (await result.textContent()).split(':')
-		assert.equal(id, 'second')
-		assert.ok(Number(distance) > box.width * 0.4, `Canvas moved only ${distance}px`)
-		assert.equal(await charts.evaluate(el => el.scrollLeft), 0)
+		for (const id of ['plain', 'second', 'caught']) {
+			await drag(`#${id}`)
+			const result = frame.locator('#result').filter({ hasText: `${id}:` })
+			const [, distance, clientDistance] = (await result.textContent()).split(':').map(Number)
+			assert.ok(distance > box.width * 0.4, `${id} received only ${distance}px`)
+			assert.equal(distance, clientDistance)
+			assert.equal(await charts.evaluate(el => el.scrollLeft), 0)
+		}
+
+		await drag('#native')
+		const result = frame.locator('#result').filter({ hasText: 'native:' })
+		const [, distance, clientDistance] = (await result.textContent()).split(':').map(Number)
+		assert.ok(clientDistance > box.width * 0.4)
+		assert.ok(await frame.locator('#overflow').evaluate(el => el.scrollLeft > 0))
+		assert.ok(distance < clientDistance, 'relative x follows the scrolling canvas')
 
 		await frame.locator('#tap-only').tap({ position: { x: 40, y: 40 } })
 		await frame.getByText('tap', { exact: true }).waitFor()
 		await drag('#tap-only')
 		assert.ok(await charts.evaluate(el => el.scrollLeft > 0))
+
+		await drag('#plain', true)
+		assert.ok(await frame.locator('#vertical').evaluate(el => el.scrollTop > 0))
 	})
 })
 

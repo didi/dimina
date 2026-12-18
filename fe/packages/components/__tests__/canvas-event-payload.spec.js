@@ -54,6 +54,26 @@ beforeEach(() => {
 })
 
 describe('canvas 事件载荷', () => {
+	it.each([
+		[{}, false],
+		[{ bindtap: 'tap' }, false],
+		[{ bindtouchstart: 'start' }, true],
+		[{ 'bind:touchmove': 'move' }, true],
+		[{ bindtouchend: 'end' }, true],
+		[{ bindtouchcancel: 'cancel' }, true],
+		[{ bindlongtap: 'longtap' }, true],
+	])('disable-scroll 按绑定的手势决定是否阻止画布滚动 %j', (attrs, expected) => {
+		const container = mount(() => h(Canvas, { ...attrs, disableScroll: true }))
+		const event = fire(container.querySelector('canvas'), 'touchmove', { touches: [touchPoint()] })
+		expect(event.defaultPrevented).toBe(expected)
+	})
+
+	it('画布禁滚不拦截覆盖层自己的滚动', () => {
+		const container = mount(() => h(Canvas, { bindtouchmove: 'move', disableScroll: true }, () => h('div', { id: 'overlay' })))
+		const event = fire(container.querySelector('#overlay'), 'touchmove', { touches: [touchPoint()] })
+		expect(event.defaultPrevented).toBe(false)
+	})
+
 	it('不把框架内部的归属标记交给小程序', async () => {
 		const container = mount(() => h(Canvas, {
 			bindtouchstart: 'onTouchStart',

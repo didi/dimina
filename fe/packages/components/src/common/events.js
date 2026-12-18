@@ -340,8 +340,13 @@ function hasCaptureEvent(info, eventType = 'tap') {
 	)
 }
 
-// 全部由 useTouchEvents 统一派发的手势事件
-const INTERACTION_EVENTS = ['tap', 'longpress', 'longtap', 'canceltap', 'touchstart', 'touchmove', 'touchend', 'touchcancel']
+// Canvas 的 disable-scroll 只随触摸阶段或 longtap 绑定生效。
+const CANVAS_GESTURES = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'longtap']
+const INTERACTION_EVENTS = ['tap', 'longpress', 'canceltap', ...CANVAS_GESTURES]
+
+function hasCanvasGesture(info) {
+	return CANVAS_GESTURES.some(eventType => hasEvent(info, eventType))
+}
 
 /**
  * 组件是否绑定了任意手势事件，决定要不要安装 useTouchEvents
@@ -352,4 +357,4 @@ function hasInteractionEvent(info) {
 	return INTERACTION_EVENTS.some(eventType => hasEvent(info, eventType))
 }
 
-export { getEventTarget, hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerComponentEvent, triggerEvent, useInfo }
+export { getEventTarget, hasCanvasGesture, hasCaptureEvent, hasCatchEvent, hasEvent, hasInteractionEvent, invokeAPI, invokeAPIWithCallback, offEvent, onEvent, triggerComponentEvent, triggerEvent, useInfo }
