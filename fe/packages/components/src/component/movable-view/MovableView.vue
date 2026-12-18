@@ -3,6 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/movable-view.html
 
 import { triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
+import { useMouseDrag } from '@/common/useMouseDrag'
 
 const props = defineProps({
 	/**
@@ -136,6 +137,7 @@ let childRect = { width: 0, height: 0 }
 let lastPositionX = 0
 let lastPositionY = 0
 let rafId = null
+let pendingMove = null
 let startDistance = 0
 let startScale = 1
 let lastPointerX = 0
@@ -175,9 +177,10 @@ onUnmounted(() => {
 		resizeObserver.disconnect()
 		resizeObserver = null
 	}
-	if (rafId) {
+	if (rafId !== null) {
 		cancelAnimationFrame(rafId)
 		rafId = null
+		pendingMove = null
 	}
 })
 
@@ -227,12 +230,20 @@ function constrainPosition(x, y) {
 	return { x: constrainedX, y: constrainedY }
 }
 
-function triggerMovableTouchEvent(type, event) {
+const startMouseDrag = useMouseDrag(startDrag, drag, endDrag)
+
+function triggerMovableTouchEvent(type, event, mouseTarget) {
+	// 窗口收到的移动和松开事件仍属于最初按下的节点。
 	triggerEvent(type, {
-		event,
+		event: mouseTarget ? {
+			target: mouseTarget,
+			pageX: event.pageX,
+			pageY: event.pageY,
+			stopPropagation: () => event.stopPropagation(),
+		} : event,
 		info,
 		currentTarget: movableView.value,
-		eventPathCurrentTarget: event.currentTarget,
+		eventPathCurrentTarget: mouseTarget ? movableView.value : event.currentTarget,
 	})
 }
 
@@ -241,6 +252,8 @@ function startDrag(event) {
 		triggerMovableTouchEvent('touchstart', event)
 		return
 	}
+	// 嵌套在 swiper 内时，鼠标拖动只由当前 movable-view 接管。
+	if (!event.touches) event.stopPropagation()
 	duration.value = '0s'
 	if (props.scale && event.touches?.length >= 2) {
 		const [first, second] = event.touches
@@ -264,7 +277,7 @@ function startDrag(event) {
 	triggerMovableTouchEvent('touchstart', event)
 }
 
-function drag(event) {
+function drag(event, mouseTarget) {
 	if (isScaling && event.touches?.length >= 2) {
 		if (event.cancelable) event.preventDefault()
 		const [first, second] = event.touches
@@ -282,75 +295,92 @@ function drag(event) {
 	}
 	if (props.disabled || !isDragging) {
 		if (props.disabled) {
-			triggerMovableTouchEvent('touchmove', event)
+			triggerMovableTouchEvent('touchmove', event, mouseTarget)
 		}
 		return
 	}
 
-	event.stopPropagation()
+	if (event.touches) event.stopPropagation()
 
-	if (rafId) {
-		cancelAnimationFrame(rafId)
-	}
-
-	rafId = requestAnimationFrame(() => {
-		const nX = event.touches ? event.touches[0].clientX : event.clientX
-		const nY = event.touches ? event.touches[0].clientY : event.clientY
-		const time = event.timeStamp || performance.now()
-		const elapsed = Math.max(time - lastPointerTime, 1)
-		velocityX = (nX - lastPointerX) / elapsed
-		velocityY = (nY - lastPointerY) / elapsed
-		lastPointerX = nX
-		lastPointerY = nY
-		lastPointerTime = time
-
-		const dx = nX - startX
-		const dy = nY - startY
-		const constrained = constrainPosition(dx, dy)
-		const damp = (value, boundary) => boundary + (value - boundary) / Math.max(props.damping / 5, 1)
-		const constrainedX = props.outOfBounds && constrained.x !== dx ? damp(dx, constrained.x) : constrained.x
-		const constrainedY = props.outOfBounds && constrained.y !== dy ? damp(dy, constrained.y) : constrained.y
-
-		isUpdatingFromDrag = true
-
-		if (props.direction === 'horizontal') {
-			currentX.value = constrainedX
-			emit('update:x', constrainedX)
-		}
-		else if (props.direction === 'vertical') {
-			currentY.value = constrainedY
-			emit('update:y', constrainedY)
-		}
-		else if (props.direction === 'all') {
-			currentX.value = constrainedX
-			currentY.value = constrainedY
-			emit('update:x', constrainedX)
-			emit('update:y', constrainedY)
-		}
-
-		if (props.direction !== 'none') {
-			triggerComponentEvent('change', {
-				info,
-				element: movableView.value,
-				detail: {
-					x: currentX.value,
-					y: currentY.value,
-					source: constrained.x === dx && constrained.y === dy ? 'touch' : 'touch-out-of-bounds',
-				},
-			})
-		}
-	})
+	pendingMove = event
+	if (rafId === null) rafId = requestAnimationFrame(applyPendingMove)
 }
 
-function endDrag(event) {
+function applyPendingMove() {
+	rafId = null
+	const event = pendingMove
+	pendingMove = null
+	if (!isDragging || props.disabled) return
+	const nX = event.touches ? event.touches[0].clientX : event.clientX
+	const nY = event.touches ? event.touches[0].clientY : event.clientY
+	const time = event.timeStamp || performance.now()
+	const elapsed = Math.max(time - lastPointerTime, 1)
+	velocityX = (nX - lastPointerX) / elapsed
+	velocityY = (nY - lastPointerY) / elapsed
+	lastPointerX = nX
+	lastPointerY = nY
+	lastPointerTime = time
+
+	const dx = nX - startX
+	const dy = nY - startY
+	const constrained = constrainPosition(dx, dy)
+	const damp = (value, boundary) => boundary + (value - boundary) / Math.max(props.damping / 5, 1)
+	const constrainedX = props.outOfBounds && constrained.x !== dx ? damp(dx, constrained.x) : constrained.x
+	const constrainedY = props.outOfBounds && constrained.y !== dy ? damp(dy, constrained.y) : constrained.y
+
+	isUpdatingFromDrag = true
+
+	if (props.direction === 'horizontal') {
+		currentX.value = constrainedX
+		emit('update:x', constrainedX)
+	}
+	else if (props.direction === 'vertical') {
+		currentY.value = constrainedY
+		emit('update:y', constrainedY)
+	}
+	else if (props.direction === 'all') {
+		currentX.value = constrainedX
+		currentY.value = constrainedY
+		emit('update:x', constrainedX)
+		emit('update:y', constrainedY)
+	}
+
+	if (props.direction !== 'none') {
+		triggerComponentEvent('change', {
+			info,
+			element: movableView.value,
+			detail: {
+				x: currentX.value,
+				y: currentY.value,
+				source: constrained.x === dx && constrained.y === dy ? 'touch' : 'touch-out-of-bounds',
+			},
+		})
+	}
+}
+
+function endDrag(event, mouseTarget) {
+	// 快速拖动可能在下一帧前松手。先应用最后一次移动，再计算回弹和惯性。
+	if (rafId !== null) {
+		cancelAnimationFrame(rafId)
+		if (event.type === 'touchcancel') {
+			rafId = null
+			pendingMove = null
+		}
+		else {
+			applyPendingMove()
+		}
+	}
 	if (props.disabled) {
-		triggerMovableTouchEvent('touchend', event)
+		isDragging = false
+		isUpdatingFromDrag = false
+		isScaling = false
+		triggerMovableTouchEvent('touchend', event, mouseTarget)
 		return
 	}
 
 	if (isScaling) {
 		isScaling = false
-		triggerMovableTouchEvent('touchend', event)
+		triggerMovableTouchEvent('touchend', event, mouseTarget)
 		return
 	}
 
@@ -383,12 +413,7 @@ function endDrag(event) {
 		triggerComponentEvent('change', { info, element: movableView.value, detail: { x: nextX, y: nextY, source } })
 	}
 
-	if (rafId) {
-		cancelAnimationFrame(rafId)
-		rafId = null
-	}
-
-	triggerMovableTouchEvent('touchend', event)
+	triggerMovableTouchEvent('touchend', event, mouseTarget)
 }
 
 watch([() => props.x, () => props.y], ([nX, nY], [pX, pY]) => {
@@ -417,7 +442,7 @@ watch([() => props.scaleValue, () => props.scaleMin, () => props.scaleMax], ([va
 	<div
 		ref="movableView" v-bind="$attrs" class="dd-movable-view" :class="[`direction-${direction}`]"
 		aria-dropeffect="move" aria-label="可移动" @touchstart="startDrag" @touchmove="drag" @touchend="endDrag"
-		@touchcancel="endDrag" @mousedown="startDrag" @mousemove="drag" @mouseup="endDrag" @mouseleave="endDrag"
+		@touchcancel="endDrag" @mousedown="startMouseDrag"
 	>
 		<div
 			ref="movableViewContent" class="dd-movable-view-content" :style="{

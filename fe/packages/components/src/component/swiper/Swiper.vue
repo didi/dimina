@@ -4,6 +4,7 @@
 
 import { subscribeRpxPixelConversion, transformRpx } from '@dimina/common'
 import { triggerComponentEvent, useInfo } from '@/common/events'
+import { useMouseDrag } from '@/common/useMouseDrag'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -511,11 +512,9 @@ watch(slotCount, () => {
 	}
 })
 
-function startDrag(event) {
-	if (!event.touches && event.button !== 0) {
-		return
-	}
+const startMouseDrag = useMouseDrag(startDrag, drag, endDrag)
 
+function startDrag(event) {
 	isPointerDown = true
 
 	// 拖动时，禁止自动播放
@@ -894,8 +893,7 @@ onBeforeUnmount(() => {
 		<div
 			class="dd-swiper-wrapper" :style="wrapperEventStyle"
 			:aria-label="Boolean(props.vertical) ? '可竖向滚动' : '可横向滚动'" @touchstart="startDrag"
-			@touchmove="drag" @touchend="endDrag" @touchcancel="endDrag" @mousedown="startDrag"
-			@mousemove="drag" @mouseup="endDrag" @mouseleave="endDrag"
+			@touchmove="drag" @touchend="endDrag" @touchcancel="endDrag" @mousedown="startMouseDrag"
 		>
 			<div ref="swiperSliders" class="dd-swiper-slides">
 				<div

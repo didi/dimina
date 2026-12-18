@@ -5,6 +5,45 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('movable-view follows fast mouse moves outside its bounds until release (#456)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/drag/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ page, currentPage }) => {
+		const box = currentPage().locator('.dd-movable-view-content')
+		const { x, y } = await box.boundingBox()
+		const offset = async () => {
+			const rect = await box.boundingBox()
+			return [rect.x - x, rect.y - y]
+		}
+		await page.mouse.move(x + 25, y + 25)
+		await page.mouse.down()
+		await page.mouse.move(x + 125, y + 125, { steps: 4 })
+		await page.mouse.up()
+		assert.deepEqual(await offset(), [100, 100])
+		await page.mouse.move(x + 145, y + 145)
+		assert.deepEqual(await offset(), [100, 100])
+	})
+})
+
+test('swiper keeps a mouse drag that leaves the wrapper in one step (#456)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/drag/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const { x, y } = await frame.locator('.dd-swiper-wrapper').boundingBox()
+		await page.mouse.move(x + 80, y + 50)
+		await page.mouse.down()
+		await page.mouse.move(x - 20, y + 50)
+		await page.mouse.up()
+		assert.equal(await frame.locator('.dd-swiper-slide-frame').evaluate(el => el.style.transform), 'translateX(-100%)')
+		await frame.locator('#current').filter({ hasText: 'slide 1' }).waitFor()
+	})
+})
+
 test('root-portal inherits page typography and keeps app.wxss styles when toggled (#455)', async () => {
 	await withMiniProgram({
 		projectRoot,
