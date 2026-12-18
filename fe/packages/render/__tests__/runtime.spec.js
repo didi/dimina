@@ -2,6 +2,7 @@ import { CANVAS_CONTRACT_CHANGE_EVENT, CANVAS_OWNER_PROP, APP_RPX_VALUES_PROPERT
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, onBeforeUnmount, onMounted, provide, resolveComponent, resolveDirective, Suspense, withDirectives } from 'vue'
 import Canvas from '../../components/src/component/canvas/Canvas.vue'
+import RootPortal from '../../components/src/component/root-portal/RootPortal.vue'
 import { createMiniProgramSlots } from '../src/core/slots'
 
 const CANVAS_ACTIVE_PROP = '__ddCanvasActive'
@@ -885,6 +886,7 @@ describe('runtime template components', () => {
 						render() {
 							return h('section', { class: 'applied-host' }, [
 								h('div', { class: 'applied-inner' }, 'applied'),
+								h(RootPortal, null, () => h('div', { class: 'applied-portal' })),
 							])
 						},
 					},
@@ -917,6 +919,7 @@ describe('runtime template components', () => {
 						render() {
 							return h('section', { class: 'isolated-host' }, [
 								h('div', { class: 'isolated-inner' }, 'isolated'),
+								h(RootPortal, null, () => h('div', { class: 'isolated-portal' })),
 							])
 						},
 					},
@@ -976,6 +979,17 @@ describe('runtime template components', () => {
 		expect(isolatedInner.hasAttribute('data-v-page-style-scope')).toBe(false)
 		expect(isolatedInner.hasAttribute('data-v-shared-component-scope')).toBe(false)
 
+		const appliedPortal = document.body.querySelector('.applied-portal')
+		const isolatedPortal = document.body.querySelector('.isolated-portal')
+		expect(appliedPortal.hasAttribute('data-v-app-style-scope')).toBe(true)
+		expect(isolatedPortal.hasAttribute('data-v-app-style-scope')).toBe(false)
+		const appliedChild = document.createElement('div')
+		const isolatedChild = document.createElement('div')
+		appliedPortal.append(appliedChild)
+		isolatedPortal.append(isolatedChild)
+		await vi.waitFor(() => expect(appliedChild.hasAttribute('data-v-page-style-scope')).toBe(true))
+		expect(isolatedChild.hasAttribute('data-v-page-style-scope')).toBe(false)
+
 		const dynamicApplied = document.createElement('div')
 		appliedInner.append(dynamicApplied)
 		const dynamicIsolated = document.createElement('div')
@@ -1017,6 +1031,8 @@ describe('runtime template components', () => {
 		expect(pageOwnedChild.matches('[data-v-app-style-scope][data-v-page-style-scope]')).toBe(true)
 
 		app.unmount()
+		expect(appliedPortal.isConnected).toBe(false)
+		expect(isolatedPortal.isConnected).toBe(false)
 		expect(document.body.hasAttribute('data-v-app-style-scope')).toBe(false)
 		expect(document.body.hasAttribute('data-v-page-style-scope')).toBe(false)
 		expect(document.body.hasAttribute('data-v-shared-component-scope')).toBe(false)

@@ -183,7 +183,8 @@ function applyStyleScopeAttributes(root, scopeIds, inheritedAccess, pageScopeId,
 	visit(root, inheritedAccess)
 }
 
-function canReceiveStylesFromParent(node, ownerRoot, pageScopeId, addedScopes) {
+function canReceiveStylesFromParent(node, ownerRoot, pageScopeId, addedScopes, rootAccess) {
+	if (node === ownerRoot) return rootAccess
 	let current = node.parentElement
 	while (current) {
 		if (current.hasAttribute(COMPONENT_HOST_ATTRIBUTE)) {
@@ -194,19 +195,17 @@ function canReceiveStylesFromParent(node, ownerRoot, pageScopeId, addedScopes) {
 		if (hasOwnPageStyleScope(current, pageScopeId, addedScopes)) {
 			return true
 		}
-		if (current === ownerRoot) {
-			return true
-		}
+		if (current === ownerRoot) return rootAccess
 		current = current.parentElement
 	}
 	return false
 }
 
-function observeStyleScopeRoot(root, scopeIds, pageScopeId, addedScopes) {
+function observeStyleScopeRoot(root, scopeIds, pageScopeId, addedScopes, rootAccess) {
 	if (!isElementNode(root) || scopeIds.length === 0) {
 		return null
 	}
-	applyStyleScopeAttributes(root, scopeIds, true, pageScopeId, addedScopes)
+	applyStyleScopeAttributes(root, scopeIds, rootAccess, pageScopeId, addedScopes)
 
 	const syncChanges = (records) => {
 		if (!records.length) return
@@ -225,7 +224,7 @@ function observeStyleScopeRoot(root, scopeIds, pageScopeId, addedScopes) {
 			applyStyleScopeAttributes(
 				node,
 				scopeIds,
-				node === root || canReceiveStylesFromParent(node, root, pageScopeId, addedScopes),
+				canReceiveStylesFromParent(node, root, pageScopeId, addedScopes, rootAccess),
 				pageScopeId,
 				addedScopes,
 			)
@@ -273,13 +272,27 @@ function usePageStyleScopes(instance, scopeIds, pageScopeId) {
 	// Keep the scope attributes Vue applied for lexical page ownership intact.
 	const addedScopes = new WeakMap()
 	const pending = new Set()
-	let observers
+	const observers = new Set()
 	let clearFrameScopes
+
+	// A portal lives outside the page subtree. Start its scope traversal with
+	// the declaring component's access, including for children inserted later.
+	function observeRoot(root, styleIsolation) {
+		const rootAccess = styleIsolation === undefined || acceptsGlobalStyles(styleIsolation)
+		const observer = observeStyleScopeRoot(root, normalizedScopeIds, pageScopeId, addedScopes, rootAccess)
+		if (!observer) return () => {}
+		observers.add(observer)
+		return () => {
+			observer.disconnect()
+			observers.delete(observer)
+		}
+	}
+	provide('dimina-observe-portal', observeRoot)
 
 	// Child mounted hooks run before the page's. Later inserts can also be
 	// measured before MutationObserver has delivered their scope changes.
 	provide('dimina-after-style-sync', (measure) => {
-		if (!observers) {
+		if (!clearFrameScopes) {
 			pending.add(measure)
 			return
 		}
@@ -288,15 +301,14 @@ function usePageStyleScopes(instance, scopeIds, pageScopeId) {
 	})
 	onMounted(() => {
 		clearFrameScopes = installPageFrameStyleScopes(normalizedScopeIds)
-		observers = collectVNodeRootElements(instance.subTree)
-			.map(root => observeStyleScopeRoot(root, normalizedScopeIds, pageScopeId, addedScopes))
-			.filter(Boolean)
+		for (const root of collectVNodeRootElements(instance.subTree)) observeRoot(root)
 		for (const measure of pending) measure()
 		pending.clear()
 	})
 	onUnmounted(() => {
 		pending.clear()
-		observers?.forEach(observer => observer.disconnect())
+		for (const observer of observers) observer.disconnect()
+		observers.clear()
 		clearFrameScopes?.()
 	})
 }
@@ -1526,6 +1538,7 @@ class Runtime {
 					provide('info', {
 						id: moduleId,
 						sId,
+						styleIsolation,
 					})
 					provide('path', resolvedComponentPath)
 					provide('dimina-template-components', that.createTemplateComponents(resolvedComponentPath, bridgeId))

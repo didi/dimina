@@ -1,5 +1,5 @@
 {
-  "pages": ["pages/home/index", "pages/details/index", "pages/popup/index", "pages/charts/index", "pages/scroll/index"],
+  "pages": ["pages/home/index", "pages/details/index", "pages/popup/index", "pages/charts/index", "pages/scroll/index", "pages/portal/index"],
   "window": {
     "navigationStyle": "custom"
   }

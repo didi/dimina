@@ -5,6 +5,29 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('root-portal inherits page typography and keeps app.wxss styles when toggled (#455)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/portal/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ currentPage }) => {
+		const frame = currentPage()
+		const dialog = frame.locator('.portal-dialog')
+		const styles = () => dialog.evaluate((el) => {
+			const { fontSize, color, padding, backgroundColor } = getComputedStyle(el)
+			return [!!el.closest('#origin'), fontSize, color, padding, backgroundColor]
+		})
+		const portaled = [false, '22px', 'rgb(18, 52, 86)', '20px', 'rgb(255, 255, 255)']
+		assert.deepEqual(await styles(), portaled)
+		await frame.locator('#toggle').click()
+		await frame.locator('#origin .portal-dialog').waitFor()
+		assert.deepEqual(await styles(), [true, '12px', 'rgb(101, 67, 33)', '20px', 'rgb(255, 255, 255)'])
+		await frame.locator('#toggle').click()
+		await frame.locator('#origin .portal-dialog').waitFor({ state: 'detached' })
+		assert.deepEqual(await styles(), portaled)
+	})
+})
+
 test('scroll-into-view measures app.wxss layout before onReady and on later mounts (#453)', async () => {
 	await withMiniProgram({
 		projectRoot,

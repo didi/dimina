@@ -9,13 +9,23 @@ defineProps({
 		default: true,
 	},
 })
+
+// 传送后不再位于原页面的样式观察范围内，仍沿用声明组件的样式隔离规则。
+const observePortal = inject('dimina-observe-portal', null)
+const owner = inject('info', {})
+const content = ref(null)
+watch(content, (root, _, onCleanup) => {
+	if (root && observePortal) onCleanup(observePortal(root, owner.styleIsolation))
+}, { flush: 'sync' })
 </script>
 
 <template>
 	<template v-if="enable">
 		<span v-bind="$attrs" class="dd-root-portal-host" />
-		<Teleport to="html">
-			<slot />
+		<Teleport to="body">
+			<div ref="content" style="display: contents">
+				<slot />
+			</div>
 		</Teleport>
 	</template>
 	<span v-else v-bind="$attrs" class="dd-root-portal-content">

@@ -228,6 +228,21 @@ describe('WeChat WXML compiler parity', () => {
 		expect(tree.children.map(node => node.props.key)).toEqual([1, '1', null])
 	})
 
+	it('evaluates arithmetic before concatenating WXML attributes (#454)', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': '<view class="demo-text-{{index+1}}" style="width:{{200-index}}px" data-rank="{{index+1}}"/>',
+		})
+		const { render } = modules.get('pages/home')
+		const first = render({ index: 0 }, {})
+		expect(first.props.class).toBe('demo-text-1')
+		expect(first.props['data-rank']).toBe(1)
+		expect(first.dirs).toContainEqual(['c-style', 'width:200px'])
+
+		const next = render({ index: 2 }, {})
+		expect(next.props.class).toBe('demo-text-3')
+		expect(next.dirs).toContainEqual(['c-style', 'width:198px'])
+	})
+
 	it('compiles multi-line class, single braces, and double-quoted strings containing apostrophes', async () => {
 		const [modules] = await compile({
 			'pages/home.wxml': `<view class="a\n  {{active ? 'on' : 'off'}}\n  c" data-label="prefix {mid} {{name}}" title="{{ ok ? &quot;it's&quot; : 'no' }}">ok</view>`,

@@ -260,7 +260,7 @@ describe('exparser component alignment', () => {
 		await nextTick()
 
 		expect(host.querySelector('.portal-child')).toBeNull()
-		const child = document.documentElement.querySelector('.portal-child')
+		const child = document.body.querySelector('.portal-child')
 		expect(child).not.toBeNull()
 		expect(child.style.position).toBe('')
 		expect(child.style.zIndex).toBe('')
