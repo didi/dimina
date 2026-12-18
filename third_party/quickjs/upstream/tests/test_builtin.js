@@ -264,6 +264,16 @@ function test_array()
     assert(a.indexOf(1.25, { valueOf() { a.push(1.25); return 0; } }), -1);
     a = [4, 2, null];
     assert(a.includes(1.25, { valueOf() { a.push(1.25); return 0; } }), false);
+
+    /* length assignment on a frozen array in non-strict mode does not
+       throw */
+    a = [1, 2, 3];
+    Object.freeze(a);
+    (new Function("a", 'a.length = "s"'))(a);
+
+    /* DefineProperty inside Set */
+    a = new Proxy([""], { defineProperty() { return false; } });
+    assert_throws(TypeError, () => a.copyWithin(0, 0));
 }
 
 function test_array_extension()
@@ -298,6 +308,25 @@ function test_array_iterator()
     n = 0;
     for (var k of Array.prototype.keys.call({ length: 2 ** 32 + 1 })) { if (++n > 5) break; }
     assert(n, 6);
+
+    /* next() reads the index and the array before the length */
+    var it, nested = false, inner;
+    var o = { get length() {
+        if (!nested) { nested = true; inner = it.next().value; }
+        return 2;
+    } };
+    it = Array.prototype.keys.call(o);
+    assert(it.next().value, 0);
+    assert(inner, 0);
+    assert(it.next().value, 1);
+    nested = false;
+    o = { 0: "a", get length() {
+        if (!nested) { nested = true; while (!it.next().done); }
+        return 1;
+    } };
+    it = Array.prototype.values.call(o);
+    assert(it.next().value, "a");
+    assert(it.next().done, true);
 }
 
 function test_string()
@@ -949,6 +978,17 @@ function test_map1(key_type, n)
     });
 
     assert(a.size, 0);
+
+    a = new Set([0]);
+    var n = 0;
+    for (var x of a) {
+        a.delete(x);
+        n++;
+        if (x < 99) {
+            a.add(x + 1)
+        }
+    }
+    assert(n, 100);
 }
 
 function test_map()

@@ -1,5 +1,5 @@
 diff --git a/quickjs.c b/quickjs.c
-index 5e5f328..b9134ec 100644
+index f664800..64630f2 100644
 --- a/quickjs.c
 +++ b/quickjs.c
 @@ -43,6 +43,7 @@
@@ -19,7 +19,7 @@ index 5e5f328..b9134ec 100644
  };
 
  struct JSClass {
-@@ -732,6 +735,7 @@ typedef struct JSFunctionBytecode {
+@@ -731,6 +734,7 @@ typedef struct JSFunctionBytecode {
          uint8_t *pc2line_buf;
          char *source;
      } debug;
@@ -27,7 +27,7 @@ index 5e5f328..b9134ec 100644
  } JSFunctionBytecode;
 
  typedef struct JSBoundFunction {
-@@ -2564,6 +2568,8 @@ void JS_SetRuntimeInfo(JSRuntime *rt, const char *s)
+@@ -2563,6 +2567,8 @@ void JS_SetRuntimeInfo(JSRuntime *rt, const char *s)
 
  void JS_FreeRuntime(JSRuntime *rt)
  {
@@ -36,7 +36,7 @@ index 5e5f328..b9134ec 100644
      struct list_head *el, *el1;
      int i;
 
-@@ -2784,6 +2790,8 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
+@@ -2782,6 +2788,8 @@ JSContext *JS_NewContextRaw(JSRuntime *rt)
          JS_FreeContext(ctx);
          return NULL;
      }
@@ -45,7 +45,7 @@ index 5e5f328..b9134ec 100644
      return ctx;
  }
 
-@@ -2964,6 +2972,8 @@ void JS_FreeContext(JSContext *ctx)
+@@ -2961,6 +2969,8 @@ void JS_FreeContext(JSContext *ctx)
      }
  #endif
 
@@ -54,7 +54,7 @@ index 5e5f328..b9134ec 100644
      js_free_modules(ctx, JS_FREE_MODULE_ALL);
 
      JS_FreeValue(ctx, ctx->global_obj);
-@@ -7587,6 +7597,7 @@ JSValue JS_Throw(JSContext *ctx, JSValue obj)
+@@ -7583,6 +7593,7 @@ JSValue JS_Throw(JSContext *ctx, JSValue obj)
      JS_FreeValue(ctx, rt->current_exception);
      rt->current_exception = obj;
      rt->current_exception_is_uncatchable = FALSE;
@@ -62,7 +62,7 @@ index 5e5f328..b9134ec 100644
      return JS_EXCEPTION;
  }
 
-@@ -18424,7 +18435,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -18474,7 +18485,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
 
  #if !DIRECT_DISPATCH
  #define SWITCH(pc)      switch (opcode = *pc++)
@@ -71,7 +71,7 @@ index 5e5f328..b9134ec 100644
  #define DEFAULT         default
  #define BREAK           break
  #else
-@@ -18438,14 +18449,28 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -18488,14 +18499,28 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
  #include "quickjs-opcode.h"
          [ OP_COUNT ... 255 ] = &&case_default
      };
@@ -103,7 +103,7 @@ index 5e5f328..b9134ec 100644
  #endif
 
      if (js_poll_interrupts(caller_ctx))
-@@ -18539,6 +18564,8 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
+@@ -18589,6 +18614,8 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
          int call_argc;
          JSValue *call_argv;
 
@@ -112,7 +112,7 @@ index 5e5f328..b9134ec 100644
          SWITCH(pc) {
          CASE(OP_push_i32):
              *sp++ = JS_NewInt32(ctx, get_u32(pc));
-@@ -37747,6 +37774,9 @@ static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
+@@ -37797,6 +37824,9 @@ static void free_function_bytecode(JSRuntime *rt, JSFunctionBytecode *b)
          JS_FreeAtomRT(rt, b->debug.filename);
          js_free_rt(rt, b->debug.pc2line_buf);
          js_free_rt(rt, b->debug.source);
@@ -122,7 +122,7 @@ index 5e5f328..b9134ec 100644
      }
 
      remove_gc_object(&b->header);
-@@ -66174,3 +66204,262 @@ int JS_AddIntrinsicWeakRef(JSContext *ctx)
+@@ -66209,3 +66239,262 @@ int JS_AddIntrinsicWeakRef(JSContext *ctx)
      JS_FreeValue(ctx, obj);
      return 0;
  }
