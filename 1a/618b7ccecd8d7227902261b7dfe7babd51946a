@@ -1,0 +1,39 @@
+fe/packages/e2e/test/smoke.test.js
+  eb9984e5fd7f193b 8-46
+shared/jssdk/config.json
+  eb9984e5fd7f193b 2-3,5
+fe/packages/components/src/component/movable-view/MovableView.vue
+  eb9984e5fd7f193b 6,140,180,183,233-236,238-243,246,255-256,280,298,303,305-307,309-346,348-358,361-372,374-377,383,416,445
+fe/packages/components/src/common/useMouseDrag.js
+  eb9984e5fd7f193b 1-37
+fe/packages/components/src/component/swiper/Swiper.vue
+  eb9984e5fd7f193b 7,515,517,896
+fe/packages/e2e/test/fixtures/smoke/pages/drag/index.js
+  eb9984e5fd7f193b 1-6
+fe/packages/e2e/test/fixtures/smoke/pages/drag/index.wxml
+  eb9984e5fd7f193b 1-8
+fe/packages/components/__tests__/motion-event-current-target.spec.js
+  eb9984e5fd7f193b 154-235
+fe/packages/e2e/test/fixtures/smoke/app.json
+  eb9984e5fd7f193b 2
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "1a618b7ccecd8d7227902261b7dfe7babd51946a",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 771,
+      "total_deletions": 76,
+      "accepted_lines": 8878,
+      "overriden_lines": 10
+    }
+  }
+}
