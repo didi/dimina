@@ -1,4 +1,4 @@
-<view>
+<view class="counter">
 	<text>Count: {{count}}</text>
 	<button bindtap="increment">Increment</button>
 	<button bindtap="openDetails">Open details</button>

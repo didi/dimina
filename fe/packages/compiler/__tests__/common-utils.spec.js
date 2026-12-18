@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { collectAssets, resetAssetCache } from '../src/common/utils.js'
+import { collectAssets, isCollectableImageAsset, resetAssetCache } from '../src/common/utils.js'
 
 describe('collectAssets', () => {
 	let tempDir
@@ -14,6 +14,11 @@ describe('collectAssets', () => {
 		if (tempDir) {
 			fs.rmSync(tempDir, { recursive: true, force: true })
 		}
+	})
+
+	it.each(['http://cdn.test/icon.png', 'https://cdn.test/icon.png', 'HTTPS://cdn.test/icon.png', '//cdn.test/icon.png'])('leaves network images untouched: %s', (src) => {
+		expect(isCollectableImageAsset(src)).toBe(false)
+		expect(collectAssets('.', '', src, 'dist', 'test-app')).toBe(src)
 	})
 
 	it.each([undefined, '1'])('emits the same package path with ASSETS_PATH_PREFIX=%s', (legacyPrefix) => {

@@ -206,102 +206,71 @@ async function buildCompileCss(module, compiledPaths = new Set(), options = {}) 
 	return { code: chunks.map(chunk => chunk.code).join(''), map: null }
 }
 
-function boostExternalClassSelector(selector, scopeAttribute) {
-	const scopeToken = `[${scopeAttribute}]`
-	if (!selector.includes(scopeToken)) {
-		return selector
-	}
+function createExternalScopeAttribute(scopeAttribute) {
+	const attribute = selectorParser.attribute({ attribute: EXTERNAL_SCOPE_ATTRIBUTE, operator: '~=' })
+	attribute.setValue(scopeAttribute, { quoteMark: SIMPLE_ATTR_VALUE_PATTERN.test(scopeAttribute) ? null : '"' })
+	return attribute
+}
 
-	const attrValue = SIMPLE_ATTR_VALUE_PATTERN.test(scopeAttribute)
-		? scopeAttribute
-		: `"${scopeAttribute.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
-	const boostedAttr = `[${EXTERNAL_SCOPE_ATTRIBUTE}~=${attrValue}]`
-
+function boostSimpleSelector(selector, scopeToken, externalToken) {
+	// Simple selectors have no nested or escaped commas. Keep the common
+	// class-only path free of selector parsing and AST cloning.
 	const boostedParts = []
-	let partStart = 0
-	let parenDepth = 0
-	let bracketDepth = 0
-	let quote = ''
-	let lastScopeEnd = -1
-	const len = selector.length
-	const tokenLen = scopeToken.length
-
-	const flushPart = (partEnd) => {
-		if (lastScopeEnd !== -1) {
-			boostedParts.push(
-				selector.slice(partStart, lastScopeEnd)
-				+ boostedAttr
-				+ selector.slice(lastScopeEnd, partEnd),
-			)
-		}
-		lastScopeEnd = -1
-		partStart = partEnd + 1
+	for (const part of selector.split(',')) {
+		const index = part.lastIndexOf(scopeToken)
+		if (index === -1) continue
+		const end = index + scopeToken.length
+		boostedParts.push(part.slice(0, end) + externalToken + part.slice(end))
 	}
-
-	for (let i = 0; i < len; i++) {
-		const ch = selector[i]
-		if (quote) {
-			if (ch === '\\') {
-				i++
-				continue
-			}
-			if (ch === quote) {
-				quote = ''
-			}
-			continue
-		}
-		if (ch === '/' && selector[i + 1] === '*') {
-			const commentEnd = selector.indexOf('*/', i + 2)
-			if (commentEnd === -1) break
-			i = commentEnd + 1
-			continue
-		}
-		if (ch === '"' || ch === "'") {
-			quote = ch
-			continue
-		}
-		if (ch === '(') {
-			parenDepth++
-			continue
-		}
-		if (ch === ')') {
-			if (parenDepth > 0) parenDepth--
-			continue
-		}
-		if (ch === '[') {
-			if (selector.startsWith(scopeToken, i)) {
-				lastScopeEnd = i + tokenLen
-				i += tokenLen - 1
-				continue
-			}
-			bracketDepth++
-			continue
-		}
-		if (ch === ']') {
-			if (bracketDepth > 0) bracketDepth--
-			continue
-		}
-		if (ch === ',' && parenDepth === 0 && bracketDepth === 0) {
-			flushPart(i)
-		}
-	}
-	flushPart(len)
-
 	return boostedParts.length > 0 ? `${selector},${boostedParts.join(',')}` : selector
 }
 
+function transformScopedSelector(selector, scopeAttribute) {
+	// Vue must scope the original tags first. Scoping :where() instead can
+	// put [data-v-*] inside it or on an ancestor instead of the target.
+	const parts = []
+	const boostedParts = []
+	const selectors = selectorParser().astSync(selector)
+	selectors.each((part) => {
+		let scope
+		part.walkAttributes((attr) => {
+			if (attr.attribute === scopeAttribute && !attr.operator) scope = attr
+		})
+		const target = scope?.prev()
+		const bareTag = target?.type === 'tag' && builtInTagNames.has(target.value)
+		part.walkTags((tag) => {
+			if (!builtInTagNames.has(tag.value)) return
+			// :where matches the runtime class at zero weight. :is matches any
+			// DOM element and contributes exactly one type selector's weight.
+			tag.value = `:where(.dd-${tag.value}):is(*,${tag.value})`
+		})
+		parts.push(part.toString())
+		// A tag reset must not outrank a component class on an external-class root.
+		if (scope && !bareTag) {
+			scope.parent.insertAfter(scope, createExternalScopeAttribute(scopeAttribute))
+			boostedParts.push(part.toString())
+		}
+	})
+	return parts.concat(boostedParts).join(',')
+}
+
 function createExternalClassPlugin(moduleId) {
-	const scopeAttribute = `data-v-${moduleId}`
+	const scopeAttribute = moduleId ? `data-v-${moduleId}` : ''
 	const scopeToken = `[${scopeAttribute}]`
+	const externalToken = moduleId ? createExternalScopeAttribute(scopeAttribute).toString() : ''
 	const processedRules = new WeakSet()
 	return {
 		postcssPlugin: 'dimina-external-class',
 		Rule(rule) {
-			if (processedRules.has(rule) || !moduleId || !rule.selector.includes(scopeToken)) {
+			if (processedRules.has(rule)) return
+			processedRules.add(rule)
+			if (isPureNonTagSelector(rule.selector, scopeToken)) {
+				if (moduleId && rule.selector.includes(scopeToken)) {
+					rule.selector = boostSimpleSelector(rule.selector, scopeToken, externalToken)
+				}
 				return
 			}
-			processedRules.add(rule)
-			rule.selector = boostExternalClassSelector(rule.selector, scopeAttribute)
+			rule.selector = transformScopedSelector(rule.selector, scopeAttribute)
 		},
 	}
 }
@@ -328,8 +297,9 @@ function createStyleCompileError(stage, absolutePath, cause) {
 		return cause
 	}
 
-	const line = cause?.line ?? (Number.isInteger(cause?.span?.start?.line) ? cause.span.start.line + 1 : undefined)
-	const column = cause?.column ?? (Number.isInteger(cause?.span?.start?.column) ? cause.span.start.column + 1 : undefined)
+	const start = cause?.postcssNode?.source?.start
+	const line = cause?.line ?? start?.line ?? (Number.isInteger(cause?.span?.start?.line) ? cause.span.start.line + 1 : undefined)
+	const column = cause?.column ?? start?.column ?? (Number.isInteger(cause?.span?.start?.column) ? cause.span.start.column + 1 : undefined)
 	const file = getStyleSourcePath(absolutePath)
 	const location = line == null
 		? file
@@ -392,11 +362,11 @@ function isIdentChar(code) {
 
 /**
  * Fast-path check for syntactically valid selectors containing only `.class`,
- * `#id`, `:pseudo`/`::pseudo` (without arguments), `*`, and combinators
+ * `#id`, the scope attribute, `:pseudo`/`::pseudo` (without arguments), and combinators
  * (` `, `>`, `+`, `~`, `,`). Such selectors cannot contain a built-in tag name
  * or trigger a selector syntax error, so postcss-selector-parser can be skipped.
  */
-function isPureNonTagSelector(selector) {
+function isPureNonTagSelector(selector, scopeToken) {
 	const len = selector.length
 	let i = 0
 	let expectCompound = true
@@ -421,6 +391,11 @@ function isPureNonTagSelector(selector) {
 			expectCompound = false
 			continue
 		}
+		if (ch === 91 && selector.startsWith(scopeToken, i)) {
+			i += scopeToken.length
+			expectCompound = false
+			continue
+		}
 		if (ch === 58) {
 			i++
 			if (i < len && selector.charCodeAt(i) === 58) i++
@@ -438,13 +413,6 @@ function isPureNonTagSelector(selector) {
 
 function createStyleTransformPlugin(module, absolutePath, importResults, options) {
 	const processedNodes = new WeakSet()
-	const selectorProcessor = selectorParser((selectors) => {
-		selectors.walkTags((tag) => {
-			if (builtInTagNames.has(tag.value)) {
-				tag.value = `.dd-${tag.value}`
-			}
-		})
-	})
 	return {
 		postcssPlugin: 'dimina-style-transform',
 		AtRule(node) {
@@ -477,17 +445,6 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 
 			if (rule.selector.includes(':host')) {
 				rule.selector = processHostSelector(rule.selector, module.id)
-			}
-
-			if (isPureNonTagSelector(rule.selector)) {
-				return
-			}
-
-			try {
-				rule.selector = selectorProcessor.processSync(rule.selector)
-			}
-			catch (error) {
-				throw rule.error(error.message, { plugin: 'dimina-style-transform' })
 			}
 		},
 		Comment(comment) {

@@ -1,0 +1,2 @@
+.counter { align-items: center; justify-content: center; }
+view.counter { flex-direction: column; }

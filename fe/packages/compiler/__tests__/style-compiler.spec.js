@@ -301,6 +301,35 @@ describe('style compiler regressions', () => {
 		expect(pageCss.trim()).toBe(`:root{${PAGE_RPX_VALUES_PROPERTY}:enabled}`)
 	})
 
+	it.each([false, true])('preserves WXSS tag specificity across scoped imports (sourcemap=%s, #452)', async (sourcemap) => {
+		prepareBaseProject()
+		writeProjectFile('app.wxss', '.demo { align-items: center; }')
+		writeProjectFile('common/reset.wxss', '.reset\\,alt, view, .reset { align-items: stretch; }')
+		writeProjectFile('pages/home/index.wxss', [
+			'@import "../../common/reset.wxss";',
+			'view.demo > text::before { content: "A"; }',
+			'.dd-view { color: red; }',
+		].join('\n'))
+
+		storeInfo(tempDir)
+		const appScopeId = getAppStyleScopeId()
+		const [page] = getPages().mainPages
+		await compileSS([{ path: 'app', id: appScopeId }, page], null, { completedTasks: 0 }, { sourcemap })
+
+		const appCss = fs.readFileSync(path.join(outputDir, 'main/app.css'), 'utf8')
+		const pageCss = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf8')
+		const scope = `[data-v-${page.id}]`
+		const external = `[data-dd-external-class-scope~=data-v-${page.id}]`
+		const view = ':where(.dd-view):is(*,view)'
+		expect(appCss).toContain(`.demo[data-v-${appScopeId}]`)
+		expect(pageCss).toContain(`${view}${scope}`)
+		expect(pageCss).not.toContain(`${view}${scope}${external}`)
+		expect(pageCss).toContain(`.reset\\,alt${scope}${external}`)
+		expect(pageCss).toContain(`.reset${scope}${external}`)
+		expect(pageCss).toContain(`${view}.demo>:where(.dd-text):is(*,text)${scope}:before`)
+		expect(pageCss).toContain(`.dd-view${scope}`)
+	})
+
 	it('preserves caller-before-child style order while emitting external-class override selectors', async () => {
 		prepareBaseProject({
 			usingComponents: { parent: '/components/parent' },
@@ -424,7 +453,7 @@ describe('style compiler regressions', () => {
 		expect(shared.styleIsolation).toBe('shared')
 		expect(legacy.styleIsolation).toBe('apply-shared')
 		expect(page.sharedStyleScopeIds).toEqual([shared.id])
-		expect(outputCss).toContain(`.dd-view .page-target[data-v-${page.id}]`)
+		expect(outputCss).toContain(`:where(.dd-view):is(*,view) .page-target[data-v-${page.id}]`)
 		expect(outputCss).toContain(`.isolated-style[data-v-${isolated.id}]`)
 		expect(outputCss).toContain(`.applied-style[data-v-${applied.id}]`)
 		expect(outputCss).toContain(`.shared-style[data-v-${shared.id}]`)
@@ -502,10 +531,10 @@ describe('style compiler regressions', () => {
 		await compileSS([{ path: 'app', id: appStyleScopeId }], null, { completedTasks: 0 })
 
 		const outputCss = fs.readFileSync(path.join(outputDir, 'main/app.css'), 'utf-8')
-		expect(outputCss).toContain(`.dd-page[data-v-${appStyleScopeId}]`)
+		expect(outputCss).toContain(`:where(.dd-page):is(*,page)[data-v-${appStyleScopeId}]`)
 		expect(outputCss).toContain('position:fixed')
 		expect(outputCss).toContain('overflow:hidden')
 		expect(outputCss).toContain('linear-gradient')
-		expect(outputCss).toContain(`.dd-page .global-target[data-v-${appStyleScopeId}]`)
+		expect(outputCss).toContain(`:where(.dd-page):is(*,page) .global-target[data-v-${appStyleScopeId}]`)
 	})
 })

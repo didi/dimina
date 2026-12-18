@@ -44,6 +44,32 @@ describe('runtime image paths', () => {
 		expect(readIndex()).toEqual({})
 	})
 
+	it('rewrites local image names starting with http in tabBar, WXSS and WXML (#450)', async () => {
+		write('app.json', JSON.stringify({
+			pages: ['pages/index'],
+			tabBar: { list: [{ pagePath: 'pages/index', iconPath: 'http-home.png', selectedIconPath: 'https-home.png' }] },
+		}))
+		write('http-home.png', 'home')
+		write('https-home.png', 'selected')
+		const image = write('pages/http-bg.png', 'background')
+		write('pages/index.wxss', '.card { background-image: url("http-bg.png?v=2#icon"); }')
+		write('pages/index.wxml', '<image src="http-bg.png" />')
+
+		const result = await build(output, root, true, { stages: ['view', 'style'] })
+		const main = path.join(published, 'main')
+		const { app, imageAssets } = JSON.parse(fs.readFileSync(path.join(main, 'app-config.json'), 'utf8'))
+		const [tab] = app.tabBar.list
+		expect(tab.iconPath).toBe('/demo/main/static/' + imageAssets['http-home.png'])
+		expect(tab.selectedIconPath).toBe('/demo/main/static/' + imageAssets['https-home.png'])
+		const bg = 'static/' + imageAssets['pages/http-bg.png']
+		expect(fs.readFileSync(path.join(main, 'pages_index.css'), 'utf8')).toContain(bg + '?v=2#icon')
+		expect(fs.readFileSync(path.join(main, 'pages_index.js'), 'utf8')).toContain('/demo/main/' + bg)
+		expect(fs.readFileSync(path.join(main, bg), 'utf8')).toBe('background')
+		const graph = new DependencyGraph(result.dependencyGraph)
+		expect(graph.getFileKinds(image)).toContain('view')
+		expect(graph.getFileKinds(image)).toContain('style')
+	})
+
 	it('indexes images by package path without relying on any static reference', async () => {
 		const names = ['icons/dot.png', 'feature/icons/dot.png', 'images/图 标.PNG', 'miniprogram_npm/card/a.webp', 'private/public.png']
 		for (const name of names) write(name, name)

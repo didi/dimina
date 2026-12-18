@@ -62,7 +62,9 @@ function resetAssetCache(imageAssets) {
 }
 
 function isCollectableImageAsset(src) {
-	return typeof src === 'string' && !/^[A-Za-z][A-Za-z\d+.-]*:/.test(src)
+	return typeof src === 'string'
+		&& !src.startsWith('//')
+		&& !/^[A-Za-z][A-Za-z\d+.-]*:/.test(src)
 		&& collectableImageAssetPattern.test(splitAssetReference(src).sourcePath)
 }
 
@@ -112,12 +114,6 @@ function copyImageAsset(source, targetPath) {
 }
 
 function collectAssets(workPath, pagePath, src, targetPath, appId) {
-	if (src.startsWith('http') || src.startsWith('//')) {
-		// TODO: 处理网络地址的资源，提取地址后加入 dns-fetch
-		// 不处理网络图片
-		return src
-	}
-
 	if (!isCollectableImageAsset(src)) {
 		return src
 	}

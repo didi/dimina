@@ -5,6 +5,24 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('WXSS preserves view.counter > .counter > view across app and page styles (#452)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ currentPage }) => {
+		const styles = await currentPage().locator('.counter').evaluate((element) => {
+			const { display, flexDirection, alignItems, justifyContent } = getComputedStyle(element)
+			return { display, flexDirection, alignItems, justifyContent }
+		})
+		assert.deepEqual(styles, {
+			display: 'flex',
+			flexDirection: 'column',
+			alignItems: 'center',
+			justifyContent: 'center',
+		})
+	})
+})
+
 test('canvas touch bindings and native scrolling coexist unless the gesture is captured (#447)', async () => {
 	await withMiniProgram({
 		projectRoot,

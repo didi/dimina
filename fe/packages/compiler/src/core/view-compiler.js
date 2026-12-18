@@ -1162,7 +1162,7 @@ function transformImageSources($, imageNodes, sourcePath, graphOwnerPath) {
 			if (externalTemplate) image.attr('dimina-image-source', sourcePath)
 			return
 		}
-		if (imgSrc.startsWith('http') || imgSrc.startsWith('//') || !isCollectableImageAsset(imgSrc)) return
+		if (!isCollectableImageAsset(imgSrc)) return
 		getDependencyGraph().addFile(graphOwnerPath, resolveAssetSourcePath(getWorkPath(), sourcePath, imgSrc), 'view')
 		image.attr('src', collectAssets(getWorkPath(), sourcePath, imgSrc, getTargetPath(), getAppId()))
 	})

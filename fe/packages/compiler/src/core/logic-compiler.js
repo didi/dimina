@@ -601,8 +601,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, is
 
 function isLocalAssetString(value) {
 	return typeof value === 'string'
-		&& !value.startsWith('http')
-		&& !value.startsWith('//')
 		&& (value.startsWith('/') || value.startsWith('./') || value.startsWith('../'))
 		&& isCollectableImageAsset(value)
 }
