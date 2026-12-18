@@ -1,0 +1,45 @@
+third_party/quickjs/UPSTREAM_COMMIT
+  e556bb8e58abd68a 1
+third_party/quickjs/patches/bridge-data.patch
+  e556bb8e58abd68a 2,13,21,29,37,54,139,142
+third_party/quickjs/upstream/quickjs.c
+  e556bb8e58abd68a 788-789,9135-9143,10072-10075,10104,10106-10112,10114,10128-10131,10192,10293,10364-10365,10370,10376-10377,10380,10386-10387,10390,10396-10397,10400,10409-10410,10413,10419-10420,10423,10428-10429,10432,10437-10441,10444,10446,10757,11023,11055-11058,11060,11064-11076,17578,17593,17595,41356-41364,45764,45770-45773,45775,45780,45784-45787,45797,45804,45807-45808,45815,45888,45890-45891,45893-45905,45908-45909,45911-45916,46157,46482-46483,46552,46563,46599,46622,46675,46693,46791,46907,47374,47431,47433,47441-47445,47456,47460-47461,47477,47677-47680,47682,47695,47708,55185,55302-55305,55710,57822,57825-57828,57831,57847,57851,57855,57858-57861,57918,57942,57945,57961-57968,58002-58004,58052,58125,58133,58136-58137,58226,58230,58278,58283,60886,60889,61396,64342,64483-64490
+third_party/quickjs/upstream/quickjs.h
+  e556bb8e58abd68a 415,1202
+third_party/quickjs/upstream/Makefile
+  e556bb8e58abd68a 65
+third_party/quickjs/upstream/test262.conf
+  e556bb8e58abd68a 186
+third_party/quickjs-debugger/README.md
+  e556bb8e58abd68a 8
+third_party/quickjs/upstream/libregexp.c
+  e556bb8e58abd68a 2109-2129,3034,3037-3066
+third_party/quickjs/upstream/tests/test_builtin.js
+  e556bb8e58abd68a 267-276,311-329,981-991
+third_party/quickjs/upstream/test262_errors.txt
+  e556bb8e58abd68a 1-21,24-27
+third_party/quickjs/upstream/libregexp-opcode.h
+  e556bb8e58abd68a 40
+third_party/quickjs-debugger/patches/quickjs.patch
+  e556bb8e58abd68a 2,22,30,39,48,57,65,74,106,115,125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "3879c7f662ccb1907e99172013cb924331f7ae28",
+  "prompts": {
+    "e556bb8e58abd68a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28840-86c9-7251-842d-7b422c6b402e",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 934,
+      "total_deletions": 211,
+      "accepted_lines": 934,
+      "overriden_lines": 0
+    }
+  }
+}
