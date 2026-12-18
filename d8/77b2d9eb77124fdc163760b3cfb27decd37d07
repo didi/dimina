@@ -1,0 +1,14 @@
+fe/packages/compiler/package.json
+  h_26bc2624df64e5 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d877b2d9eb77124fdc163760b3cfb27decd37d07",
+  "prompts": {},
+  "humans": {
+    "h_26bc2624df64e5": {
+      "author": "doslin"
+    }
+  }
+}
