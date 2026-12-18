@@ -9,6 +9,7 @@ import Foundation
 import UIKit
 import CoreBluetooth
 import CoreLocation
+import WebKit
 
 /**
  * System API implementation
@@ -27,8 +28,7 @@ public class SystemAPI: DMPContainerApi {
     // Get window information
     @BridgeMethod(GET_WINDOW_INFO)
     var getWindowInfo: DMPBridgeMethodHandler = { param, env, callback in
-        let windowInfo = DMPMap(DMPUIManager.shared.getDeviceDisplayInfo())
-        return DMPSyncResult(windowInfo.toDictionary())
+        DMPSyncResult(SystemAPI.displayInfo(for: env))
     }
 
     // Get system settings
@@ -84,14 +84,14 @@ public class SystemAPI: DMPContainerApi {
     // Get system information synchronously
     @BridgeMethod(GET_SYSTEM_INFO_SYNC)
     var getSystemInfoSync: DMPBridgeMethodHandler = { param, env, callback in
-        let systemInfo = SystemAPI.getSystemInfo()
+        let systemInfo = SystemAPI.getSystemInfo(for: env)
         return DMPSyncResult(systemInfo.toDictionary())
     }
 
     // Get system information asynchronously
     @BridgeMethod(GET_SYSTEM_INFO_ASYNC)
     var getSystemInfoAsync: DMPBridgeMethodHandler = { param, env, callback in
-        let systemInfo = SystemAPI.getSystemInfo()
+        let systemInfo = SystemAPI.getSystemInfo(for: env)
         DMPContainerApi.invokeSuccess(callback: callback, param: systemInfo)
         return DMPAsyncResult()
     }
@@ -99,13 +99,24 @@ public class SystemAPI: DMPContainerApi {
     // Get system information
     @BridgeMethod(GET_SYSTEM_INFO)
     var getSystemInfo: DMPBridgeMethodHandler = { param, env, callback in
-        let systemInfo = SystemAPI.getSystemInfo()
+        let systemInfo = SystemAPI.getSystemInfo(for: env)
         DMPContainerApi.invokeSuccess(callback: callback, param: systemInfo)
         return DMPSyncResult(systemInfo.toDictionary())
     }
 
-    static func getSystemInfo() -> DMPMap {
-        let displayInfo = DMPMap(DMPUIManager.shared.getDeviceDisplayInfo())
+    private static func displayInfo(for env: DMPBridgeEnv) -> [String: Any] {
+        DMPUIManager.readWindow {
+            guard let app = env.runtimeContainer?.getApp(), app.getBundleAppConfig()?.runtimeType == "game" else {
+                return DMPUIManager.shared.getDeviceDisplayInfo()
+            }
+            let gameView: UIView? = app.render?.getWebView(byId: env.webViewId)?.getWebView()
+                ?? DMPUIManager.getCurrentWindow()
+            return DMPUIManager.shared.getDeviceDisplayInfo(gameView: gameView)
+        }
+    }
+
+    private static func getSystemInfo(for env: DMPBridgeEnv) -> DMPMap {
+        let displayInfo = DMPMap(SystemAPI.displayInfo(for: env))
         
         let systemInfo = DMPMap([
             "brand": UIDevice.current.model,

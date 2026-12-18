@@ -276,6 +276,40 @@ describe('canvas api', () => {
 			.toEqual(['createGameCanvas', 'createOffscreenCanvas'])
 	})
 
+	it('uses the native game viewport for the screen canvas when no host snapshot was supplied', () => {
+		const bridge = globalThis.DiminaServiceBridge
+		const previousInvoke = bridge.invoke
+		bridge.invoke = vi.fn(() => ({ windowWidth: 402, windowHeight: 874, pixelRatio: 3 }))
+		try {
+			const screen = createCanvas()
+			expect(screen).toMatchObject({ width: 402, height: 874 })
+			expect(bridge.publish.mock.calls[0][1].body).toMatchObject({
+				name: 'createGameCanvas', params: { width: 402, height: 874 },
+			})
+			expect(createCanvas()).toMatchObject({ width: 300, height: 150, offscreen: true })
+			expect(bridge.invoke).toHaveBeenCalledOnce()
+			expect(bridge.invoke.mock.calls[0][0].body).toMatchObject({ name: 'getWindowInfo', bridgeId: 'page_test' })
+		}
+		finally {
+			bridge.invoke = previousInvoke
+		}
+	})
+
+	it('keeps explicit canvas dimensions and the legacy defaults if window metrics are unavailable', () => {
+		const bridge = globalThis.DiminaServiceBridge
+		const previousInvoke = bridge.invoke
+		bridge.invoke = vi.fn(() => { throw new Error('getWindowInfo is unavailable') })
+		try {
+			expect(createCanvas({ width: 100, height: 72 })).toMatchObject({ width: 100, height: 72 })
+			expect(bridge.invoke).not.toHaveBeenCalled()
+			resetMiniGameCanvas()
+			expect(createCanvas({ width: 100 })).toMatchObject({ width: 100, height: 150 })
+		}
+		finally {
+			bridge.invoke = previousInvoke
+		}
+	})
+
 	it('creates a fresh screen canvas after its bridge is unloaded and reopened', () => {
 		createCanvas({ width: 120, height: 80 })
 		globalThis.DiminaServiceBridge.onMessage({

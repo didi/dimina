@@ -40,7 +40,13 @@ Android、iOS 和 HarmonyOS 同样在解析 `app-config.json` 后读取 `app.run
 - 支持小游戏 `wx.onShow` / `offShow`、`wx.onHide` / `offHide`，并复用现有错误事件、系统信息、网络、存储等共享 `wx` API。
 - `GameGlobal` 与小游戏全局 `global` 在执行 `game.js` 前建立。
 
-运行时桥接与实例替换边界：
+### 画布尺寸与触摸坐标
+
+在 iOS 小游戏中，`wx.getWindowInfo()` 和 `wx.getSystemInfoSync()` 返回的 `windowWidth`、`windowHeight` 对应游戏 WebView 的可绘制尺寸。首个 `wx.createCanvas()` 默认使用这组尺寸。全屏绘制时，使用 `safeArea` 和胶囊位置避开遮挡，无需从画布高度中再扣除安全区。
+
+触摸点的 `clientX`、`clientY` 以可见视口左上角为原点，使用逻辑像素。若按 `pixelRatio` 放大画布位图并对绘图上下文做相应缩放，仍可直接用这组坐标判断按钮命中。
+
+### 运行时桥接与实例替换边界
 
 - **同步 WebGL 查询**：原生 WebGL 的上下文创建、着色器与程序查询、属性位置、扩展常量和像素读取通过同步 Canvas 桥接返回宿主结果；`getExtension()` 返回前即取得扩展常量，游戏入口首次执行即可使用扩展枚举。1.7.6 原生 Canvas 桥接尚未提供同步 WebGL 查询（#358），升级修复须同时更新原生 SDK 与内置 JSSDK 的 Service/Render。
 - **Runtime 替换与清理**：同一容器替换或重启小游戏 runtime 时，会在执行新 `game.js` 前销毁旧 runtime 的 Canvas owner（释放旧上屏 canvas、事件监听、RAF、context、图片和 WebGL capability），新 runtime 首次 `wx.createCanvas()` 再创建唯一上屏 canvas；`resourceLoaded` 只更新能力信息，不销毁刚创建的节点。页面卸载与显式退出走同一清理路径，旧 runtime 迟到回调或资源不会进入新 runtime。

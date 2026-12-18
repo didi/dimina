@@ -10,6 +10,7 @@ import {
 } from '@dimina/common'
 import colorNames from 'color-name'
 import { RetiredBufferReferences } from './retired-buffer-references'
+import { getWindowInfo } from '@/api/core/base/system'
 import hostEnv from '@/core/host-env'
 import message from '@/core/message'
 import router from '@/core/router'
@@ -2527,9 +2528,20 @@ export function createCanvas(options = {}) {
 		return createOffscreenCanvas(options)
 	}
 
-	const systemInfo = hostEnv.getSystemInfo() || {}
-	const width = normalizeCanvasBitmapDimension(options.width, systemInfo.windowWidth || 300)
-	const height = normalizeCanvasBitmapDimension(options.height, systemInfo.windowHeight || 150)
+	// Some native hosts supply window metrics only through the synchronous API.
+	// The screen canvas starts in viewport units, independently of the display scale.
+	let windowInfo = hostEnv.getSystemInfo()
+	if (!windowInfo && (options.width === undefined || options.height === undefined)
+		&& typeof globalThis.DiminaServiceBridge?.invoke === 'function') {
+		try {
+			windowInfo = getWindowInfo()
+		}
+		catch (error) {
+			console.warn('[createCanvas] getWindowInfo failed, using default dimensions', error)
+		}
+	}
+	const width = normalizeCanvasBitmapDimension(options.width, windowInfo?.windowWidth || 300)
+	const height = normalizeCanvasBitmapDimension(options.height, windowInfo?.windowHeight || 150)
 	assertCanvasBitmapSize(width, height, { allowZero: true })
 	const type = options.type || '2d'
 	const nodeId = makeResourceId('game_canvas')

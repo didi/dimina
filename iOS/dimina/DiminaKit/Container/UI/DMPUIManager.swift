@@ -5,6 +5,11 @@ public class DMPUIManager {
 
     private init() {}
 
+    // The synchronous bridge also runs on the JavaScriptCore thread.
+    static func readWindow<T>(_ read: () -> T) -> T {
+        Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
+    }
+
     public func getStatusBarHeight() -> CGFloat {
         if #available(iOS 13.0, *) {
             if let statusBarManager = DMPUIManager.getCurrentWindow()?.windowScene?.statusBarManager
@@ -20,20 +25,29 @@ public class DMPUIManager {
     }
 
     public func getDeviceDisplayInfo() -> [String: Any] {
-        let window = DMPUIManager.getCurrentWindow()
+        getDeviceDisplayInfo(gameView: nil)
+    }
+
+    func getDeviceDisplayInfo(gameView: UIView?) -> [String: Any] {
+        let window = gameView?.window ?? DMPUIManager.getCurrentWindow()
         let screen = window?.screen ?? UIScreen.main
         let screenBounds = screen.bounds
         let windowBounds = window?.bounds ?? screenBounds
         let screenScale = screen.scale
 
-        let safeAreaInsets = getSafeAreaInsets()
+        let safeAreaInsets = window?.safeAreaInsets ?? .zero
 
-        // windowWidth 与菜单按钮坐标必须使用同一个窗口坐标系；安全区域单独通过
-        // safeArea 描述，不能从横向宽度中再次扣除，否则横屏会产生负的右侧间距。
-        let windowWidth = windowBounds.width
-        let windowHeight = max(windowBounds.height - safeAreaInsets.top - safeAreaInsets.bottom, 0)
+        // 上屏 Canvas 铺满小游戏的 WebView，触摸坐标也相对于该视口。
+        // 安全区描述屏幕遮挡，不能再从游戏的可绘制高度中扣除。
+        let safeHeight = max(windowBounds.height - safeAreaInsets.top - safeAreaInsets.bottom, 0)
+        let gameViewport = gameView.map { view in
+            guard view.window != nil, !view.bounds.isEmpty else { return windowBounds }
+            // 宿主过渡动画可能缩放整个视图，尺寸仍以 WebView 内部的逻辑点为准。
+            let origin = view.convert(view.bounds.origin, to: window)
+            return CGRect(origin: origin, size: view.bounds.size)
+        }
 
-        let statusBarHeight = getStatusBarHeight()
+        let statusBarHeight = window?.windowScene?.statusBarManager?.statusBarFrame.height ?? getStatusBarHeight()
 
         let safeArea: [String: Any] = [
             "left": safeAreaInsets.left,
@@ -41,7 +55,7 @@ public class DMPUIManager {
             "top": safeAreaInsets.top,
             "bottom": windowBounds.height - safeAreaInsets.bottom,
             "width": max(windowBounds.width - safeAreaInsets.left - safeAreaInsets.right, 0),
-            "height": windowHeight,
+            "height": safeHeight,
         ]
 
         let displayInfo: [String: Any] = [
@@ -49,10 +63,10 @@ public class DMPUIManager {
             "screenWidth": screenBounds.width,
             "screenHeight": screenBounds.height,
             "screenScale": screenScale,
-            "windowWidth": windowWidth,
-            "windowHeight": windowHeight,
+            "windowWidth": gameViewport?.width ?? windowBounds.width,
+            "windowHeight": gameViewport?.height ?? safeHeight,
             "statusBarHeight": statusBarHeight,
-            "screenTop": statusBarHeight,
+            "screenTop": gameViewport?.minY ?? statusBarHeight,
             "safeArea": safeArea,
         ]
 
