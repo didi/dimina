@@ -1,5 +1,12 @@
 # Changelog
 
+## [v1.9.4-beta.4] 2026-12-18
+
+- 核心 SDK 和高德地图扩展模块同步升级到 `1.9.4-beta.4`。
+- 内置 JSSDK 更新到 `1.1.0`（`versionCode 119`），支持 `root-portal` 和 `scroll-into-view-offset`，修复 Canvas 拦截页面和覆盖层滚动的问题（#447、#453、#455）。
+- `wx.connectSocket` 合并仅大小写不同的同名请求头，保留最后传入的值。
+- QuickJS 更新至上游提交 `6daaa0f`，同步更新调试器和桥接补丁。
+
 ## [v1.9.4-beta.3] 2026-12-17
 
 - 核心 SDK 和高德地图扩展模块同步升级到 `1.9.4-beta.3`。

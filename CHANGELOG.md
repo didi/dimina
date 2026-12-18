@@ -1,5 +1,29 @@
 # Changelog
 
+## [v1.9.4-beta.4] 2026-12-18
+
+### 新增
+
+- `root-portal` 支持将内容挂载到页面根节点，切换 `enable` 时保留组件状态和原有样式隔离规则（#455）。
+- `scroll-view` 支持 `scroll-into-view-offset`，可在滚动到目标元素时指定偏移量。修复样式生效前定位不准、单轴滚动重置另一轴位置的问题（#453）。
+- `movable-view` 和 `swiper` 支持鼠标拖动，指针快速移出组件后仍能继续拖动，松开时保留最后一次位移（#456）。
+
+### 修复
+
+- 修复 Canvas 拦截页面和覆盖层滚动的问题。`disable-scroll` 仅在画布绑定触摸处理函数时生效（#447）。
+- 修复 iOS 小游戏画布尺寸和触摸坐标偏差，以及 `wx.request` 返回的 JSON 数值与 `JSON.parse` 结果不一致的问题（#448、#451）。
+- `wx.connectSocket` 按大小写不敏感的方式合并同名请求头，保留最后传入的值。
+- 修复以 `http` 开头的本地图片漏打包、WXSS 标签选择器优先级变化，以及 WXML 属性拼接时算术表达式求值错误的问题（#450、#452、#454）。
+
+### 依赖更新
+
+- Android 和 HarmonyOS 的 QuickJS 更新至上游提交 `6daaa0f`，同步更新调试器和 HarmonyOS 桥接补丁。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.4-beta.4`。HarmonyOS 高德地图扩展依赖同版本的核心 SDK。
+- 编译器为 `1.5.1`，移动端内置 JSSDK 为 `1.1.0`（`versionCode 119`）。涉及图片打包、WXSS 和 WXML 的修复需重新编译小程序才能生效。
+
 ## [v1.9.4-beta.3] 2026-12-17
 
 ### 修复
