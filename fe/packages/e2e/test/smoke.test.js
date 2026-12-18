@@ -11,12 +11,17 @@ test('movable-view follows fast mouse moves outside its bounds until release (#4
 		pagePath: 'pages/drag/index',
 		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
 	}, async ({ page, currentPage }) => {
-		const box = currentPage().locator('.dd-movable-view-content')
+		const box = currentPage().locator('.dd-movable-view-content').first()
 		const { x, y } = await box.boundingBox()
 		const offset = async () => {
 			const rect = await box.boundingBox()
 			return [rect.x - x, rect.y - y]
 		}
+		await page.mouse.move(x + 25, y + 25)
+		await page.mouse.down()
+		await page.mouse.move(x + 28, y + 28)
+		await page.mouse.up()
+		assert.deepEqual(await offset(), [0, 0])
 		await page.mouse.move(x + 25, y + 25)
 		await page.mouse.down()
 		await page.mouse.move(x + 125, y + 125, { steps: 4 })
@@ -34,11 +39,14 @@ test('swiper keeps a mouse drag that leaves the wrapper in one step (#456)', asy
 		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
 	}, async ({ page, currentPage }) => {
 		const frame = currentPage()
-		const { x, y } = await frame.locator('.dd-swiper-wrapper').boundingBox()
-		await page.mouse.move(x + 80, y + 50)
+		const { x } = await frame.locator('.dd-swiper-wrapper').boundingBox()
+		const child = frame.locator('.dd-swiper-wrapper .dd-movable-view-content')
+		const childTop = (await child.boundingBox()).y
+		await page.mouse.move(x + 25, childTop + 25)
 		await page.mouse.down()
-		await page.mouse.move(x - 20, y + 50)
+		await page.mouse.move(x - 75, childTop + 45)
 		await page.mouse.up()
+		assert.equal((await child.boundingBox()).y, childTop)
 		assert.equal(await frame.locator('.dd-swiper-slide-frame').evaluate(el => el.style.transform), 'translateX(-100%)')
 		await frame.locator('#current').filter({ hasText: 'slide 1' }).waitFor()
 	})
@@ -58,12 +66,16 @@ test('root-portal inherits page typography and keeps app.wxss styles when toggle
 		})
 		const portaled = [false, '22px', 'rgb(18, 52, 86)', '20px', 'rgb(255, 255, 255)']
 		assert.deepEqual(await styles(), portaled)
+		const original = await dialog.elementHandle()
+		assert.equal(await dialog.evaluate(el => el.closest('.portal-shell')?.getBoundingClientRect().left), 0)
 		await frame.locator('#toggle').click()
 		await frame.locator('#origin .portal-dialog').waitFor()
+		assert.equal(await dialog.evaluate((el, node) => el === node, original), true)
 		assert.deepEqual(await styles(), [true, '12px', 'rgb(101, 67, 33)', '20px', 'rgb(255, 255, 255)'])
 		await frame.locator('#toggle').click()
 		await frame.locator('#origin .portal-dialog').waitFor({ state: 'detached' })
 		assert.deepEqual(await styles(), portaled)
+		assert.equal(await dialog.evaluate((el, node) => el === node, original), true)
 	})
 })
 
@@ -84,8 +96,10 @@ test('scroll-into-view measures app.wxss layout before onReady and on later moun
 		})
 		assert.deepEqual(axes, ['auto', 'auto', 75, 10])
 
+		await frame.locator('#positioned').evaluate(el => { el.scrollLeft = 110 })
 		await frame.locator('#toggle').click()
 		assert.deepEqual(await position('#inserted'), [150, 300, 140])
+		assert.deepEqual(await frame.locator('#positioned').evaluate(el => [el.scrollLeft, el.scrollTop]), [110, 25])
 		await frame.locator('#toggle').click()
 		await frame.locator('#inserted').waitFor({ state: 'detached' })
 		await frame.locator('#toggle').click()

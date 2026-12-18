@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 
-import { createApp, h, nextTick, provide, ref } from 'vue'
+import { createApp, h, nextTick, provide, ref, withDirectives } from 'vue'
+import { inlineStyleDirective } from '../src/common/inlineStyle'
 import ScrollView from '../src/component/scroll-view/ScrollView.vue'
 
 // jsdom does not implement Element#scrollTo. Stub it on the prototype before
@@ -16,7 +17,7 @@ const mounted = []
 // currentScrollTop/currentScrollLeft let a test set a non-zero "already
 // scrolled to" sentinel so the fallback branch (axis not set by props) can be
 // asserted to read the element's current position rather than hardcoding 0.
-function mountScrollView(getProps, { currentScrollTop = 0, currentScrollLeft = 0 } = {}) {
+function mountScrollView(getProps, { currentScrollTop = 0, currentScrollLeft = 0, afterStyleSync, slot } = {}) {
 	const scrollToSpy = vi.fn()
 	Object.defineProperty(Element.prototype, 'scrollTo', {
 		configurable: true,
@@ -41,7 +42,8 @@ function mountScrollView(getProps, { currentScrollTop = 0, currentScrollLeft = 0
 			provide('bridgeId', 'bridge-1')
 			provide('path', 'page-path')
 			provide('page-path', { id: 'module-1' })
-			return () => h(ScrollView, getProps())
+			if (afterStyleSync) provide('dimina-after-style-sync', afterStyleSync)
+			return () => h(ScrollView, getProps(), slot)
 		},
 	})
 	mounted.push({ app, host })
@@ -143,6 +145,62 @@ describe('ScrollView programmatic scroll behavior', () => {
 		offset.value = 100
 		await nextTick()
 		expect(scrollToSpy).toHaveBeenLastCalledWith({ left: 100, top: 12, behavior: 'instant' })
+	})
+
+	it('does not replay the other axis after the user has scrolled it', async () => {
+		const positions = ref({ scrollTop: 10, scrollLeft: 20 })
+		const { element, scrollToSpy } = mountScrollView(() => ({ scrollX: true, scrollY: true, ...positions.value }))
+		element.scrollLeft = 135
+		positions.value.scrollTop = 60
+		await nextTick()
+		expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 60, left: 135, behavior: 'instant' })
+
+		element.scrollTop = 85
+		positions.value.scrollLeft = 40
+		await nextTick()
+		expect(scrollToSpy).toHaveBeenLastCalledWith({ top: 85, left: 40, behavior: 'instant' })
+	})
+
+	it('applies changed offsets after child inline styles have been restored', async () => {
+		const top = ref(10)
+		const { element, scrollToSpy } = mountScrollView(() => ({ scrollY: true, scrollTop: top.value }), {
+			slot: () => withDirectives(h('div', { id: 'child' }), [[inlineStyleDirective, `height: ${top.value * 10}px`]]),
+		})
+		const measured = []
+		scrollToSpy.mockImplementation(() => measured.push(element.querySelector('#child').style.height))
+		top.value = 60
+		await nextTick()
+		expect(measured).toEqual(['600px'])
+	})
+
+	it.each(['goal', '#goal', '.destination'])('measures %s inside the content after styles and prioritizes it over initial offsets', (scrollIntoView) => {
+		const pending = []
+		const { element, scrollToSpy } = mountScrollView(() => ({
+			scrollX: true, scrollY: true, scrollTop: 10, scrollLeft: 20, scrollIntoView,
+			scrollIntoViewOffset: -5, scrollWithAnimation: true,
+		}), { afterStyleSync: callback => pending.push(callback) })
+
+		expect(scrollToSpy).not.toHaveBeenCalled()
+		const content = element.querySelector('.dd-scroll-view-content')
+		const target = document.createElement('div')
+		target.id = 'goal'
+		target.className = 'destination'
+		content.appendChild(target)
+		// Exclude the scroll-view host's border and padding from the target offset.
+		content.getBoundingClientRect = () => ({ left: 19, top: 12 })
+		target.getBoundingClientRect = () => ({ left: 119, top: 72 })
+		for (const measure of pending) measure()
+		expect(scrollToSpy).toHaveBeenCalledTimes(1)
+		expect(scrollToSpy).toHaveBeenCalledWith({ left: 95, top: 55, behavior: 'smooth' })
+	})
+
+	it('keeps explicit offsets if a target is missing or malformed', async () => {
+		const id = ref('#missing')
+		const { scrollToSpy } = mountScrollView(() => ({ scrollX: true, scrollLeft: 40, scrollIntoView: id.value }))
+		expect(scrollToSpy).toHaveBeenCalledWith({ top: 0, left: 40, behavior: 'instant' })
+		id.value = '[invalid'
+		await nextTick()
+		expect(scrollToSpy).toHaveBeenCalledTimes(1)
 	})
 
 	it('keeps the current scroll-left when only scroll-top is set on mount', () => {

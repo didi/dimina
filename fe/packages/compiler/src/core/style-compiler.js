@@ -228,7 +228,7 @@ function boostSimpleSelector(selector, scopeToken, externalToken) {
 function transformScopedSelector(selector, scopeAttribute) {
 	// Vue must scope the original tags first. Scoping :where() instead can
 	// put [data-v-*] inside it or on an ancestor instead of the target.
-	const parts = []
+	const tags = []
 	const boostedParts = []
 	const selectors = selectorParser().astSync(selector)
 	selectors.each((part) => {
@@ -240,18 +240,31 @@ function transformScopedSelector(selector, scopeAttribute) {
 		const bareTag = target?.type === 'tag' && builtInTagNames.has(target.value)
 		part.walkTags((tag) => {
 			if (!builtInTagNames.has(tag.value)) return
-			// :where matches the runtime class at zero weight. :is matches any
-			// DOM element and contributes exactly one type selector's weight.
-			tag.value = `:where(.dd-${tag.value}):is(*,${tag.value})`
+			tags.push([tag, tag.value])
+			tag.value = `.dd-${tag.value}`
 		})
-		parts.push(part.toString())
 		// A tag reset must not outrank a component class on an external-class root.
-		if (scope && !bareTag) {
-			scope.parent.insertAfter(scope, createExternalScopeAttribute(scopeAttribute))
-			boostedParts.push(part.toString())
-		}
+		if (scope && !bareTag) boostedParts.push([part, scope])
 	})
-	return parts.concat(boostedParts).join(',')
+
+	function serialize() {
+		const parts = [selectors.toString()]
+		for (const [part, scope] of boostedParts) {
+			const external = createExternalScopeAttribute(scopeAttribute)
+			scope.parent.insertAfter(scope, external)
+			parts.push(part.toString())
+			external.remove()
+		}
+		return parts.join(',')
+	}
+
+	// Older WebViews discard a whole selector list containing :where() or :is().
+	const fallback = tags.length ? serialize() : undefined
+	for (const [tag, name] of tags) {
+		// Match the runtime class at zero weight and add one type selector's weight.
+		tag.value = `:where(.dd-${name}):is(*,${name})`
+	}
+	return { selector: serialize(), fallback }
 }
 
 function createExternalClassPlugin(moduleId) {
@@ -270,7 +283,13 @@ function createExternalClassPlugin(moduleId) {
 				}
 				return
 			}
-			rule.selector = transformScopedSelector(rule.selector, scopeAttribute)
+			const { selector, fallback } = transformScopedSelector(rule.selector, scopeAttribute)
+			if (fallback) {
+				const legacy = rule.clone({ selector: fallback })
+				processedRules.add(legacy)
+				rule.before(postcss.atRule({ name: 'supports', params: 'not selector(:where(*):is(*))' }).append(legacy))
+			}
+			rule.selector = selector
 		},
 	}
 }

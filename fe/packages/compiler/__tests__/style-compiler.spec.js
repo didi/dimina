@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import postcss from 'postcss'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference } from '../../common/src/core/rpx.js'
 import { boostExternalClassSelectors, ensureImportSemicolons, normalizeCssUrlValue, normalizeRootStyleImports, resolveStyleImportPath } from '../src/core/style-compiler'
@@ -328,6 +329,18 @@ describe('style compiler regressions', () => {
 		expect(pageCss).toContain(`.reset${scope}${external}`)
 		expect(pageCss).toContain(`${view}.demo>:where(.dd-text):is(*,text)${scope}:before`)
 		expect(pageCss).toContain(`.dd-view${scope}`)
+		// Chrome 83 drops the entire selector list if even one entry uses :where().
+		expect(appCss).not.toContain('@supports')
+		const fallbacks = []
+		postcss.parse(pageCss).walkAtRules('supports', (rule) => {
+			expect(rule.params).toBe('not selector(:where(*):is(*))')
+			rule.walkRules(child => { fallbacks.push(child.selector) })
+		})
+		const legacy = fallbacks.join(',')
+		expect(legacy).toContain(`.dd-view${scope}`)
+		expect(legacy).toContain(`.reset\\,alt${scope}${external}`)
+		expect(legacy).toContain(`.dd-view.demo>.dd-text${scope}:before`)
+		expect(legacy).not.toContain(':where(')
 	})
 
 	it('preserves caller-before-child style order while emitting external-class override selectors', async () => {

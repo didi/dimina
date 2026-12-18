@@ -1,11 +1,11 @@
 {
-  "versionCode": 118,
-  "versionName": "1.0.117",
+  "versionCode": 119,
+  "versionName": "1.1.0",
   "files": {
-    "main/assets/pageFrame.js": 813863,
-    "main/assets/pageFrame.css": 32214,
+    "main/assets/pageFrame.js": 814817,
+    "main/assets/pageFrame.css": 32240,
     "main/assets/common-CcOwG5g6.js": 13111,
     "main/pageFrame.html": 384,
-    "main/assets/service.js": 470996
+    "main/assets/service.js": 471178
   }
 }

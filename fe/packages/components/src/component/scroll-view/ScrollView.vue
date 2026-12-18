@@ -210,6 +210,7 @@ const props = defineProps({
 const info = useInfo()
 const afterStyleSync = inject('dimina-after-style-sync', callback => callback())
 const scrollView = ref(null)
+const scrollContent = ref(null)
 
 const hideScrollBar = computed(() => {
 	if (props.enhanced) {
@@ -418,14 +419,33 @@ watch([() => props.refresherEnabled, () => props.refresherTriggered], ([enabled,
 
 useTouchEvents(info, scrollView)
 
-const requestedTop = () => props.scrollY ? props.scrollTop : undefined
-const requestedLeft = () => props.scrollX ? props.scrollLeft : undefined
+function findScrollTarget(content, value) {
+	try {
+		// 普通值按原始 id 匹配，同时接受 #id、.class 等显式选择器。
+		const id = value.replace(/["\\]/g, '\\$&')
+		const target = content.querySelector(`[id="${id}"]`)
+		if (target || /^[_a-zA-Z][-_a-zA-Z0-9:]*$/.test(value)) return target
+		return content.querySelector(value)
+	}
+	catch {
+		return null
+	}
+}
 
-function scrollToPosition() {
+function scrollToPosition(top, left, intoView) {
 	const el = scrollView.value
-	const top = requestedTop()
-	const left = requestedLeft()
-	if (!el || (top === undefined && left === undefined)) return
+	const content = scrollContent.value
+	if (!el || !content) return
+	const target = intoView && findScrollTarget(content, intoView)
+	if (target) {
+		// 内容层会随滚动一起移动。使用它作为原点，排除宿主的边框和内边距。
+		const origin = content.getBoundingClientRect()
+		const rect = target.getBoundingClientRect()
+		const offset = parseLengthToPx(props.scrollIntoViewOffset)
+		if (props.scrollY) top = rect.top - origin.top + offset
+		if (props.scrollX) left = rect.left - origin.left + offset
+	}
+	if (top === undefined && left === undefined) return
 	el.scrollTo({
 		top: top === undefined ? el.scrollTop : parseLengthToPx(top),
 		left: left === undefined ? el.scrollLeft : parseLengthToPx(left),
@@ -433,31 +453,23 @@ function scrollToPosition() {
 	})
 }
 
-function scrollToChild() {
-	const el = scrollView.value
-	const id = props.scrollIntoView
-	if (!el || !id || (!props.scrollX && !props.scrollY)) return
-	const escapedId = window.CSS?.escape ? CSS.escape(id) : id.replace(/(["'\\#.:[\],>+~*^$|=()])/g, '\\$1')
-	const target = el.querySelector(`#${escapedId}`)
-	if (!target) return
-	const rootRect = el.getBoundingClientRect()
-	const targetRect = target.getBoundingClientRect()
-	const offset = parseLengthToPx(props.scrollIntoViewOffset)
-	el.scrollTo({
-		top: props.scrollY ? el.scrollTop + targetRect.top - rootRect.top + offset : el.scrollTop,
-		left: props.scrollX ? el.scrollLeft + targetRect.left - rootRect.left + offset : el.scrollLeft,
-		behavior: props.scrollWithAnimation ? 'smooth' : 'instant',
-	})
+let previous = {}
+function syncScrollPosition() {
+	// 仅更新有变化的轴，保留用户在另一轴的实际滚动位置。
+	const top = props.scrollY ? props.scrollTop : undefined
+	const left = props.scrollX ? props.scrollLeft : undefined
+	const intoView = props.scrollIntoView
+	const nextTop = top !== previous.top ? top : undefined
+	const nextLeft = left !== previous.left ? left : undefined
+	const nextTarget = intoView !== previous.intoView ? intoView : undefined
+	previous = { top, left, intoView }
+	if (nextTop === undefined && nextLeft === undefined && !nextTarget) return
+	afterStyleSync(() => scrollToPosition(nextTop, nextLeft, nextTarget))
 }
 
-watch([requestedTop, requestedLeft], () => afterStyleSync(scrollToPosition), { flush: 'post' })
-watch(() => props.scrollIntoView, () => afterStyleSync(scrollToChild), { flush: 'post' })
-
-onMounted(() => {
-	// 先应用初始位置，再按目标元素定位，保证 scroll-into-view 优先。
-	if (requestedTop() !== undefined || requestedLeft() !== undefined) afterStyleSync(scrollToPosition)
-	if (props.scrollIntoView) afterStyleSync(scrollToChild)
-})
+// 子节点的行内样式指令在 updated 时恢复，post watcher 可能早于它执行。
+onMounted(syncScrollPosition)
+onUpdated(syncScrollPosition)
 </script>
 
 <template>
@@ -469,7 +481,7 @@ onMounted(() => {
 		@touchend="handleTouchEnd" @touchcancel="handleTouchEnd"
 	>
 		<div
-			class="dd-scroll-view-content"
+			ref="scrollContent" class="dd-scroll-view-content"
 			:class="{ 'enable-flex': props.enableFlex, 'using-sticky': props.usingSticky }"
 		>
 			<slot />

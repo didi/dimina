@@ -2,7 +2,7 @@
 
 import fs from 'node:fs'
 import { resolve } from 'node:path'
-import { createApp, h, nextTick, provide } from 'vue'
+import { createApp, h, nextTick, provide, reactive } from 'vue'
 import Button from '../src/component/button/Button.vue'
 import Camera from '../src/component/camera/Camera.vue'
 import Canvas from '../src/component/canvas/Canvas.vue'
@@ -253,17 +253,26 @@ describe('exparser component alignment', () => {
 		expect(view.classList.contains('hovering')).toBe(false)
 	})
 
-	it('moves root-portal content without imposing layout styles', async () => {
-		const { host } = mountComponent(RootPortal, {}, {
+	it('moves the same root-portal subtree between the host and the document root without imposing layout styles', async () => {
+		const props = reactive({ enable: true, externalClass: 'dialog' })
+		const { host } = mountComponent(RootPortal, props, {
 			default: () => h('div', { class: 'portal-child' }, 'portal'),
 		})
 		await nextTick()
 
 		expect(host.querySelector('.portal-child')).toBeNull()
-		const child = document.body.querySelector('.portal-child')
+		const child = document.querySelector('html > :not(body) .portal-child')
 		expect(child).not.toBeNull()
+		expect(child.parentElement.classList.contains('dialog')).toBe(true)
 		expect(child.style.position).toBe('')
 		expect(child.style.zIndex).toBe('')
+		props.enable = false
+		props.externalClass = 'inline'
+		await nextTick()
+		expect(host.querySelector('.inline > .portal-child')).toBe(child)
+		props.enable = true
+		await nextTick()
+		expect(document.querySelector('html > .inline > .portal-child')).toBe(child)
 	})
 
 	it('uses the local exparser defaults for native component protocols', () => {

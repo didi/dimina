@@ -60,14 +60,18 @@ a:visited {
     text-decoration: none;
 }
 
-body {
+body,
+.dd-root-portal-page {
     font-family: "HarmonyOSHans-Light", "Roboto", "Helvetica Neue", Arial, sans-serif;
     line-height: normal;
     user-select: none;
+    font-size: 16px;
+}
+
+body {
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
-    font-size: 16px;
 }
 
 .dd-page {

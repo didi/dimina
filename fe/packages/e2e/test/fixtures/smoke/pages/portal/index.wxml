@@ -1,6 +1,6 @@
 <button id="toggle" bindtap="toggle">{{enabled ? 'Disable' : 'Enable'}}</button>
 <view id="origin">
-	<root-portal enable="{{enabled}}">
+	<root-portal enable="{{enabled}}" external-class="portal-shell">
 		<view class="portal-dialog">hello</view>
 	</root-portal>
 </view>

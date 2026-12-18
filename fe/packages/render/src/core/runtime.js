@@ -274,6 +274,8 @@ function usePageStyleScopes(instance, scopeIds, pageScopeId) {
 	const pending = new Set()
 	const observers = new Set()
 	let clearFrameScopes
+	let portalTarget
+	let portalStyles
 
 	// A portal lives outside the page subtree. Start its scope traversal with
 	// the declaring component's access, including for children inserted later.
@@ -287,7 +289,24 @@ function usePageStyleScopes(instance, scopeIds, pageScopeId) {
 			observers.delete(observer)
 		}
 	}
-	provide('dimina-observe-portal', observeRoot)
+	function getPortalTarget() {
+		if (portalTarget) return portalTarget
+		// Keep the page's typography and CSS variables without inheriting a
+		// transformed or clipped body's containing block for fixed elements.
+		portalTarget = document.createElement('div')
+		portalTarget.className = 'dd-page dd-root-portal-page'
+		for (const id of normalizedScopeIds) portalTarget.setAttribute(id, '')
+		const sync = () => {
+			portalTarget.style.cssText = document.body.style.cssText
+			portalTarget.style.setProperty('display', 'contents', 'important')
+		}
+		sync()
+		portalStyles = new MutationObserver(sync)
+		portalStyles.observe(document.body, { attributes: true, attributeFilter: ['style'] })
+		document.documentElement.appendChild(portalTarget)
+		return portalTarget
+	}
+	provide('dimina-portal', { getTarget: getPortalTarget, observeRoot })
 
 	// Child mounted hooks run before the page's. Later inserts can also be
 	// measured before MutationObserver has delivered their scope changes.
@@ -309,6 +328,8 @@ function usePageStyleScopes(instance, scopeIds, pageScopeId) {
 		pending.clear()
 		for (const observer of observers) observer.disconnect()
 		observers.clear()
+		portalStyles?.disconnect()
+		portalTarget?.remove()
 		clearFrameScopes?.()
 	})
 }

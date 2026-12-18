@@ -151,10 +151,19 @@ it('does not replace movable-view position with raw pointer coordinates when dis
 	})
 })
 
-async function mountDraggable({ visible = ref(true), disabled = false } = {}) {
-	const host = mount(() => h(MovableArea, null, () => visible.value && h(MovableView, {
-		...identify('view'), direction: 'all', disabled, bindchange: 'change', bindtouchmove: 'move', bindtouchend: 'end',
-	}, () => h('span', identify('handle')))))
+async function mountDraggable({ visible = ref(true), disabled = false, inertia = false, direction = 'all', inSwiper = false } = {}) {
+	const area = () => h(MovableArea, null, () => visible.value && h(MovableView, {
+		...identify('view'), direction, disabled, inertia, x: inSwiper ? 200 : 0,
+		bindchange: 'change', bindtouchmove: 'move', bindtouchend: 'end', bindtouchcancel: 'cancel',
+	}, () => h('span', identify('handle'))))
+	const host = mount(() => inSwiper
+		? h(Swiper, { bindchange: 'slide' }, () => [h(SwiperItem, null, area), h(SwiperItem)])
+		: area())
+	if (inSwiper) {
+		Object.defineProperty(host.querySelector('.dd-swiper-slide-frame'), 'offsetWidth', { value: 300 })
+		// Vue 过滤早于或等于父级监听器挂载时刻的冒泡事件，保证虚拟时钟中按下晚于挂载。
+		vi.setSystemTime(Date.now() + 1)
+	}
 	host.querySelector('.dd-movable-area').getBoundingClientRect = () => ({ x: 0, y: 0, width: 300, height: 300 })
 	const content = host.querySelector('.dd-movable-view-content')
 	Object.defineProperties(content, { offsetWidth: { value: 50 }, offsetHeight: { value: 50 } })
@@ -162,9 +171,79 @@ async function mountDraggable({ visible = ref(true), disabled = false } = {}) {
 	return host.querySelector('#handle')
 }
 
-function mouse(element, type, x, buttons = 1, button = 0) {
-	element.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: x, buttons, button }))
+function mouse(element, type, point, buttons = 1, button = 0) {
+	const [clientX, clientY] = Array.isArray(point) ? point : [point, point]
+	element.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX, clientY, buttons, button }))
 }
+
+it('waits for a 5px mouse move and then keeps tracking even inside that threshold', async () => {
+	const handle = await mountDraggable()
+	mouse(handle, 'mousedown', 25)
+	mouse(document.body, 'mousemove', 29)
+	await vi.advanceTimersByTimeAsync(20)
+	expect(window.__message.send).not.toHaveBeenCalled()
+	mouse(document.body, 'mousemove', 30)
+	await vi.advanceTimersByTimeAsync(20)
+	expect(sentEvent('change').detail).toMatchObject({ x: 5, y: 5 })
+	window.__message.send.mockClear()
+	mouse(document.body, 'mousemove', 26)
+	mouse(document.body, 'mouseup', 26, 0)
+	expect(sentEvent('change').detail).toMatchObject({ x: 1, y: 1 })
+})
+
+it.each(['vertical', 'none', 'horizontal', 'all'])('gives horizontal drags to the matching component for direction=%s', async (direction) => {
+	const handle = await mountDraggable({ direction, inSwiper: true })
+	mouse(handle, 'mousedown', [225, 25])
+	mouse(document.body, 'mousemove', [125, 45])
+	mouse(document.body, 'mouseup', [125, 45], 0)
+	await nextTick()
+	if (direction === 'vertical' || direction === 'none') {
+		expect(sentEvent('slide').detail.current).toBe(1)
+	}
+	else {
+		expect(sentEvent('change').detail).toMatchObject({ x: 100, y: direction === 'all' ? 20 : 0 })
+	}
+	expect(window.__message.send).toHaveBeenCalledTimes(2)
+})
+
+it.each(['vertical', 'horizontal'])('keeps inertia on the %s axis even after a diagonal drag', async (direction) => {
+	const handle = await mountDraggable({ direction, inertia: true })
+	const point = direction === 'vertical' ? [45, 125] : [125, 45]
+	mouse(handle, 'mousedown', 25)
+	mouse(document.body, 'mousemove', point)
+	await vi.advanceTimersByTimeAsync(20)
+	window.__message.send.mockClear()
+	mouse(document.body, 'mouseup', point, 0)
+	const { x, y, source } = sentEvent('change').detail
+	expect(source).toBe('friction')
+	expect(direction === 'vertical' ? x : y).toBe(0)
+})
+
+it('keeps the original direction decision when the touch moves across the other axis', async () => {
+	const handle = await mountDraggable({ direction: 'vertical' })
+	const touch = (type, touches) => handle.dispatchEvent(Object.assign(new Event(type, { bubbles: true }), { touches }))
+	touch('touchstart', [{ clientX: 25, clientY: 25 }])
+	touch('touchmove', [{ clientX: 75, clientY: 35 }])
+	touch('touchmove', [{ clientX: 75, clientY: 125 }])
+	touch('touchend', [])
+	expect(sentEvent('end').target).toMatchObject(target('handle'))
+	expect(window.__message.send).toHaveBeenCalledTimes(1)
+})
+
+it('returns to the current slide on window blur and discards pending swiper frames', async () => {
+	const handle = await mountDraggable({ direction: 'none', inSwiper: true })
+	const frame = handle.closest('.dd-swiper-slide-frame')
+	mouse(handle, 'mousedown', [225, 25])
+	mouse(document.body, 'mousemove', [125, 25])
+	await vi.advanceTimersByTimeAsync(20)
+	expect(frame.style.transform).not.toBe('translateX(0%)')
+	mouse(document.body, 'mousemove', [100, 25])
+	window.dispatchEvent(new Event('blur'))
+	await vi.advanceTimersByTimeAsync(20)
+	expect(frame.style.transform).toBe('translateX(0%)')
+	expect(sentEvent('cancel').target).toMatchObject(target('handle'))
+	expect(window.__message.send).toHaveBeenCalledTimes(1)
+})
 
 it('flushes the last movable-view move before mouseup in the same frame (#456)', async () => {
 	const handle = await mountDraggable()
@@ -180,19 +259,24 @@ it('flushes the last movable-view move before mouseup in the same frame (#456)',
 	expect(window.__message.send).toHaveBeenCalledTimes(2)
 })
 
-it.each(['blur', 'lost button'])('ends a movable-view mouse drag on %s', async (reason) => {
-	const handle = await mountDraggable()
+it.each(['blur', 'lost button'])('cancels a movable-view mouse drag without inertia on %s', async (reason) => {
+	const handle = await mountDraggable({ inertia: true })
 	mouse(handle, 'mousedown', 25, 2, 2)
 	mouse(document.body, 'mousemove', 40, 2)
 	mouse(document.body, 'mouseup', 40, 0, 2)
 	expect(window.__message.send).not.toHaveBeenCalled()
 	mouse(handle, 'mousedown', 25)
+	mouse(document.body, 'mousemove', 65)
+	await vi.advanceTimersByTimeAsync(20)
+	expect(sentEvent('change').detail).toMatchObject({ x: 40, y: 40 })
+	window.__message.send.mockClear()
+	mouse(document.body, 'mousemove', 95)
 	if (reason === 'blur') window.dispatchEvent(new Event('blur'))
 	else mouse(document.body, 'mousemove', 70, 0)
 	mouse(document.body, 'mousemove', 125)
 	mouse(document.body, 'mouseup', 125, 0)
 	await vi.advanceTimersByTimeAsync(20)
-	expect(sentEvent('end').currentTarget).toMatchObject(target('view'))
+	expect(sentEvent('cancel')).toMatchObject({ target: target('handle'), currentTarget: target('view') })
 	expect(window.__message.send).toHaveBeenCalledTimes(1)
 })
 
@@ -229,7 +313,7 @@ it('discards pending movements on touchcancel', async () => {
 	touch('touchmove', 125)
 	touch('touchcancel')
 	await vi.advanceTimersByTimeAsync(20)
-	expect(sentEvent('end').target).toMatchObject(target('handle'))
+	expect(sentEvent('cancel').target).toMatchObject(target('handle'))
 	expect(window.__message.send).toHaveBeenCalledTimes(1)
 })
 

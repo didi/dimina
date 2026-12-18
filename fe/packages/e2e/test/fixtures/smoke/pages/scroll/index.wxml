@@ -21,7 +21,7 @@
 	<view class="cell">Start</view><view class="cell" id="initial-end">End</view>
 </scroll-view>
 <text id="ready-offset">ready: {{initialLeft}}</text>
-<scroll-view id="positioned" class="app-strip" scroll-x scroll-y scroll-left="75" scroll-top="10">
+<scroll-view id="positioned" class="app-strip" scroll-x scroll-y scroll-left="75" scroll-top="{{enabled ? 25 : 10}}">
 	<view class="cell" style="height:80px">Start</view><view class="cell">End</view>
 </scroll-view>
 <scroll-view wx:if="{{enabled}}" id="inserted" class="app-strip" scroll-x scroll-into-view="inserted-end" scroll-into-view-offset="{{-10}}">

@@ -4,7 +4,7 @@
 
 import { subscribeRpxPixelConversion, transformRpx } from '@dimina/common'
 import { triggerComponentEvent, useInfo } from '@/common/events'
-import { useMouseDrag } from '@/common/useMouseDrag'
+import { isDragCancelled, useMouseDrag } from '@/common/useMouseDrag'
 import { useTouchEvents } from '@/common/useTouchEvents'
 
 const props = defineProps({
@@ -606,25 +606,16 @@ function drag(event) {
 			wrapperStyle.value.transform = `translateX(${translateX}%)`
 		}
 	})
+	return true
 }
 
-function endDrag() {
+function endDrag(event) {
 	if (!isPointerDown) {
 		return
 	}
 
 	isPointerDown = false
 	directionChecked = false
-	// 如果没有检测到有效的拖动，直接恢复位置
-	if (!isDragging) {
-		applyTransform(currentIndex.value)
-		startAutoplay()
-		return
-	}
-
-	// 计算拖动时间和速度
-	const elapsedTime = Date.now() - startTime
-
 	// 确保任何进行中的动画帧被取消
 	if (rafId) {
 		cancelAnimationFrame(rafId)
@@ -633,14 +624,16 @@ function endDrag() {
 
 	const move = props.vertical ? moveY : moveX
 
-	// 如果没有实际移动，直接恢复自动播放并返回
-	if (move === 0) {
+	// 失焦、手势取消或没有有效位移，恢复原页，不触发切换。
+	if (!isDragging || move === 0 || isDragCancelled(event)) {
 		isDragging = false
+		applyTransform(currentIndex.value)
 		startAutoplay()
 		return
 	}
 
 	// 计算滑动速度，用于决定是否切换到下一张
+	const elapsedTime = Date.now() - startTime
 	const velocity = getVelocity(move, elapsedTime)
 
 	// 降低速度阈值，让轻微的滑动也能触发切换，提高响应性

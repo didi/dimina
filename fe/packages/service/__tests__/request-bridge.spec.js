@@ -80,6 +80,20 @@ describe.each([false, true])('request bridge with debug=%s', (debugEnabled) => {
 		else expect(networkRecords()).toEqual([])
 	})
 
+	it.each([
+		[{}, undefined],
+		[{ dataType: '' }, 'json'],
+		[{ dataType: 'json' }, 'json'],
+		[{ dataType: 'JSON' }, 'text'],
+		[{ dataType: 'Json' }, 'text'],
+		[{ dataType: 'custom' }, 'custom'],
+		[{ dataType: 'JSON', responseType: 'arraybuffer' }, 'JSON'],
+	])('preserves case-sensitive JSON response handling across native hosts for %j', (fields, expected) => {
+		const options = Object.freeze({ url: 'https://example.com/data', ...fields })
+		request(options)
+		expect(hostParams().dataType).toBe(expected)
+	})
+
 	it('DELETE keeps JSON body intact instead of moving data into the URL', () => {
 		const success = vi.fn()
 		const options = Object.freeze({

@@ -13,6 +13,16 @@ function decodeBinaryResponse(response) {
 	return typeof encoded === 'string' ? { ...response, data: base64ToArrayBuffer(encoded) } : response
 }
 
+function normalizeDataType(options) {
+	// 空串沿用默认 JSON 解析。部分原生宿主会忽略大小写，需显式让 JSON、Json 等按文本返回。
+	const type = options?.dataType
+	if (type === '') return { ...options, dataType: 'json' }
+	if (typeof type === 'string' && type !== 'json' && type.toLowerCase() === 'json') {
+		return { ...options, dataType: 'text' }
+	}
+	return options
+}
+
 function normalizeQuery(options) {
 	if (!options || typeof options.url !== 'string') return options
 	const method = (options.method || 'GET').toUpperCase()
@@ -69,6 +79,8 @@ function serializeFormData(options) {
  */
 export function request(opts) {
 	const options = prepareBinaryRequest(debugRequest(serializeFormData(normalizeQuery(opts))))
-	const decodeResponse = options?.responseType?.toLowerCase() === 'arraybuffer' ? decodeBinaryResponse : undefined
-	return startNetworkTask('request', options, decodeResponse)
+	if (options?.responseType?.toLowerCase() === 'arraybuffer') {
+		return startNetworkTask('request', options, decodeBinaryResponse)
+	}
+	return startNetworkTask('request', normalizeDataType(options))
 }

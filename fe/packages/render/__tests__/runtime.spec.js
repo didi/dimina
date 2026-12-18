@@ -919,7 +919,7 @@ describe('runtime template components', () => {
 						render() {
 							return h('section', { class: 'isolated-host' }, [
 								h('div', { class: 'isolated-inner' }, 'isolated'),
-								h(RootPortal, null, () => h('div', { class: 'isolated-portal' })),
+								h(RootPortal, { externalClass: 'isolated-overlay' }, () => h('div', { class: 'isolated-portal' })),
 							])
 						},
 					},
@@ -979,10 +979,17 @@ describe('runtime template components', () => {
 		expect(isolatedInner.hasAttribute('data-v-page-style-scope')).toBe(false)
 		expect(isolatedInner.hasAttribute('data-v-shared-component-scope')).toBe(false)
 
-		const appliedPortal = document.body.querySelector('.applied-portal')
-		const isolatedPortal = document.body.querySelector('.isolated-portal')
+		const appliedPortal = document.querySelector('html > :not(body) .applied-portal')
+		const isolatedPortal = document.querySelector('html > :not(body) .isolated-portal')
 		expect(appliedPortal.hasAttribute('data-v-app-style-scope')).toBe(true)
 		expect(isolatedPortal.hasAttribute('data-v-app-style-scope')).toBe(false)
+		expect(isolatedPortal.parentElement.matches('.isolated-overlay[data-v-isolated-style-scope]')).toBe(true)
+		expect(isolatedPortal.parentElement.hasAttribute('data-v-app-style-scope')).toBe(false)
+		const portalPage = isolatedPortal.closest('.dd-root-portal-page')
+		expect(portalPage).toBe(appliedPortal.closest('.dd-root-portal-page'))
+		document.body.style.setProperty('--page-color', 'blue')
+		await vi.waitFor(() => expect(portalPage.style.getPropertyValue('--page-color')).toBe('blue'))
+		document.body.style.removeProperty('--page-color')
 		const appliedChild = document.createElement('div')
 		const isolatedChild = document.createElement('div')
 		appliedPortal.append(appliedChild)
@@ -1033,6 +1040,7 @@ describe('runtime template components', () => {
 		app.unmount()
 		expect(appliedPortal.isConnected).toBe(false)
 		expect(isolatedPortal.isConnected).toBe(false)
+		expect(portalPage.isConnected).toBe(false)
 		expect(document.body.hasAttribute('data-v-app-style-scope')).toBe(false)
 		expect(document.body.hasAttribute('data-v-page-style-scope')).toBe(false)
 		expect(document.body.hasAttribute('data-v-shared-component-scope')).toBe(false)

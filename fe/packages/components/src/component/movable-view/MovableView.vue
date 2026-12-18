@@ -3,7 +3,7 @@
 // https://developers.weixin.qq.com/miniprogram/dev/component/movable-view.html
 
 import { triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
-import { useMouseDrag } from '@/common/useMouseDrag'
+import { isDragCancelled, useMouseDrag } from '@/common/useMouseDrag'
 
 const props = defineProps({
 	/**
@@ -130,6 +130,7 @@ const currentY = ref(parseCoordinate(props.y))
 const currentScale = ref(Math.min(Math.max(props.scaleValue, props.scaleMin, 0.5), props.scaleMax, 10))
 const duration = ref(props.animation ? '0.5s' : '0s')
 let isDragging = false
+let canMove
 let isScaling = false
 let isUpdatingFromDrag = false
 let parentRect = { width: 0, height: 0 }
@@ -252,8 +253,6 @@ function startDrag(event) {
 		triggerMovableTouchEvent('touchstart', event)
 		return
 	}
-	// 嵌套在 swiper 内时，鼠标拖动只由当前 movable-view 接管。
-	if (!event.touches) event.stopPropagation()
 	duration.value = '0s'
 	if (props.scale && event.touches?.length >= 2) {
 		const [first, second] = event.touches
@@ -266,6 +265,7 @@ function startDrag(event) {
 	}
 
 	isDragging = true
+	canMove = undefined
 	const pointer = event.touches ? event.touches[0] : event
 	startX = pointer.clientX - currentX.value
 	startY = pointer.clientY - currentY.value
@@ -300,10 +300,21 @@ function drag(event, mouseTarget) {
 		return
 	}
 
+	// 单轴组件只在首个有效位移以本轴为主时接管，另一方向留给外层滚动或轮播。
+	if (canMove === undefined) {
+		const pointer = event.touches ? event.touches[0] : event
+		const dx = Math.abs(pointer.clientX - lastPointerX)
+		const dy = Math.abs(pointer.clientY - lastPointerY)
+		canMove = props.direction === 'all'
+			|| (props.direction === 'horizontal' && dx > dy)
+			|| (props.direction === 'vertical' && dy > dx)
+	}
+	if (!canMove) return
 	if (event.touches) event.stopPropagation()
 
 	pendingMove = event
 	if (rafId === null) rafId = requestAnimationFrame(applyPendingMove)
+	return true
 }
 
 function applyPendingMove() {
@@ -311,8 +322,10 @@ function applyPendingMove() {
 	const event = pendingMove
 	pendingMove = null
 	if (!isDragging || props.disabled) return
-	const nX = event.touches ? event.touches[0].clientX : event.clientX
-	const nY = event.touches ? event.touches[0].clientY : event.clientY
+	// 单轴拖动时，另一轴不参与边界和惯性计算。
+	const pointer = event.touches ? event.touches[0] : event
+	const nX = props.direction === 'vertical' ? lastPointerX : pointer.clientX
+	const nY = props.direction === 'horizontal' ? lastPointerY : pointer.clientY
 	const time = event.timeStamp || performance.now()
 	const elapsed = Math.max(time - lastPointerTime, 1)
 	velocityX = (nX - lastPointerX) / elapsed
@@ -359,10 +372,12 @@ function applyPendingMove() {
 }
 
 function endDrag(event, mouseTarget) {
+	const cancelled = isDragCancelled(event)
+	const type = cancelled ? 'touchcancel' : 'touchend'
 	// 快速拖动可能在下一帧前松手。先应用最后一次移动，再计算回弹和惯性。
 	if (rafId !== null) {
 		cancelAnimationFrame(rafId)
-		if (event.type === 'touchcancel') {
+		if (cancelled) {
 			rafId = null
 			pendingMove = null
 		}
@@ -370,17 +385,11 @@ function endDrag(event, mouseTarget) {
 			applyPendingMove()
 		}
 	}
-	if (props.disabled) {
+	if (props.disabled || isScaling) {
 		isDragging = false
 		isUpdatingFromDrag = false
 		isScaling = false
-		triggerMovableTouchEvent('touchend', event, mouseTarget)
-		return
-	}
-
-	if (isScaling) {
-		isScaling = false
-		triggerMovableTouchEvent('touchend', event, mouseTarget)
+		triggerMovableTouchEvent(type, event, mouseTarget)
 		return
 	}
 
@@ -394,7 +403,7 @@ function endDrag(event, mouseTarget) {
 	let nextX = constrained.x
 	let nextY = constrained.y
 	let source = constrained.x !== currentX.value || constrained.y !== currentY.value ? 'out-of-bounds' : ''
-	if (!source && props.inertia) {
+	if (!cancelled && !source && props.inertia) {
 		const inertiaFactor = 180 / Math.max(props.friction, 0.01)
 		const inertiaPosition = constrainPosition(
 			currentX.value + velocityX * inertiaFactor,
@@ -413,7 +422,7 @@ function endDrag(event, mouseTarget) {
 		triggerComponentEvent('change', { info, element: movableView.value, detail: { x: nextX, y: nextY, source } })
 	}
 
-	triggerMovableTouchEvent('touchend', event, mouseTarget)
+	triggerMovableTouchEvent(type, event, mouseTarget)
 }
 
 watch([() => props.x, () => props.y], ([nX, nY], [pX, pY]) => {
