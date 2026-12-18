@@ -25,7 +25,7 @@
     "@dimina/compiler": "workspace:^",
     "@dimina/fe-container-sdk": "workspace:^",
     "@dimina/service": "workspace:^",
-    "fflate": "0.8.3"
+    "fflate": "0.8.4"
   },
   "devDependencies": {
     "playwright": "1.65.2"
