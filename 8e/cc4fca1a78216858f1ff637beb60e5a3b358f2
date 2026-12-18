@@ -1,0 +1,25 @@
+shared/jssdk/config.json
+  eb9984e5fd7f193b 2-3,5
+fe/packages/render/src/core/runtime.js
+  eb9984e5fd7f193b 186-187,198,204,208,227,275,278-291,295,304,310-311,1541
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "8ecc4fca1a78216858f1ff637beb60e5a3b358f2",
+  "prompts": {
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 38,
+      "total_deletions": 25,
+      "accepted_lines": 8156,
+      "overriden_lines": 0
+    }
+  }
+}
