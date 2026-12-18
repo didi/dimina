@@ -1,0 +1,36 @@
+fe/packages/service/src/api/core/ui/canvas/canvas-node.js
+  3c3eb14ba7b05b17 13,2531-2544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "94cf10a98850f866d6808e5e5f8e65a2b1989911",
+  "prompts": {
+    "3c3eb14ba7b05b17": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2873c-8792-7b51-b847-5d348e66edc9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 471,
+      "total_deletions": 155,
+      "accepted_lines": 420,
+      "overriden_lines": 7
+    },
+    "eb9984e5fd7f193b": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a27953-bdb0-70c1-9a3c-9d5aafa48182",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1,
+      "total_deletions": 2,
+      "accepted_lines": 8124,
+      "overriden_lines": 0
+    }
+  }
+}
