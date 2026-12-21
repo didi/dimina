@@ -1,0 +1,29 @@
+fe/packages/components/__tests__/picker-tap-contract.spec.js
+  36e7a22d33286b77 405-612
+fe/packages/components/src/component/picker/Picker.vue
+  36e7a22d33286b77 129-140,143-154,157-161,163-170,183,236,246-256,266-268,327-336,350,403,415-416,423
+fe/packages/generator/__tests__/picker.e2e.mjs
+  36e7a22d33286b77 29,61,108-109,112,130-143,154,160-181
+fe/packages/components/src/component/picker/PickerColumn.vue
+  36e7a22d33286b77 5-6,9-13,20,29-30,45-47,49-54,57-60,63-78,81-85,88-93,96-101,104-106,110-117,190-191
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "14fcf108fba2b1bb28e35a7abb83b1d502fbd085",
+  "prompts": {
+    "36e7a22d33286b77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2967d-f990-73c1-8b3c-0eeaa0185cc8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1206,
+      "total_deletions": 215,
+      "accepted_lines": 850,
+      "overriden_lines": 32
+    }
+  }
+}
