@@ -34,7 +34,7 @@ Gradle 将仓库的 `shared/` 作为只读 assets 根目录，因此小程序保
 
 ## iOS
 
-Dimina SDK 支持 iOS 14+；当前 Flutter 3.47 模板的 Runner 部署目标是 iOS 15，并使用 Xcode 16+。Runner 与 Dimina 源码均以 Swift 5 language mode 编译：
+Dimina SDK 和示例 Runner 的最低部署目标均为 iOS 15。请使用 Xcode 26 或更高版本。Runner 与 Dimina 源码均以 Swift 5 语言模式编译。
 
 ```bash
 # 在 Dimina 仓库根目录同步本地 Swift Package 的运行资源

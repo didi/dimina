@@ -2,10 +2,10 @@
 
 ## 系统要求
 
-- iOS 14.0+
-- Xcode 16.0+（Swift 6 工具链）
+- iOS 15.0+
+- Xcode 26.0+（Swift 6.2 或更高版本）
 
-SDK 的 `Package.swift` 使用 Swift tools 6.0，但源码当前以 Swift 5 language mode 编译。宿主不需要开启 Swift 6 严格并发模式。
+Dimina 的 `Package.swift` 声明 Swift tools 6.0，依赖的 [MMKV 2.5.0](https://github.com/Tencent/MMKV/blob/v2.5.0/Package.swift) 要求 Swift tools 6.2。Dimina 源码仍以 Swift 5 语言模式编译，宿主无需开启 Swift 6 严格并发模式。
 
 ## 快速接入
 
@@ -40,7 +40,7 @@ xcrun swift --version
 ```
 
 - 如果查询失败，先检查 GitHub 网络连接或 Git 代理配置；如果查询成功但没有输出，所选版本尚未提供对应标签。
-- 确认实际使用的是 Xcode 16.0+。终端的工具链可能与打开工程的 Xcode 不同；同时检查 **Xcode > About Xcode**。将宿主的 Swift language mode 改为 Swift 5，不能替代 SDK 要求的 Swift 6 工具链。
+- 同时检查终端和 **Xcode > About Xcode** 中的版本。接入当前 SDK 时，请使用 Xcode 26.0 或更高版本。将宿主切换为 Swift 5 语言模式无法解决工具链版本过低的问题。
 - 标签存在且 Xcode 版本满足要求时，取消添加窗口，执行 **File > Packages > Reset Package Caches**，重新添加依赖并执行 **Resolve Package Versions**，让 Xcode 重新读取远端标签。
 
 若仍失败，在宿主工程目录执行依赖解析并保留完整日志，将下面的 `Host` 替换为实际工程名和 scheme；使用 workspace 的工程将 `-project Host.xcodeproj` 替换为 `-workspace Host.xcworkspace`：

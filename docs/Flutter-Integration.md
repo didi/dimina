@@ -23,7 +23,7 @@ Dimina 页面由各端原生 SDK 管理，不是 Flutter `PlatformView`。这种
 | 平台 | Flutter 宿主要求 | Dimina 要求 |
 | --- | --- | --- |
 | Android | Flutter v2 embedding、可取得当前 `Activity` | API 26+、Java 17、ARM64 |
-| iOS | Runner 可执行 Swift、可取得当前 `UIViewController` | iOS 14+、Xcode 16+；SDK 使用 Swift tools 6.0、Swift 5 language mode |
+| iOS | Runner 可执行 Swift、可取得当前 `UIViewController` | iOS 15+、Xcode 26+（Swift 6.2+ 工具链），SDK 使用 Swift 5 语言模式 |
 | Harmony | 使用支持 OHOS/Harmony 的 Flutter SDK，并能编写 ArkTS 插件 | HarmonyOS 5.0.0+、API 12 |
 
 Flutter 官方 Add-to-app 文档目前覆盖 Android、iOS、macOS 和 Web；Harmony 端需要使用项目实际选定的 OHOS/Harmony Flutter 发行版。接入前应固定 Flutter SDK、DevEco Studio、Harmony SDK 和 `flutter_ohos` 版本，避免只依赖浮动分支。

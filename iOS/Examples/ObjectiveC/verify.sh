@@ -13,7 +13,7 @@ module_dir="$derived_dir/Build/Intermediates.noindex/GeneratedModuleMaps-iphones
 sdk_dir="$(xcrun --sdk iphonesimulator --show-sdk-path)"
 for arch in arm64 x86_64; do
     xcrun --sdk iphonesimulator clang \
-        -target "$arch-apple-ios14.0-simulator" -isysroot "$sdk_dir" \
+        -target "$arch-apple-ios15.0-simulator" -isysroot "$sdk_dir" \
         -fobjc-arc -fmodules -fmodules-cache-path="$derived_dir/OCModuleCache" \
         -I "$module_dir" -fmodule-map-file="$module_dir/Dimina.modulemap" \
         -Werror -c "$example_dir/DMPExampleViewController.m" \
