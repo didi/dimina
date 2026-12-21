@@ -1,0 +1,25 @@
+android/engine_qjs/src/androidTest/java/com/didi/dimina/engine/qjs/QuickJSEngineTest.kt
+  f6644b22c966a794 191-224
+android/engine_qjs/src/main/kotlin/com/didi/dimina/engine/qjs/QuickJSEngine.kt
+  f6644b22c966a794 10,41,67-68,117-123,128-131,134-144,146,185,187-200,338,355-356
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "de4d10dfadbff3cc9016f33dd688d9426c39a9b2",
+  "prompts": {
+    "f6644b22c966a794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29735-677c-71e3-ae46-03671ccffbd1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 127,
+      "total_deletions": 44,
+      "accepted_lines": 8758,
+      "overriden_lines": 0
+    }
+  }
+}
