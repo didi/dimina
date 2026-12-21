@@ -1,0 +1,85 @@
+android/dimina/src/main/res/values-zh/page_strings.xml
+  f6644b22c966a794 4
+iOS/dimina/DiminaKit/Container/DMPChannelProxy.swift
+  f6644b22c966a794 84-89
+fe/packages/e2e/test/fixtures/smoke/app.json
+  f6644b22c966a794 2
+fe/packages/components/package.json
+  f6644b22c966a794 40
+fe/packages/e2e/test/fixtures/smoke/pages/uni-app/index.js
+  f6644b22c966a794 1-12
+fe/packages/e2e/test/fixtures/smoke/pages/uni-app/runtime.js
+  f6644b22c966a794 1-14
+fe/packages/e2e/test/smoke.test.js
+  f6644b22c966a794 8-84
+fe/packages/components/src/component/slider/Slider.vue
+  f6644b22c966a794 25,33,41,57
+android/dimina/src/main/res/values/page_strings.xml
+  f6644b22c966a794 4
+fe/packages/components/__tests__/form-control-events.spec.js
+  f6644b22c966a794 188-192,194-195,198
+fe/packages/components/src/component/picker/region-data.LICENSE
+  f6644b22c966a794 1-23
+android/dimina/src/androidTest/java/com/didi/dimina/ui/container/MiniProgramRestartTaskTest.kt
+  f6644b22c966a794 7,14,46-59,125,142,149-150,170,174,204-205,219,221
+fe/packages/components/__tests__/slider.spec.js
+  f6644b22c966a794 71-96
+fe/packages/components/src/component/picker/PickerColumn.vue
+  f6644b22c966a794 204-214
+fe/packages/e2e/test/fixtures/smoke/pages/forms/index.js
+  f6644b22c966a794 1-17
+fe/packages/components/src/component/picker/region-data.js
+  f6644b22c966a794 1-24
+fe/packages/components/vite.config.mjs
+  f6644b22c966a794 1,3,6-22,50
+fe/packages/components/__tests__/picker-tap-contract.spec.js
+  f6644b22c966a794 206-368
+fe/packages/components/src/component/picker/region.js
+  f6644b22c966a794 1-60
+fe/packages/components/src/component/picker/Picker.vue
+  f6644b22c966a794 9,83,94-110,112-119,162-164,166-172,196-198,205,282,392,419-432,526-535
+fe/packages/service/src/api/core/base/capability-schemas.js
+  f6644b22c966a794 60
+fe/packages/e2e/test/fixtures/smoke/pages/uni-app/index.wxml
+  f6644b22c966a794 1
+fe/packages/components/src/component/picker/region-streets.js
+  f6644b22c966a794 1-14
+docs/Integration-Troubleshooting.md
+  f6644b22c966a794 19-28
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  f6644b22c966a794 2626-2629
+docs/API-Reference.md
+  f6644b22c966a794 128-129
+fe/packages/e2e/test/fixtures/smoke/pages/forms/index.wxml
+  f6644b22c966a794 1-14
+iOS/diminaTests/DMPNavigatorCapsuleTests.swift
+  f6644b22c966a794 493-552
+shared/jssdk/config.json
+  f6644b22c966a794 2-3,5-6,8-10,12
+iOS/dimina/DiminaKit/Render/DMPWebview.swift
+  f6644b22c966a794 61,109,114-115,439-448,453,455,462
+fe/packages/service/__tests__/capability-schemas.spec.js
+  f6644b22c966a794 18-20
+iOS/dimina/DiminaKit/Container/DMPPageController.swift
+  f6644b22c966a794 60,232-235,254-290,292,670-671,674-678
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "587d8d8fd74fe2cf48f7e847f0929d6b88879a28",
+  "prompts": {
+    "f6644b22c966a794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29735-677c-71e3-ae46-03671ccffbd1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 8319,
+      "total_deletions": 1503,
+      "accepted_lines": 11723,
+      "overriden_lines": 0
+    }
+  }
+}
