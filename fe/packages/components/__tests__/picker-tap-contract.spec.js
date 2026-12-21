@@ -402,3 +402,211 @@ describe('picker time columns', () => {
 		await confirm('23:59')
 	})
 })
+
+describe('picker range updates and mode changes', () => {
+	it.each([
+		['1992-02-29', {}],
+		['1990-01-15', { end: '2025-12-31' }],
+		['2054-09-10', { start: '2050-12-15' }],
+	])('does not replace a valid %s with the default year window', async (value, bounds) => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date('2024-06-01T12:00:00Z'))
+		let control
+		const trigger = mount({ mode: 'date', value, ...bounds }, field => { control = field })
+		expect(control.getValue()).toBe(value)
+		await touch(trigger)
+		expect(selected()).toBe(value)
+		await confirm(value)
+	})
+
+	it.each([
+		['date', '2024-04-25', '2024-01-01', '2024-05-10', 1, '2024-05-10', '2024-05-31'],
+		['time', '09:45', '09:00', '10:05', 0, '10:05', '10:59'],
+	])('keeps the last displayed %s after widening a bound during selection', async (mode, value, start, end, column, expected, later) => {
+		const props = reactive({ mode, value, start, end })
+		await touch(mount(props))
+		await drag(column, 1)
+		expect(selected(mode === 'date' ? '-' : ':')).toBe(expected)
+		props.end = later
+		await flush()
+		await confirm(expected)
+	})
+
+	it('can reopen a selector using the string index returned by change', async () => {
+		const props = reactive({ mode: 'selector', value: 0 })
+		const trigger = mount(props)
+		await touch(trigger)
+		await drag(0, 1)
+		await confirm('1')
+		props.value = sent('onChange')[0].event.detail.value
+		await flush()
+		await touch(trigger)
+		expect(selected()).toBe('B')
+	})
+
+	it('follows a dependent column reset and keeps the other indices on the next drag', async () => {
+		const props = reactive({ mode: 'multiSelector', range: [['A', 'B'], ['C', 'D'], ['E', 'F']], value: [0, 1, 0], bindcolumnchange: 'onColumn' })
+		await touch(mount(props))
+		await drag(0, 1)
+		props.range[1] = ['X']
+		props.value = [1, 0, 0]
+		await flush()
+		expect(selected()).toBe('B-X-E')
+		await drag(2, 1)
+		expect(sent('onColumn').map(body => body.event.detail)).toEqual([{ column: 0, value: 1 }, { column: 2, value: 1 }])
+		await confirm([1, 0, 1])
+	})
+
+	it('keeps a shortened column in range without an extra columnchange', async () => {
+		const props = reactive({ mode: 'multiSelector', range: [['A', 'B'], ['C', 'D']], value: [0, 1], bindcolumnchange: 'onColumn' })
+		await touch(mount(props))
+		props.range[1] = ['X']
+		await flush()
+		expect(selected()).toBe('A-X')
+		expect(sent('onColumn')).toHaveLength(0)
+		await confirm([0, 0])
+	})
+
+	it.each(['touch', 'mouse'])('does not carry a %s drag over from time to date or block confirmation', async input => {
+		const props = reactive({ mode: 'time', value: '09:05' })
+		await touch(mount(props))
+		const column = host.querySelector('.dd-picker-column-content')
+		const start = { identifier: 7, clientY: 100 }
+		const end = { identifier: 7, clientY: 56 }
+		if (input === 'touch') {
+			fire(column, 'touchstart', { touches: [start], changedTouches: [start] })
+			fire(column, 'touchmove', { touches: [end], changedTouches: [end] })
+		} else {
+			fire(column, 'mousedown', start)
+			fire(document, 'mousemove', end)
+		}
+		Object.assign(props, { mode: 'date', value: '2024-02-29', start: '2023-01-01', end: '2025-12-31' })
+		await flush()
+		if (input === 'touch') fire(column, 'touchend', { touches: [], changedTouches: [end] })
+		else fire(document, 'mouseup', end)
+		await flush()
+		await confirm('2024-02-29')
+	})
+
+	it('discards a pending drag when the browser loses focus', async () => {
+		await touch(mount({ mode: 'time', value: '09:30' }))
+		fire(host.querySelector('.dd-picker-column-content'), 'mousedown', { clientY: 100 })
+		fire(document, 'mousemove', { clientY: 56 })
+		fire(window, 'blur')
+		fire(document, 'mouseup', { clientY: 56 })
+		await flush()
+		await confirm('09:30')
+	})
+
+	it('ignores secondary mouse buttons', async () => {
+		await touch(mount({ mode: 'time', value: '09:30' }))
+		fire(host.querySelector('.dd-picker-column-content'), 'mousedown', { button: 2, clientY: 100 })
+		fire(document, 'mousemove', { clientY: 56 })
+		fire(document, 'mouseup', { button: 2, clientY: 56 })
+		await flush()
+		await confirm('09:30')
+	})
+
+	it('uses the last position when a touch is released without a move event', async () => {
+		await touch(mount({ mode: 'time', value: '09:30' }))
+		const minutes = host.querySelectorAll('.dd-picker-column-content')[1]
+		const point = { identifier: 15, clientY: 100 }
+		fire(minutes, 'touchstart', { touches: [point], changedTouches: [point] })
+		fire(minutes, 'touchend', { touches: [], changedTouches: [{ ...point, clientY: 56 }] })
+		await flush()
+		await confirm('09:31')
+	})
+
+	it('tracks each touch on its own column', async () => {
+		await touch(mount({ mode: 'time', value: '09:30', start: '09:15', end: '11:10' }))
+		const [hours, minutes] = host.querySelectorAll('.dd-picker-column-content')
+		const left = { identifier: 1, clientY: 110 }
+		const right = { identifier: 2, clientY: 92 }
+		fire(hours, 'touchstart', { touches: [left], changedTouches: [left] })
+		fire(minutes, 'touchstart', { touches: [left, right], changedTouches: [right] })
+		right.clientY -= 44
+		fire(minutes, 'touchmove', { touches: [left, right], changedTouches: [right] })
+		fire(minutes, 'touchend', { touches: [left], changedTouches: [right] })
+		fire(hours, 'touchend', { touches: [], changedTouches: [left] })
+		await flush()
+		await confirm('09:31')
+	})
+
+	it.each([{ disabled: true }, { mode: 'region' }])('prevents confirming a stale popup after %o', async patch => {
+		const props = reactive({ mode: 'time', value: '09:30' })
+		await touch(mount(props))
+		Object.assign(props, patch)
+		await flush()
+		expect(host.querySelector('.dd-picker-overlay')).toBeNull()
+		expect(sent('onChange')).toHaveLength(0)
+	})
+})
+
+describe('picker boundary review', () => {
+	it.each([
+		['start', '2014-01-10', -1, '2013-01-10'],
+		['end', '2034-01-10', 1, '2035-01-10'],
+	])('does not lose an in-progress date when %s is removed', async (side, value, rows, expected) => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date('2024-06-01T12:00:00Z'))
+		const props = reactive({ mode: 'date', value, start: '2000', end: '2040' })
+		let control
+		await touch(mount(props, field => { control = field }))
+		await drag(0, rows)
+		expect(selected()).toBe(expected)
+		props[side] = ''
+		await flush()
+		expect(control.getValue()).toBe(value)
+		expect(selected()).toBe(expected)
+		await confirm(expected)
+	})
+
+	it.each([
+		['date', '2024-01-31', '2024-03-15', '2024-02-20'],
+		['time', '12:34', '23:50', '00:10'],
+	])('keeps reversed %s bounds at the start', async (mode, value, start, end) => {
+		await touch(mount({ mode, value, start, end }))
+		for (const col of host.querySelectorAll('.dd-picker-column')) {
+			expect(col.querySelectorAll('.dd-picker-column-item')).toHaveLength(1)
+		}
+		await confirm(start)
+	})
+
+	it.each([
+		['0000', '29'], ['1900', '28'], ['2000', '29'], ['2100', '28'],
+	])('uses the calendar for February of %s', async (year, last) => {
+		await touch(mount({ mode: 'date', value: year + '-02-31', start: year, end: year + '-02' }))
+		expect(options(2).at(-1)).toBe(last)
+		await confirm(year + '-02-' + last)
+	})
+
+	it('keeps a multiSelector in sync after an in-place value update', async () => {
+		const props = reactive({ mode: 'multiSelector', range: [['A', 'B'], ['C', 'D']], value: [0, 1] })
+		await touch(mount(props))
+		await drag(0, 1)
+		expect(props.value).toEqual([0, 1])
+		props.value[1] = 0
+		await flush()
+		expect(selected()).toBe('A-C')
+		await confirm([0, 0])
+	})
+
+	it('does not interpret a stale time as multiSelector indices when the mode changes', async () => {
+		const props = reactive({ mode: 'time', value: '13:05' })
+		await touch(mount(props))
+		Object.assign(props, { mode: 'multiSelector', range: [['A', 'B'], ['C', 'D']] })
+		await flush()
+		expect(selected()).toBe('A-C')
+		await confirm([0, 0])
+	})
+
+	it('keeps zero as a range-key label after selector updates', async () => {
+		const props = reactive({ mode: 'selector', value: 1, rangeKey: 'id', range: [{ id: 1 }, { id: 0 }] })
+		await touch(mount(props))
+		expect(selected()).toBe('0')
+		props.range = { 0: { id: 0 } }
+		await flush()
+		expect(selected()).toBe('0')
+		await confirm('0')
+	})
+})

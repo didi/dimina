@@ -118,8 +118,6 @@ const props = defineProps({
 const showPicker = ref(false)
 const currentValue = ref(props.value)
 const tempValue = ref(props.value)
-// 多列选择器的列值缓存，使用对象存储避免数组响应式问题
-const columnValues = ref({})
 
 const dateTimeRange = computed(() => {
 	if (props.mode === 'time') {
@@ -128,40 +126,48 @@ const dateTimeRange = computed(() => {
 		return { start, end: end < start ? start : end }
 	}
 
-	const currentYear = new Date().getFullYear()
-	const start = normalizeDate(props.start)
-	const end = normalizeDate(props.end, true)
-	const min = start ?? `${currentYear - 10}-01-01`
-	const max = end ?? `${currentYear + 10}-12-31`
-	if (min <= max) return { start: min, end: max }
-
-	// 单侧边界超出默认年份时，另一侧至少覆盖该年中可选的日期。
-	if (!start) return { start: `${end.slice(0, 4)}-01-01`, end }
-	if (!end) return { start, end: `${start.slice(0, 4)}-12-31` }
-	return { start, end: start }
+	let start = normalizeDate(props.start)
+	let end = normalizeDate(props.end, true)
+	if (!start || !end) {
+		// 默认年份窗口应覆盖已确认的日期、正在选择的日期和另一侧边界。
+		const currentYear = new Date().getFullYear()
+		const dates = [start, end, normalizeDate(currentValue.value)]
+		if (showPicker.value) dates.push(normalizeDate(tempValue.value))
+		const years = dates.filter(Boolean).map(date => Number(date.slice(0, 4)))
+		start ??= `${String(Math.min(currentYear - 10, ...years)).padStart(4, '0')}-01-01`
+		end ??= `${Math.max(currentYear + 10, ...years)}-12-31`
+	}
+	return { start, end: end < start ? start : end }
 })
 const dateTimeSeparator = computed(() => props.mode === 'time' ? ':' : '-')
-const selectedValue = computed(() => normalizePickerValue(tempValue.value))
+const selectedValue = computed(() => {
+	const value = tempValue.value
+	if (props.mode === 'selector') {
+		const index = optionIndex(value, displayOptions.value)
+		return typeof value === 'string' ? String(index) : index
+	}
+	if (props.mode === 'multiSelector') {
+		const indices = Array.isArray(value) ? value : []
+		return displayOptions.value.map((column, index) => optionIndex(indices[index], column))
+	}
+	return normalizePickerValue(value)
+})
 const selectedParts = computed(() => selectedValue.value.split(dateTimeSeparator.value))
 
-// 监听value变化
-watch(() => props.value, (newVal) => {
-	currentValue.value = newVal
-	tempValue.value = newVal
-})
+function optionIndex(value, options) {
+	if (typeof value !== 'number' && typeof value !== 'string') return 0
+	const index = Number(value)
+	return Number.isInteger(index) ? Math.max(0, Math.min(index, options.length - 1)) : 0
+}
 
-// 初始化tempValue，确保多列选择器有正确的初始值
-watch(() => props.mode, () => {
-	if (props.mode === 'multiSelector' && (!Array.isArray(tempValue.value) || tempValue.value.length === 0)) {
-		tempValue.value = props.range.map(() => 0)
-		// 使用对象存储每列的值
-		const values = {}
-		tempValue.value.forEach((val, idx) => {
-			values[idx] = val
-		})
-		columnValues.value = values
-	}
-}, { immediate: true })
+watch([() => props.mode, () => props.value], ([, value]) => {
+	currentValue.value = value
+	tempValue.value = value
+}, { deep: true })
+
+watch(() => props.disabled || props.mode === 'region', unavailable => {
+	if (unavailable) showPicker.value = false
+})
 
 // 点击触发选择器显示
 const handleTrigger = () => {
@@ -174,24 +180,8 @@ const handleTrigger = () => {
 		})
 		return
 	}
+	tempValue.value = currentValue.value
 	showPicker.value = true
-	
-	// 确保多列选择器有正确的初始值
-	if (props.mode === 'multiSelector') {
-		if (!Array.isArray(currentValue.value) || currentValue.value.length === 0) {
-			tempValue.value = props.range.map(() => 0)
-		} else {
-			tempValue.value = [...currentValue.value]
-		}
-		// 使用对象存储每列的值
-		const values = {}
-		tempValue.value.forEach((val, idx) => {
-			values[idx] = val
-		})
-		columnValues.value = values
-	} else {
-		tempValue.value = currentValue.value
-	}
 }
 
 // 取消选择
@@ -243,7 +233,7 @@ const displayOptions = computed(() => {
 		case 'selector':
 			return getDisplayRange(props.range)
 		case 'multiSelector':
-			return props.range.map(column => getDisplayRange(column))
+			return rangeItems(props.range).map(getDisplayRange)
 		case 'time':
 			return getTimeOptions()
 		case 'date':
@@ -253,29 +243,17 @@ const displayOptions = computed(() => {
 	}
 })
 
-// 获取显示范围
-const getDisplayRange = (range) => {
-	// 处理类数组对象（对象的key是数字索引，框架可能会把数组转换成这种格式）
-	if (!Array.isArray(range) && typeof range === 'object' && range !== null) {
-		return Object.values(range)
-	}
-	
-	if (!Array.isArray(range)) {
-		return []
-	}
-	
-	// 处理对象数组
-	if (range.length > 0 && typeof range[0] === 'object') {
-		if (props.rangeKey) {
-			return range.map(item => item[props.rangeKey] || '')
-		}
-		// 没有rangeKey时，尝试使用常见的key
-		return range.map(item => {
-			return item.name || item.label || item.text || item.value || String(item)
-		})
-	}
-	
-	return range
+// 框架可能将数组转为以数字下标为键的对象。
+function rangeItems(range) {
+	if (Array.isArray(range)) return range
+	return range && typeof range === 'object' ? Object.values(range) : []
+}
+
+function getDisplayRange(range) {
+	const items = rangeItems(range)
+	if (typeof items[0] !== 'object') return items
+	if (props.rangeKey) return items.map(item => item?.[props.rangeKey] ?? '')
+	return items.map(item => item?.name ?? item?.label ?? item?.text ?? item?.value ?? String(item ?? ''))
 }
 
 function normalizeTime(value) {
@@ -285,7 +263,9 @@ function normalizeTime(value) {
 }
 
 function daysInMonth(year, month) {
-	return new Date(Date.UTC(year, month, 0)).getUTCDate()
+	const lastDay = new Date(0)
+	lastDay.setUTCFullYear(Number(year), month, 0)
+	return lastDay.getUTCDate()
 }
 
 // 先限制到当月的最后一天，避免 Date 将 2 月 31 日进位到 3 月。
@@ -344,26 +324,16 @@ function getDateOptions() {
 
 // 处理列变化（多列选择器）
 const handleColumnChange = (columnIndex, value) => {
-	if (props.mode === 'multiSelector' && columnValues.value[columnIndex] !== value) {
-		// 更新对象属性
-		columnValues.value[columnIndex] = value
-		
-		// 同步到tempValue用于最终提交
-		const tempArray = []
-		for (let i = 0; i < props.range.length; i++) {
-			tempArray[i] = columnValues.value[i] || 0
-		}
-		tempValue.value = tempArray
-		
-		triggerComponentEvent('columnchange', {
-			info,
-			element: rootRef.value,
-			detail: {
-				column: columnIndex,
-				value: value
-			}
-		})
-	}
+	if (props.mode !== 'multiSelector' || selectedValue.value[columnIndex] === value) return
+	// 联动更新选项或 value 后，以当前显示的各列下标为准，不改写传入的数组。
+	const indices = [...selectedValue.value]
+	indices[columnIndex] = value
+	tempValue.value = indices
+	triggerComponentEvent('columnchange', {
+		info,
+		element: rootRef.value,
+		detail: { column: columnIndex, value },
+	})
 }
 
 // 处理单列变化
@@ -377,7 +347,7 @@ const handleSingleChange = (_event, value) => {
 const handleDateTimeChange = (index, value) => {
 	const parts = [...selectedParts.value]
 	parts[index] = displayOptions.value[index][value]
-	tempValue.value = parts.join(dateTimeSeparator.value)
+	tempValue.value = normalizePickerValue(parts.join(dateTimeSeparator.value))
 }
 
 const rootRef = ref(null)
@@ -430,7 +400,7 @@ watch(popupRef, (element, _previous, onCleanup) => {
 				<template v-if="mode === 'selector'">
 					<PickerColumn
 						:options="displayOptions"
-						:value="tempValue"
+						:value="Number(selectedValue)"
 						@change="handleSingleChange"
 					/>
 				</template>
@@ -442,15 +412,15 @@ watch(popupRef, (element, _previous, onCleanup) => {
 							v-for="(column, index) in displayOptions"
 							:key="`column-${index}`"
 							:options="column"
-							:value="columnValues[index] ?? 0"
-						@change="(_event, value) => handleColumnChange(index, value)"
+							:value="selectedValue[index]"
+							@change="(_event, value) => handleColumnChange(index, value)"
 						/>
 					</div>
 				</template>
 				
 				<!-- 日期、时间选择器 -->
 				<template v-else-if="mode === 'date' || mode === 'time'">
-					<div class="dd-picker-columns">
+					<div :key="mode" class="dd-picker-columns">
 						<PickerColumn
 							v-for="(column, index) in displayOptions"
 							:key="index"

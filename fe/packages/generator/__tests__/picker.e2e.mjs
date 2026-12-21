@@ -26,7 +26,7 @@ try {
 		<picker id="multi" mode="multiSelector" range="{{columns}}" value="{{indices}}" bindchange="changed" bindcancel="cancelled">
 			<view id="multi-trigger" style="padding:20px;margin:12px">多列</view>
 		</picker>
-		<picker id="time" mode="time" value="{{time}}" start="09:01" end="21:01" bindchange="changed" bindcancel="cancelled">
+		<picker id="time" mode="time" value="{{time}}" start="{{timeStart}}" end="{{timeEnd}}" bindchange="changed" bindcancel="cancelled">
 			<view id="time-trigger" style="padding:20px;margin:12px">时间</view>
 		</picker>
 		<picker id="date" mode="date" value="{{date}}" start="1999-11-15" end="2001-02-12" bindchange="changed" bindcancel="cancelled">
@@ -58,7 +58,7 @@ try {
 				window.events=[];window.inputs=[];
 				window.__message={send:value=>events.push(value),invoke(){},on(){},off(){}};
 				for(const type of ['touchstart','touchend','click'])document.addEventListener(type,e=>inputs.push({type,target:e.target.className,detail:e.detail}),true);
-				window.state=Vue.reactive({options:['A','B','C'],selected:1,disabled:false,columns:[['A','B'],['C','D']],indices:[1,0],date:'2000-01-01',time:'09:30'});
+				window.state=Vue.reactive({options:['A','B','C'],selected:1,disabled:false,columns:[['A','B'],['C','D']],indices:[1,0],date:'2000-01-01',time:'09:30',timeStart:'09:01',timeEnd:'21:01'});
 				const app=Vue.createApp({setup(){Vue.provide('bridgeId','picker-browser');Vue.provide('path','index');Vue.provide('index',{id:'page-module'});return state},render:pageInfo.render});
 				Components(app);app.mount('#app');window.testApp=app;
 				</script>`)
@@ -105,8 +105,11 @@ try {
 		assert.equal((await eventsFor('changed')).length, 1)
 		assert.equal((await eventsFor('changed'))[0].detail.value, '1')
 
+		const selectedLabels = () => page.locator('.dd-picker-column-item-selected').allTextContents()
+		await page.evaluate(value => { state.selected = value }, (await eventsFor('changed'))[0].detail.value)
 		await activate('#single-trigger')
 		await assertOpen()
+		assert.deepEqual(await selectedLabels(), ['B'])
 		await activate('.dd-picker-cancel')
 		await assertClosed()
 		assert.equal((await eventsFor('cancelled')).length, 1)
@@ -124,6 +127,20 @@ try {
 			await assertClosed()
 			assert.deepEqual((await eventsFor('changed')).at(-1).detail.value, value)
 		}
+		await activate('#multi-trigger')
+		await assertOpen()
+		await page.evaluate(async () => {
+			state.columns = [['A', 'B'], ['C', 'D', 'E']]
+			state.indices = [0, 2]
+			await Vue.nextTick()
+		})
+		assert.deepEqual(await selectedLabels(), ['A', 'E'])
+		await page.evaluate(async () => { state.columns[1] = ['X']; await Vue.nextTick() })
+		assert.deepEqual(await selectedLabels(), ['A', 'X'])
+		await activate('.dd-picker-confirm')
+		await assertClosed()
+		assert.deepEqual((await eventsFor('changed')).at(-1).detail.value, [0, 0])
+
 		for (const [mode, value, expected] of [
 			['date', '1999-10-31', '1999-11-15'],
 			['date', '2000-02-31', '2000-02-29'],
@@ -134,11 +151,34 @@ try {
 			await page.evaluate(async ([mode, value]) => { state[mode] = value; await Vue.nextTick() }, [mode, value])
 			await activate(`#${mode}-trigger`)
 			await assertOpen()
-			const selected = await page.locator('.dd-picker-column-item-selected').allTextContents()
+			const selected = await selectedLabels()
 			assert.equal(selected.join(mode === 'time' ? ':' : '-'), expected)
 			await activate('.dd-picker-confirm')
 			await assertClosed()
 			assert.equal((await eventsFor('changed')).at(-1).detail.value, expected)
+		}
+		if (touch) {
+			// A real touch stays targeted at its original DOM node even if the range removes that row.
+			await page.evaluate(() => Object.assign(state, { time: '09:45', timeStart: '09:00', timeEnd: '09:59' }))
+			await activate('#time-trigger')
+			await assertOpen()
+			const session = await context.newCDPSession(page)
+			const box = await page.locator('.dd-picker-column-indicator').nth(1).boundingBox()
+			const x = box.x + box.width / 2, y = box.y + box.height / 2
+			await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+			await page.evaluate(async () => {
+				state.timeStart = '09:40'
+				state.timeEnd = '09:50'
+				await Vue.nextTick()
+			})
+			assert.deepEqual(await selectedLabels(), ['09', '45'])
+			await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - box.height }] })
+			await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+			await session.detach()
+			assert.deepEqual(await selectedLabels(), ['09', '46'])
+			await activate('.dd-picker-confirm')
+			await assertClosed()
+			assert.equal((await eventsFor('changed')).at(-1).detail.value, '09:46')
 		}
 		await page.evaluate(async () => { state.disabled = true; await Vue.nextTick() })
 		await activate('#single-trigger')

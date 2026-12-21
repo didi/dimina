@@ -2,20 +2,22 @@
 	<div class="dd-picker-column">
 		<div class="dd-picker-column-mask"></div>
 		<div class="dd-picker-column-indicator"></div>
-		<div 
+		<!-- 滚轮独立处理拖动。切换模式会移除整列，弹层无法再收到旧列的 touchend。 -->
+		<div
 			class="dd-picker-column-content"
 			ref="columnRef"
-			@touchstart="handleTouchStart"
-			@touchmove="handleTouchMove"
-			@touchend="handleTouchEnd"
-			@touchcancel="handleTouchCancel"
+			@touchstart.stop="handleTouchStart"
+			@touchmove.stop="handleTouchMove"
+			@touchend.stop="handleTouchEnd"
+			@touchcancel.stop="handleTouchEnd"
+			@pointerdown.stop
 			@mousedown="handleMouseDown"
 		>
 			<div
 				v-for="(option, index) in options"
 				:key="index"
 				class="dd-picker-column-item"
-				:class="{ 'dd-picker-column-item-selected': index === currentIndex }"
+				:class="{ 'dd-picker-column-item-selected': index === value }"
 			>
 				{{ option }}
 			</div>
@@ -24,6 +26,8 @@
 </template>
 
 <script setup>
+import { pointWithIdentifier } from '@/common/touchGesturePrimitives'
+
 const props = defineProps({
 	options: {
 		type: Array,
@@ -38,128 +42,78 @@ const props = defineProps({
 const emit = defineEmits(['change'])
 
 const columnRef = ref(null)
-const currentIndex = ref(props.value)
-const startY = ref(0)
-const currentY = ref(0)
-const isDragging = ref(false)
-const itemHeight = 44 // 每个选项的高度
+const itemHeight = 44
+const dragOffset = ref(null)
+let drag = null
 
-// 选项范围变化时，同一个值在新列表里的下标也可能变化。
-watch(() => props.value, (newVal) => {
-	currentIndex.value = newVal
-	updatePosition()
-})
-
-// 监听options变化
-watch(() => props.options, () => {
-	nextTick(() => {
-		// 只有在不拖拽时才更新，避免干扰用户操作
-		if (!isDragging.value) {
-			updatePosition()
-		}
-	})
-})
-
-onMounted(() => {
-	updatePosition()
-})
-
-// 更新位置
-const updatePosition = () => {
+// 选项范围变化时，下标由父组件重新计算，拖动中的偏移量仍相对新下标生效。
+watchEffect(() => {
 	if (!columnRef.value) return
-	
-	const deltaY = isDragging.value ? currentY.value - startY.value : 0
-	const translateY = -currentIndex.value * itemHeight + deltaY
-	columnRef.value.style.transform = `translateY(${translateY}px)`
-	if (!isDragging.value) columnRef.value.style.transition = 'transform 0.3s ease'
+	const offset = dragOffset.value
+	columnRef.value.style.transform = `translateY(${-props.value * itemHeight + (offset ?? 0)}px)`
+	columnRef.value.style.transition = offset === null ? 'transform 0.3s ease' : 'none'
+})
+
+function beginDrag(point, identifier) {
+	drag = { startY: point.clientY, identifier }
+	dragOffset.value = 0
+	window.addEventListener('blur', stopTracking)
 }
 
-// 触摸开始
-const handleTouchStart = (e) => {
-	isDragging.value = true
-	startY.value = e.touches[0].clientY
-	currentY.value = e.touches[0].clientY
-	
-	if (columnRef.value) {
-		columnRef.value.style.transition = 'none'
-	}
+function stopTracking() {
+	if (!drag) return
+	drag = null
+	dragOffset.value = null
+	window.removeEventListener('blur', stopTracking)
+	document.removeEventListener('mousemove', handleMouseMove)
+	document.removeEventListener('mouseup', handleMouseUp)
+}
+onBeforeUnmount(stopTracking)
+
+function finishDrag(event, point) {
+	const offset = point?.clientY == null ? dragOffset.value : point.clientY - drag.startY
+	const index = props.value - Math.round(offset / itemHeight)
+	const next = Math.max(0, Math.min(index, props.options.length - 1))
+	stopTracking()
+	if (next !== props.value) emit('change', event, next)
 }
 
-// 触摸移动
-const handleTouchMove = (e) => {
-	if (!isDragging.value) return
-	
-	e.preventDefault()
-	currentY.value = e.touches[0].clientY
-	updatePosition()
+// 每列只跟踪在本列按下的手指，避免另一列的触点改变滚动距离。
+function handleTouchStart(event) {
+	const point = event.changedTouches?.[0] ?? event.touches?.[0]
+	if (!point || drag) return
+	beginDrag(point, point.identifier)
 }
 
-// 触摸结束
-const handleTouchEnd = (e) => {
-	if (!isDragging.value) return
-	
-	isDragging.value = false
-	const deltaY = currentY.value - startY.value
-	const moveCount = Math.round(deltaY / itemHeight)
-	let newIndex = currentIndex.value - moveCount
-	
-	// 边界检查
-	newIndex = Math.max(0, Math.min(newIndex, props.options.length - 1))
-	
-	if (newIndex !== currentIndex.value) {
-		currentIndex.value = newIndex
-		emit('change', e, newIndex)
-	}
-	
-	updatePosition()
+function handleTouchMove(event) {
+	if (!drag || drag.identifier === null) return
+	const point = pointWithIdentifier(drag.identifier, event.changedTouches, event.touches)
+	if (!point) return
+	if (event.cancelable) event.preventDefault()
+	dragOffset.value = point.clientY - drag.startY
 }
 
-const handleTouchCancel = () => {
-	isDragging.value = false
-	updatePosition()
+function handleTouchEnd(event) {
+	if (!drag || drag.identifier === null) return
+	const point = pointWithIdentifier(drag.identifier, event.changedTouches)
+	if (!point && event.changedTouches?.length) return
+	if (event.type === 'touchcancel') stopTracking()
+	else finishDrag(event, point)
 }
 
-// 鼠标事件支持（桌面端）
-const handleMouseDown = (e) => {
-	isDragging.value = true
-	startY.value = e.clientY
-	currentY.value = e.clientY
-	
-	if (columnRef.value) {
-		columnRef.value.style.transition = 'none'
-	}
-	
-	const handleMouseMove = (e) => {
-		if (!isDragging.value) return
-		
-		currentY.value = e.clientY
-		updatePosition()
-	}
-	
-	const handleMouseUp = (e) => {
-		if (!isDragging.value) return
-		
-		isDragging.value = false
-		const deltaY = currentY.value - startY.value
-		const moveCount = Math.round(deltaY / itemHeight)
-		let newIndex = currentIndex.value - moveCount
-		
-		// 边界检查
-		newIndex = Math.max(0, Math.min(newIndex, props.options.length - 1))
-		
-		if (newIndex !== currentIndex.value) {
-			currentIndex.value = newIndex
-			emit('change', e, newIndex)
-		}
-		
-		updatePosition()
-		
-		document.removeEventListener('mousemove', handleMouseMove)
-		document.removeEventListener('mouseup', handleMouseUp)
-	}
-	
+function handleMouseDown(event) {
+	if (drag || (event.button ?? 0) !== 0) return
+	beginDrag(event, null)
 	document.addEventListener('mousemove', handleMouseMove)
 	document.addEventListener('mouseup', handleMouseUp)
+}
+
+function handleMouseMove(event) {
+	dragOffset.value = event.clientY - drag.startY
+}
+
+function handleMouseUp(event) {
+	if ((event.button ?? 0) === 0) finishDrag(event, event)
 }
 </script>
 
@@ -233,6 +187,8 @@ const handleMouseDown = (e) => {
 	}
 	
 	.dd-picker-column-item {
+		// 拖动时选项可能被移除，让触点始终落在列容器上。
+		pointer-events: none;
 		height: 44px;
 		line-height: 44px;
 		text-align: center;
