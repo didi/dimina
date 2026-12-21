@@ -1,14 +1,14 @@
 {
-  "versionCode": 120,
-  "versionName": "1.1.1",
+  "versionCode": 121,
+  "versionName": "1.1.2",
   "files": {
-    "main/assets/pageFrame.js": 821898,
+    "main/assets/pageFrame.js": 818559,
     "main/assets/pageFrame.css": 32595,
-    "main/assets/common-CcOwG5g6.js": 13111,
-    "main/assets/preload-helper.js": 1903,
+    "main/assets/common-DW1VBK4j.js": 13107,
+    "main/assets/preload-helper.js": 1886,
     "main/assets/region-data-5uxR-3_J-Cody4uxp-CLDx8OEx.js": 83417,
     "main/assets/region-streets-CWYwAXvN-Bh5ML-Te--P0_mLUu.js": 609586,
     "main/pageFrame.html": 384,
-    "main/assets/service.js": 471280
+    "main/assets/service.js": 470882
   }
 }

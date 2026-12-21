@@ -33,10 +33,10 @@
 	"dependencies": {
 		"@dimina/common": "workspace:^",
 		"dompurify": "^3.5.1",
-		"vue": "^3.5.47"
+		"vue": "^3.5.48"
 	},
 	"devDependencies": {
-		"@vitejs/plugin-vue": "^6.1.1",
+		"@vitejs/plugin-vue": "^6.1.2",
 		"province-city-china": "9.0.0",
 		"unplugin-auto-import": "^21.1.0"
 	}

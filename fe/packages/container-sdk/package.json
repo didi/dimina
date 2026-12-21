@@ -46,9 +46,9 @@
 		"@dimina/components": "workspace:^",
 		"@dimina/render": "workspace:^",
 		"@dimina/service": "workspace:^",
-		"@types/node": "^26.6.11",
+		"@types/node": "^26.6.12",
 		"sass": "^1.109.0",
 		"typescript": "^5.9.3",
-		"vite": "^8.4.2"
+		"vite": "^8.4.4"
 	}
 }

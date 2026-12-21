@@ -19,6 +19,6 @@
     "@dimina/compiler": "workspace:^",
     "@dimina/fe-container-sdk": "workspace:^",
     "playwright": "1.66.0",
-    "vite": "^8.4.2"
+    "vite": "^8.4.4"
   }
 }

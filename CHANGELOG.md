@@ -21,7 +21,7 @@
 ### 兼容性
 
 - Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.4`。HarmonyOS 高德地图扩展精确依赖同版本核心 SDK。
-- 移动端内置 JSSDK 为 `1.1.1`（`versionCode 120`）。Android 和 HarmonyOS 的 QuickJS 更新至上游提交 `6daaa0f`。
+- 移动端内置 JSSDK 为 `1.1.2`（`versionCode 121`）。Android 和 HarmonyOS 的 QuickJS 更新至上游提交 `6daaa0f`。
 - 请先升级宿主运行时，再部署使用新版 `modDefine` 的小程序包（#444）。
 - 模板和泛型组件的编译修复需使用包含本次改动的 DMCC 重新编译小程序。依赖 `this.__extraInfo` 的旧 uni-app 包请从 `mp-weixin` 重新编译（#59）。
 
