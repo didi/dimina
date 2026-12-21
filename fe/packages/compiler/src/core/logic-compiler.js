@@ -296,14 +296,19 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, is
 		meta.pureDataPattern = module.pureDataPattern
 	}
 
-	if (module.usingComponents) {
+	if (module.usingComponents || module.componentGenerics) {
+		// Service 沿 usingComponents 加载模块并收集初始属性，默认实现也属于该依赖图。
+		const dependencies = { ...module.usingComponents }
+		for (const [name, definition] of Object.entries(module.componentGenerics || {})) {
+			if (definition?.default) dependencies[name] ??= definition.default
+		}
 		const componentsObj = {}
 		const graphDependencies = getDependencyGraph().getDirectDependencies(module.path, 'component')
 		const componentDependencies = graphDependencies.length > 0
 			? new Set(graphDependencies)
 			: null
 
-		for (const [name, path] of Object.entries(module.usingComponents)) {
+		for (const [name, path] of Object.entries(dependencies)) {
 			if (componentDependencies && !componentDependencies.has(path)) {
 				continue
 			}
@@ -318,15 +323,6 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, is
 			componentsObj[name] = path
 		}
 		meta.usingComponents = componentsObj
-	}
-
-	if (module.componentGenerics) {
-		for (const genericDef of Object.values(module.componentGenerics)) {
-			if (!genericDef?.default) continue
-			const componentModule = getComponent(genericDef.default)
-			if (!componentModule) continue
-			await buildJSByPath(packageName, componentModule, compileRes, mainCompileRes, true, activePaths, putMain, state)
-		}
 	}
 
 	if (putMain) {

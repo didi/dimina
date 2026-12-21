@@ -1,5 +1,8 @@
 import { camelCaseToUnderscore, parsePath } from '@dimina/common'
 
+// WXML 可以传入任意同名属性，只有渲染层创建的对象持有这个键。
+export const APPLY_ACCESSORY_DIRECTIVES = Symbol('applyAccessoryDirectives')
+
 export function getActualBottom(element, includeHeight) {
 	if (!element) {
 		return 0

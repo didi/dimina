@@ -12,7 +12,10 @@ const props = defineProps({
 	diminaTemplateScope: Object,
 })
 
-const templateComponents = inject('dimina-template-components', null)
+// 插槽改变了 Vue 父节点，模板名称和抽象节点仍在声明该模板调用的作用域中解析。
+const owner = getCurrentInstance().vnode.ctx
+const templateComponents = owner?.provides['dimina-template-components'] ?? inject('dimina-template-components', null)
+if (owner) provide('dimina-template-owner', owner)
 const tplCom = computed(() => {
 	const scope = props.diminaTemplateScope
 	const name = scope

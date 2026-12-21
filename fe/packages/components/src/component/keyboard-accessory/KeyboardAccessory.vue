@@ -4,9 +4,10 @@
 
 import { useInfo } from '@/common/events'
 import { useTouchEvents } from '@/common/useTouchEvents'
+import { APPLY_ACCESSORY_DIRECTIVES } from '@/common/utils'
 
 const props = defineProps({
-	diminaApplyDirectives: Function,
+	diminaApplyDirectives: null,
 	maxHeight: {
 		type: Number,
 		default: 200,
@@ -40,7 +41,7 @@ const accessoryStyle = computed(() => ({
 // 只给工具栏自身的 div 绑定指令，插槽中的业务节点保持各自的事件和样式。
 function AccessoryContent(_, { slots }) {
 	const [element] = slots.default()
-	return props.diminaApplyDirectives?.(element) ?? element
+	return props.diminaApplyDirectives?.[APPLY_ACCESSORY_DIRECTIVES]?.(element) ?? element
 }
 </script>
 

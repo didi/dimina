@@ -134,6 +134,7 @@ it('keeps runtime directives on keyboard accessories across blocks, templates an
 			<view id="tail" />
 		</template>
 		<textarea id="memo"><template is="bars" data="{{items}}" class="group" /></textarea>
+		<input><keyboard-accessory id="plain" dimina-apply-directives="text">Plain</keyboard-accessory></input>
 	`)
 	write(pagePath + '.js', `Page({
 		data: { show: true, height: 44, meta: { id: 1 }, items: [{ id: 1, visible: true, height: 36 }] },
@@ -144,6 +145,7 @@ it('keeps runtime directives on keyboard accessories across blocks, templates an
 	const page = await openPage(pagePath, 'keyboard-accessories', [])
 	const setData = data => new Promise(resolve => page.setData(data, resolve))
 	const panel = document.getElementById('toolbar')
+	expect(document.getElementById('plain').textContent).toBe('Plain')
 	expect(document.querySelector('.dd-input-wrapper #sibling')).not.toBeNull()
 	expect(document.querySelector('.dd-textarea-wrapper #tail')).not.toBeNull()
 	expect(panel.closest('.dd-root-portal-page')).not.toBeNull()
@@ -179,7 +181,7 @@ it('keeps runtime directives on keyboard accessories across blocks, templates an
 	await setData({ 'items[1].name': 'updated' })
 	bar.click()
 	expect(page.barData).toEqual({ row: { id: 2, visible: true, height: 48, name: 'updated' } })
-	expect(warn.mock.calls.filter(([message]) => /Runtime directive|Extraneous non-props/.test(message))).toEqual([])
+	expect(warn.mock.calls.filter(([message]) => /Runtime directive|Extraneous non-props|diminaApplyDirectives/.test(message))).toEqual([])
 })
 
 it('distinguishes built-ins from custom aliases and keeps isolated keyboard styles in their declaring scope', async () => {
@@ -240,6 +242,199 @@ it('keeps virtual host bindings off both single and multiple internal roots', as
 	page.selectComponent('#one').triggerEvent('change')
 	expect(page.changedId).toBe('one')
 	expect(warn.mock.calls.filter(([message]) => String(message).includes('Runtime directive'))).toEqual([])
+})
+
+it.each(['regular', 'single', 'multiple'])('keeps change observers and property bindings on the declaring scope of a %s host', async (mode) => {
+	const pagePath = `pages/observer-${mode}/index`
+	const childPath = `/components/observer-${mode}/index`
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { card: childPath } }))
+	write(pagePath + '.wxml', `<wxs module="observer">
+		module.exports.read = function(next, prev, owner, instance) {
+			var state = instance.getState()
+			state.count = (state.count || 0) + 1
+			instance.setStyle({width: '99px'})
+			owner.callMethod("record", {next: next, prev: prev, count: state.count, dataset: instance.getDataset()})
+		}
+	</wxs>
+	<card id="child" data-item="{{item}}" label="{{name}}" change:label="{{observer.read}}"
+		dimina-prop-bindings="{{business}}" />`)
+	write(pagePath + '.js', `Page({
+		data: { name: 'A', item: { key: 1 }, business: 'first' },
+		record(e) { this.records = (this.records || []).concat(e) }
+	})`)
+	write(childPath + '.json', JSON.stringify({ component: true, virtualHost: mode !== 'regular' }))
+	write(childPath + '.js', 'Component({properties:{label:String,diminaPropBindings:String}})')
+	write(childPath + '.wxml', '<view class="row" style="width:20px">{{label}}-{{diminaPropBindings}}</view>'
+		+ (mode === 'multiple' ? '<view/>' : ''))
+	const page = await openPage(pagePath, 'observer-' + mode, [childPath])
+	const row = document.querySelector('.row')
+	const child = page.selectComponent('#child')
+	expect(row.textContent).toBe('A-first')
+	expect(page.__childPropsBindings__[child.__id__].label.expression).toBe('name')
+	await new Promise(resolve => page.setData({ name: 'B', 'item.key': 2, business: 'second' }, resolve))
+	await new Promise(resolve => page.setData({ name: 'B' }, resolve))
+	expect(row.textContent).toBe('B-second')
+	expect(row.style.width).toBe('20px')
+	if (mode === 'regular') expect(document.getElementById('child').style.width).toBe('99px')
+	expect(page.records).toEqual([
+		{ next: 'A', count: 1, dataset: { item: { key: 1 } } },
+		{ next: 'B', prev: 'A', count: 2, dataset: { item: { key: 2 } } },
+	])
+})
+
+it('resolves generic defaults and overrides per instance inside a slotted named template', async () => {
+	const warn = vi.spyOn(console, 'warn')
+	const pagePath = 'pages/choices/index'
+	const list = '/components/choices/list'
+	const frame = '/components/choices/frame'
+	const card = '/components/choices/card'
+	const fallback = '/components/choices/default'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { list, card } }))
+	write(pagePath + '.wxml', '<list id="defaults"/><list id="custom" generic:choice="card" caption-class="{{caption}}"/>')
+	write(pagePath + '.js', 'Page({data:{caption:"large"}})')
+	write(frame + '.json', '{"component":true}')
+	write(frame + '.js', 'Component({})')
+	write(frame + '.wxml', '<view><slot/></view>')
+	write(list + '.json', JSON.stringify({
+		component: true, usingComponents: { frame }, componentGenerics: { choice: { default: fallback } },
+	}))
+	write(list + '.js', `Component({
+		externalClasses: ['caption-class'],
+		data: { flag: '', title: 'A', name: 'unrelated', color: 'red', size: 30 },
+		methods: { selected(e) { this.hits = (this.hits || []).concat(e.currentTarget) } }
+	})`)
+	write(list + '.wxml', `<template name="row">
+		<choice id="option" enabled flag="{{flag}}" dimina-apply-directives="{{name}}"
+			data-label="{{name}}" item-class="{{color}}" style="height:{{size}}px" bindselect="selected"/>
+		<view class="caption caption-class">{{name}}</view>
+	</template><frame><template is="row" data="{{flag, name: title, color, size}}"/></frame>`)
+	for (const path of [card, fallback]) {
+		write(path + '.json', JSON.stringify({ component: true, virtualHost: path === card }))
+		write(path + '.js', `Component({
+			externalClasses: ['item-class'],
+			properties: { flag: Boolean, enabled: Boolean, diminaApplyDirectives: String, style: String },
+			methods: { choose() { this.triggerEvent('select') } }
+		})`)
+		write(path + '.wxml', `<view class="inner item-class" style="height:11px" bindtap="choose"
+			>{{flag}}-{{enabled}}-{{diminaApplyDirectives}}-{{style}}</view>` + (path === card ? '<view class="sibling"/>' : ''))
+	}
+	const page = await openPage(pagePath, 'slotted-generics', [list, card])
+	const custom = page.selectComponent('#custom')
+	const option = custom.selectComponent('#option')
+	const normal = document.querySelector('#defaults #option')
+	const item = document.querySelector('#custom .inner')
+	const caption = document.querySelector('#custom .caption')
+	expect(normal.style.height).toBe('30px')
+	expect(normal.textContent).toBe('false-true-A-height:30px')
+	expect(item.textContent).toBe(normal.textContent)
+	expect(item.classList.contains('red')).toBe(true)
+	expect(caption.classList.contains('large')).toBe(true)
+	expect(document.querySelector('#custom .sibling').hasAttribute('data-dd-external-class-scope')).toBe(false)
+	expect(document.querySelector('#custom #option')).toBeNull()
+	item.classList.add('runtime')
+	item.click()
+	await new Promise(resolve => custom.setData({ name: 'ignored' }, resolve))
+	expect(option.data.diminaApplyDirectives).toBe('A')
+	const update = new Promise(resolve => custom.setData({ flag: 'x', title: 'B', color: 'blue', size: 60 }, resolve))
+	expect(option.data.diminaApplyDirectives).toBe('B')
+	await update
+	await new Promise(resolve => page.setData({ caption: 'small' }, resolve))
+	item.click()
+	expect(custom.hits).toMatchObject([{ id: 'option', dataset: { label: 'A' } }, { id: 'option', dataset: { label: 'B' } }])
+	expect(item.style.height).toBe('11px')
+	expect(item.textContent).toBe('true-true-B-height:60px')
+	expect(item.classList.contains('blue')).toBe(true)
+	expect(item.classList.contains('red')).toBe(false)
+	expect(item.classList.contains('runtime')).toBe(true)
+	expect(caption.classList.contains('small')).toBe(true)
+	expect(caption.classList.contains('large')).toBe(false)
+	expect(normal.textContent).toBe('false-true-A-height:30px')
+	await new Promise(resolve => custom.setData({ color: '' }, resolve))
+	expect(item.classList.contains('blue')).toBe(false)
+	expect(item.hasAttribute('data-dd-external-class-scope')).toBe(false)
+	expect(warn.mock.calls.filter(([message]) => /Runtime directive|Extraneous|Failed to resolve/.test(message))).toEqual([])
+})
+
+it('syncs slotted properties from their declaring component and leaves keyed bindings on the correct row', async () => {
+	const pagePath = 'pages/slotted/index'
+	const frame = '/components/slotted/frame'
+	const row = '/components/slotted/row'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { frame, row } }))
+	write(pagePath + '.js', 'Page({data:{name:"outer", items:[{id:1,name:"one"},{id:2,name:"two"}]}})')
+	write(pagePath + '.wxml', `<frame id="frame">
+		<row id="single" label="{{name}}" />
+		<row wx:for="{{items}}" wx:key="id" id="row-{{item.id}}" label="{{item.name}}" />
+	</frame>`)
+	write(frame + '.json', '{"component":true}')
+	write(frame + '.js', 'Component({data:{name:"inner"}})')
+	write(frame + '.wxml', '<slot/>')
+	write(row + '.json', '{"component":true,"virtualHost":true}')
+	write(row + '.js', 'Component({properties:{label:String}})')
+	write(row + '.wxml', '<view class="label">{{label}}</view><view/>')
+	const page = await openPage(pagePath, 'slotted-props', [frame, row])
+	const single = page.selectComponent('#single')
+	const first = page.selectComponent('#row-1')
+	const container = page.selectComponent('#frame')
+	const updated = new Promise(resolve => page.setData({ name: 'updated' }, resolve))
+	expect(single.data.label).toBe('updated')
+	await updated
+	await new Promise(resolve => container.setData({ name: 'ignored' }, resolve))
+	expect(single.data.label).toBe('updated')
+	await new Promise(resolve => page.setData({ items: [{ id: 2, name: 'two' }, { id: 1, name: 'moved' }] }, resolve))
+	expect(page.selectComponent('#row-1')).toBe(first)
+	expect(first.data.label).toBe('moved')
+	expect([...document.querySelectorAll('.label')].map(el => el.textContent)).toEqual(['updated', 'two', 'moved'])
+	await new Promise(resolve => page.setData({ items: [] }, resolve))
+	expect(page.__childPropsBindings__[first.__id__]).toBeUndefined()
+})
+
+it('keeps forwarded native generics on the declaring component for events, style and model bindings', async () => {
+	const pagePath = 'pages/fields/index'
+	const form = '/components/fields/form'
+	const group = '/components/fields/group'
+	const frame = '/components/fields/frame'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { form } }))
+	write(pagePath + '.wxml', '<form id="form" generic:cell="view" generic:editor="input"/>')
+	write(pagePath + '.js', 'Page({})')
+	write(form + '.json', JSON.stringify({
+		component: true, usingComponents: { group, frame }, componentGenerics: { cell: true, editor: true },
+	}))
+	write(form + '.wxml', '<frame><group id="group" generic:box="cell" generic:field="editor"/></frame>')
+	write(form + '.js', 'Component({})')
+	write(frame + '.json', '{"component":true,"componentGenerics":{"cell":true,"editor":true}}')
+	write(frame + '.wxml', '<slot/>')
+	write(frame + '.js', 'Component({})')
+	write(group + '.json', '{"component":true,"componentGenerics":{"box":true,"field":true}}')
+	write(group + '.wxml', `<template name="edit"><field id="editor" model:value="{{word}}"/></template>
+		<template name="row"><template is="edit" data="{{word: item.text}}"/></template>
+		<box id="box" style="height:{{size}}px" data-meta="{{meta}}" bindtap="tap">
+			<view id="action">{{entry.text}}</view>
+		</box><template is="row" data="{{item: entry}}"/>`)
+	write(group + '.js', `Component({
+		data: { word: 'unrelated', entry: { text: 'initial' }, size: 20, meta: { key: 1 } },
+		methods: { tap(e) { this.events = (this.events || []).concat(e) } }
+	})`)
+	const page = await openPage(pagePath, 'forwarded-generics', [form])
+	const owner = page.selectComponent('#form').selectComponent('#group')
+	const box = document.getElementById('box')
+	const action = document.getElementById('action')
+	expect(box.style.height).toBe('20px')
+	expect(box.hasAttribute('dimina-wxml-style')).toBe(false)
+	expect(box._ddEventBindings.map(binding => binding.nodeType)).toEqual(['node'])
+	action.click()
+	await new Promise(resolve => owner.setData({ size: 40, 'meta.key': 2 }, resolve))
+	action.click()
+	expect(box.style.height).toBe('40px')
+	expect(owner.events.map(e => [e.target.id, e.currentTarget.id, e.currentTarget.dataset])).toEqual([
+		['action', 'box', { meta: { key: 1 } }], ['action', 'box', { meta: { key: 2 } }],
+	])
+	const input = document.querySelector('input')
+	expect(input.value).toBe('initial')
+	input.value = 'updated'
+	input.dispatchEvent(new Event('input', { bubbles: true }))
+	await vi.waitFor(() => expect(action.textContent).toBe('updated'))
+	expect(owner.data.entry.text).toBe('updated')
+	expect(owner.data.word).toBe('unrelated')
 })
 
 it.each([

@@ -1,5 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import runtime from '../src/core/runtime'
+import { resolveTemplateModel, resolveTemplateProperties } from '../src/core/template-binding'
+
+describe('named template data paths', () => {
+	it('preserves legacy bindings and leaves computed arguments to the template renderer', () => {
+		const bindings = { label: { expression: 'title', dependencies: ['title'], isSimple: true } }
+		const template = { type: { __diminaTemplate: true }, props: {}, provides: {} }
+		expect(resolveTemplateProperties(bindings, template)).toBe(bindings)
+		template.props.diminaTemplatePaths = {}
+		expect(resolveTemplateProperties(bindings, template)).toEqual({})
+		expect(resolveTemplateModel(template, 'title')).toBeUndefined()
+	})
+})
 
 describe('template binding assignment index', () => {
 	it('only resolves the affected row and skips evaluating unrelated bindings', () => {

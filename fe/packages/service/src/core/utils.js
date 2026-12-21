@@ -589,7 +589,7 @@ export function syncUpdateChildrenProps(parent, allInstances, changedData, chang
 
 	for (const [childId, bindings] of bindingsByChild) {
 		const child = allInstances?.[childId]
-		if (child?.__parentId__ !== parent.__id__) continue
+		if ((child?.__ownerId__ || child?.__parentId__) !== parent.__id__) continue
 		const childProperties = child.__info__?.properties || {}
 		const updateData = {}
 		const affected = []

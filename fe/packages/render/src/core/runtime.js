@@ -1,5 +1,5 @@
 import { arrayBufferToBase64, base64ToArrayBuffer, decodeCanvasRle32, CANVAS_ACTIVE_PROP, CANVAS_CONTRACT_CHANGE_EVENT, CANVAS_NODE_PROP, CANVAS_OWNER_PROP, canvasPixelBudgetError, cloneDeep, deepEqual, get, getDataAttributes, normalizePropertyValues as normalizeMiniProgramPropertyValues, propertyBindingPathMatches, propertyBindingPaths, resolvePackageAsset, resolvePropertyValue, set, toCamelCase, uuid } from '@dimina/common'
-import { Components, deepToRaw } from '@dimina/components'
+import { APPLY_ACCESSORY_DIRECTIVES, Components, deepToRaw, getExternalClassBindings, invokeWxsChangeObservers } from '@dimina/components'
 import {
 	computed,
 	createApp,
@@ -18,6 +18,7 @@ import {
 	nextTick,
 	normalizeClass,
 	normalizeStyle,
+	onBeforeMount,
 	onMounted,
 	onScopeDispose,
 	onUnmounted,
@@ -50,7 +51,7 @@ import { createMiniProgramSlots } from './slots'
 import { planKeyedRelationMoves } from './keyed-relation-moves'
 import { invokeMapContext } from './map-context'
 import { FontFaceLoader } from './font-face'
-import { initializeTemplateBinding, PropertyBindingBucket, resolveTemplateBinding } from './template-binding'
+import { initializeTemplateBinding, PropertyBindingBucket, resolveTemplateBinding, resolveTemplateModel, resolveTemplateProperties } from './template-binding'
 import { collectRenderedWxmlTree, findRenderedNode } from './rendered-wxml-tree'
 import { createPageScrollController } from './page-scroll'
 
@@ -59,6 +60,20 @@ const STYLE_ISOLATION_ATTRIBUTE = 'data-dd-style-isolation'
 const STYLE_HOST_ATTRIBUTE = 'data-dd-style-host'
 const WXML_STYLE_PROP = 'diminaWxmlStyle'
 const GENERICS_PROP = 'diminaGenerics'
+const GENERIC_SCOPE = Symbol('componentGenerics')
+const virtualHostDirectives = new WeakMap()
+
+function EmptyGeneric() {
+	return null
+}
+
+function registerGenericComponents(instance, components) {
+	// 同一份组件定义可同时使用不同的抽象节点。Vue 初始化完选项后，只扩充当前
+	// 实例的局部注册表，让编译产物直接创建目标 VNode，保留声明者、插槽和 dynamicProps。
+	onBeforeMount(() => {
+		instance.components = { ...components, ...(instance.components || instance.type.components) }
+	})
+}
 
 function bindTemplateRender(render, data, instance) {
 	// WXML reads instance-local data, including names reserved by Vue such as $root.
@@ -425,21 +440,52 @@ function withWxmlDirectives(vnode, directives) {
 	const type = vnode.type
 	const tag = type?.__tagName
 	// 逻辑节点和页面配置没有宿主元素。保留属性和事件，避免向插槽或模板内容透传 DOM 指令。
-	if (tag === 'block' || tag === 'template' || tag === 'page-meta' || tag === 'navigation-bar') {
+	if (type === EmptyGeneric || tag === 'block' || tag === 'template' || tag === 'page-meta' || tag === 'navigation-bar') {
 		return vnode
 	}
-	// 抽象节点要先解析实际组件，工具栏要等到 Teleport 内的元素创建。
-	// 保留声明方上下文，让接收方只绑定一次。createVNode 同步 Vue 的动态子节点列表。
-	if (tag === 'keyboard-accessory' || type?.__diminaGeneric) {
-		return createVNode(vnode, {
-			diminaApplyDirectives: withCtx(target => withWxmlDirectives(target, directives)),
-		})
-	}
-	// virtualHost 的根属于组件内部。属性依赖仍须交给组件实例，不能借内部元素存取。
+	// virtualHost 没有可绑定指令的宿主。保留实例需要的绑定，不占用业务属性名，
+	// 也不向内部元素转发样式、事件或数据。
 	if (type?.__diminaVirtualHost) {
-		const binding = resolveDirective('c-prop-bindings')
-		const bindings = directives.find(([dir]) => dir === binding)?.[1]
-		return bindings ? createVNode(vnode, { diminaPropBindings: bindings }) : vnode
+		virtualHostDirectives.set(vnode, directives)
+		return vnode
+	}
+	const owner = vnode.ctx
+	const registry = owner?.appContext.directives
+	// 编译时抽象节点按自定义组件生成。实际目标是内置组件时，不能把它当成
+	// 自定义组件的事件边界，也不能让属性依赖和 style 的副本落到 DOM。
+	if (tag && owner?.provides[GENERIC_SCOPE]) {
+		if (directives.some(([dir]) => dir === registry['c-prop-bindings'])) {
+			directives = directives.filter(([dir]) => dir !== registry['c-prop-bindings'])
+		}
+		if (vnode.props && Object.hasOwn(vnode.props, 'dimina-wxml-style')) {
+			vnode = createVNode(vnode, {})
+			delete vnode.props['dimina-wxml-style']
+		}
+	}
+	if (registry) {
+		let prepared
+		for (let i = 0; i < directives.length; i++) {
+			const [dir, value] = directives[i]
+			let entry
+			if (tag && dir === registry['c-event-node'] && value === 'component') entry = [dir, 'node']
+			// DOM 根节点还含有运行时注入的 data-*。WXS 只读取声明在 WXML 上的数据。
+			else if (dir === registry['c-wxs-change']) entry = [dir, value, vnode.props || {}]
+			// 在渲染时读取外部类属性，模板数据未变化时也能跟随调用方更新。
+			else if (dir === registry['c-class'] && owner.provides.externalClasses?.length) {
+				entry = [dir, getExternalClassBindings(owner)]
+			}
+			if (entry) {
+				prepared ||= directives.slice()
+				prepared[i] = entry
+			}
+		}
+		if (prepared) directives = prepared
+	}
+	// 工具栏要等到 Teleport 内的元素创建。保留声明方上下文，让接收方只绑定一次。
+	if (tag === 'keyboard-accessory') {
+		return createVNode(vnode, {
+			diminaApplyDirectives: { [APPLY_ACCESSORY_DIRECTIVES]: withCtx(target => withDirectives(target, directives)) },
+		})
 	}
 	return withDirectives(vnode, directives)
 }
@@ -943,12 +989,14 @@ class Runtime {
 		this.app = createApp(options.app)
 		const runtimeRef = this
 		this.app.config.globalProperties.$syncModel = function (path, value) {
-			const moduleId = runtimeRef.moduleIds.get(this)
-			if (!moduleId || typeof path !== 'string' || !path) return
+			if (typeof path !== 'string' || !path) return
+			const model = resolveTemplateModel(this.$, path)
+			const moduleId = model && runtimeRef.moduleIds.get(model.instance)
+			if (!moduleId) return
 			message.send({
 				type: 'modelUpdate',
 				target: 'service',
-				body: { bridgeId, moduleId, path, value },
+				body: { bridgeId, moduleId, path: model.path, value },
 			})
 		}
 		this.app.mixin({
@@ -1008,8 +1056,23 @@ class Runtime {
 			components,
 			props: {
 				data: Object,
+				diminaTemplatePaths: Object,
 			},
-			setup(props) {
+			setup(props, { expose }) {
+				const owner = inject('dimina-template-owner', null)
+				const scope = owner?.provides
+				if (scope?.path) {
+					provide('path', scope.path)
+					provide(scope.path, scope[scope.path])
+					provide('info', scope.info)
+					provide('externalClasses', scope.externalClasses)
+					expose({ props: owner.exposed?.props, sId: owner.exposed?.sId })
+				}
+				const generics = scope?.[GENERIC_SCOPE] ?? inject(GENERIC_SCOPE, null)
+				if (generics?.id === id) {
+					provide(GENERIC_SCOPE, generics)
+					registerGenericComponents(getCurrentInstance(), generics.components)
+				}
 				if (templateComponents) provide('dimina-template-components', templateComponents)
 				const state = reactive({})
 				watchEffect(() => {
@@ -1531,6 +1594,7 @@ class Runtime {
 			const sId = `data-v-${id}`
 			const styleIsolation = normalizeStyleIsolation(module.styleIsolation ?? module.moduleInfo.styleIsolation)
 			const isVirtualHost = module.moduleInfo.virtualHost === true
+			const genericEntries = Object.entries(subGenerics || {})
 
 			// setup -> beforeCreate -> beforeMount
 			const componentOptions = {
@@ -1547,22 +1611,29 @@ class Runtime {
 				async setup(props, { attrs, expose }) {
 					const parentInfo = inject('info')
 					const parentPath = inject('path')
-					const parentGenerics = inject('diminaGenerics', {})
-					const resolvedGenerics = {}
-					for (const [genericName, genericDef] of Object.entries(subGenerics || {})) {
-						const passed = props[GENERICS_PROP]?.[genericName]
-						if (typeof passed === 'string' && passed.startsWith('generic:')) {
-							resolvedGenerics[genericName] = parentGenerics[passed.slice(8)] || genericDef?.default || null
-						}
-						else if (typeof passed === 'string' && passed) {
-							resolvedGenerics[genericName] = passed
-						}
-						else {
-							resolvedGenerics[genericName] = genericDef?.default || null
-						}
-					}
-					provide('diminaGenerics', resolvedGenerics)
 					const vueInstance = getCurrentInstance()
+					if (genericEntries.length) {
+						const parent = vueInstance.vnode.ctx?.provides[GENERIC_SCOPE] ?? inject(GENERIC_SCOPE, null)
+						const targets = Object.create(null)
+						const components = {}
+						for (const [name, definition] of genericEntries) {
+							const passed = props[GENERICS_PROP]?.[name]
+							const value = typeof passed === 'string' ? passed : ''
+							const target = (value.startsWith('generic:') ? parent?.targets[value.slice(8)] : value) || definition?.default
+							targets[name] = target
+							const tag = `dd-${name}`
+							let resolved
+							if (target?.startsWith('builtin:')) {
+								resolved = vueInstance.appContext.components[`dd-${target.slice(8)}`]
+							}
+							else if (target) {
+								resolved = that.createComponent(resolvedComponentPath, bridgeId, { [name]: target }, componentCache)[tag]
+							}
+							components[tag] = resolved || EmptyGeneric
+						}
+						provide(GENERIC_SCOPE, { id, targets, components })
+						registerGenericComponents(vueInstance, components)
+					}
 					// External classes belong to the component that lexically declared the
 					// child vnode. Slots can change the nearest Vue parent, so prefer the
 					// vnode scope over the injected render-parent scope.
@@ -1574,7 +1645,7 @@ class Runtime {
 					})
 					const vueParentId = that.getParentModuleId(vueInstance)
 					const parentId = vueParentId || parentInfo.id
-					const ownerId = that.moduleIds.get(vueInstance.vnode.ctx?.proxy) || parentId
+					const ownerId = that.moduleIds.get(vueInstance.vnode.ctx?.proxy) || vueInstance.vnode.ctx?.provides.info?.id || parentId
 					const pageInfo = inject(path, null)
 					// Slot content keeps the lexical event owner from the component that
 					// declared it, even when Vue renders it below a different component.
@@ -1688,8 +1759,21 @@ class Runtime {
 					const assignmentRevision = shallowRef()
 					const serviceSyncedProperties = new Set()
 					const bindingDirective = vueInstance.appContext.directives['c-prop-bindings']
-					const vnodeBindings = (isVirtualHost ? vueInstance.vnode.props?.diminaPropBindings : undefined)
-						?? vueInstance.vnode.dirs?.find(binding => binding.dir === bindingDirective)?.value
+					const vnodeBindings = resolveTemplateProperties(
+						virtualHostDirectives.get(vueInstance.vnode)?.find(([dir]) => dir === bindingDirective)?.[1]
+							?? vueInstance.vnode.dirs?.find(binding => binding.dir === bindingDirective)?.value,
+						vueInstance.vnode.ctx,
+					)
+					if (isVirtualHost) {
+						const change = vueInstance.appContext.directives['c-wxs-change']
+						const notifyChanges = () => {
+							const vnode = vueInstance.vnode
+							const value = virtualHostDirectives.get(vnode)?.find(([dir]) => dir === change)?.[1]
+							if (value) invokeWxsChangeObservers(null, { value, instance: vnode.ctx?.proxy }, vnode)
+						}
+						onMounted(notifyChanges)
+						onUpdated(notifyChanges)
+					}
 					const registerAssignments = bindings => that.registerPropertyAssignments(
 						ownerId, moduleId, module.propertySchemas, bindings, (assignment) => {
 							for (const name of assignment.names) serviceSyncedProperties.delete(name)
@@ -1882,39 +1966,6 @@ class Runtime {
 				componentCache,
 				subPlaceholder,
 			) || {}
-			for (const [genericName, genericDef] of Object.entries(subGenerics || {})) {
-				const tagName = `dd-${genericName}`
-				if (componentOptions.components[tagName]) continue
-				componentOptions.components[tagName] = {
-					name: `generic:${resolvedComponentPath}:${genericName}`,
-					__diminaGeneric: true,
-					inheritAttrs: false,
-					props: { diminaApplyDirectives: Function },
-					setup(props, { attrs, slots }) {
-						const currentGenerics = inject('diminaGenerics', {})
-						return () => {
-							const target = currentGenerics[genericName] || genericDef?.default
-							if (!target) return null
-							let resolved
-							if (target.startsWith('builtin:')) {
-								resolved = resolveComponent(`dd-${target.slice(8)}`)
-							}
-							else {
-								const dynamicMap = that.createComponent(
-									resolvedComponentPath,
-									bridgeId,
-									{ [genericName]: target },
-									componentCache,
-								)
-								resolved = dynamicMap[tagName]
-							}
-							if (!resolved) return null
-							const vnode = h(resolved, attrs, slots)
-							return props.diminaApplyDirectives?.(vnode) ?? vnode
-						}
-					},
-				}
-			}
 			components[`dd-${componentName}`] = componentOptions
 		}
 		return components

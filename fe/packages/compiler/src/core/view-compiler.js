@@ -703,6 +703,12 @@ function compileViewModule(module, isComponent, template, scriptModule) {
 		moduleChunks.push(`${JSON.stringify(tm.path)}:require(${JSON.stringify(namedRender.path)}),`)
 	}
 	moduleChunks.push('},\n\t\t});')
+	// 加载默认实现但不将其注册成同名静态标签，保留 generic:* 的逐实例选择。
+	for (const definition of Object.values(module.componentGenerics || {})) {
+		if (definition?.default && getComponent(definition.default)) {
+			moduleChunks.push(`require(${JSON.stringify(definition.default)});`)
+		}
+	}
 	const { code, sourcemap } = concatSourcemap(moduleChunks, module.path)
 	return { code, map: sourcemap, dependencies }
 }
@@ -1701,6 +1707,9 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 			const pVal = tag === 'template' && name === 'data'
 				? parseTemplateDataExp(value)
 				: parseSafeBraceExp(value)
+			if (tag === 'template' && name === 'data' && !isCustomComponent) {
+				attrsList.push({ name: ':dimina-template-paths', value: JSON.stringify(templateDataPaths(pVal, scopes)) })
+			}
 
 			// 如果是自定义组件的属性绑定，记录绑定关系
 			if (isCustomComponent) {
@@ -2305,6 +2314,26 @@ function parseBraceExp(exp) {
 	}
 
 	return parts.join('+')
+}
+
+// 模板参数是独立作用域。只把能静态追溯到调用方数据的路径交给同步属性更新，
+// 循环变量、展开覆盖和计算表达式仍由 Vue 使用本次模板数据求值。
+function templateDataPaths(expression, scopes) {
+	const source = `const data = ${expression}`
+	const object = parseJs(source).body[0]?.declarations?.[0]?.init
+	let paths = Object.create(null)
+	for (const property of object?.properties || []) {
+		if (property.type !== 'Property' || property.computed) {
+			paths = Object.create(null)
+			continue
+		}
+		const key = property.key.name ?? property.key.value
+		const value = getSource(source, property.value).replaceAll('?.', '.')
+		const path = value.split('.')
+		if (isAssignableTarget(value) && !scopes.some(scope => scope.item === path[0] || scope.index === path[0])) paths[key] = path
+		else delete paths[key]
+	}
+	return paths
 }
 
 /**

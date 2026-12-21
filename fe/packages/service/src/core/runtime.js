@@ -357,7 +357,7 @@ class Runtime {
 			if (!instance || moduleId === parentId) continue
 			instance.__renderOrder__ = order
 			if (parentId && instances[parentId] && instance.__parentId__ !== parentId) {
-				this.clearChildPropBindings(bridgeId, instance)
+				if (instance.__propBindingParentId__ !== instance.__ownerId__) this.clearChildPropBindings(bridgeId, instance)
 				instance.__parentId__ = parentId
 				if (instance.__componentAttached__) movedIds.add(moduleId)
 			}
@@ -457,16 +457,14 @@ class Runtime {
 			instance.__eventPath__ = eventPath
 		}
 		
-		// 如果有属性绑定信息，注册到父组件
-		if (propBindings && instance.__parentId__) {
-			const parent = this.instances[bridgeId]?.[instance.__parentId__]
-			if (parent) {
-				if (!parent.__childPropsBindings__) {
-					parent.__childPropsBindings__ = {}
-				}
-				// 将编译器提供的绑定关系存储到父组件
-				parent.__childPropsBindings__[moduleId] = propBindings
-				instance.__propBindingParentId__ = instance.__parentId__
+		// 插槽的渲染父节点负责组件关系，属性表达式则在声明方的数据中求值。
+		if (propBindings) {
+			const ownerId = instance.__ownerId__ || instance.__parentId__
+			const owner = this.instances[bridgeId]?.[ownerId]
+			if (owner) {
+				owner.__childPropsBindings__ ||= {}
+				owner.__childPropsBindings__[moduleId] = propBindings
+				instance.__propBindingParentId__ = ownerId
 			}
 		}
 

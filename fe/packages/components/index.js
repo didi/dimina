@@ -7,8 +7,10 @@ import { createComponentDescriptor } from '@/common/wxsDescriptor'
 import components from './src/index'
 
 export * from './src/index'
+export { APPLY_ACCESSORY_DIRECTIVES } from '@/common/utils'
 
 const EXTERNAL_CLASS_SCOPE_ATTRIBUTE = 'data-dd-external-class-scope'
+const externalClassBindings = new WeakMap()
 const LEGACY_COMPONENT_TAG_ALIASES = {
 	'component-host': ['dd-wrapper'],
 }
@@ -47,23 +49,55 @@ function parseDataset(el, vnode) {
 	el._ds = getDataAttributes(vnode.ctx.attrs, deepToRaw)
 }
 
-function parseExternalClass(el, instance, vnode) {
-	const ctx = vnode.ctx
-	if (instance.props && Array.isArray(ctx.provides.externalClasses)) {
-		for(const externalClass of ctx.provides.externalClasses) {
-			const clsName = instance.props[toCamelCase(externalClass)]
-			if (clsName) {
-				el.className = replaceExternalClassTokens(el.className, externalClass, clsName)
-				if (!el.hasAttribute(instance.sId)) {
-					el.setAttribute(instance.sId, '')
-				}
-				const scopeTokens = new Set(
-					(el.getAttribute(EXTERNAL_CLASS_SCOPE_ATTRIBUTE) || '').split(/\s+/).filter(Boolean),
-				)
-				scopeTokens.add(instance.sId)
-				el.setAttribute(EXTERNAL_CLASS_SCOPE_ATTRIBUTE, [...scopeTokens].join(' '))
-			}
-		}
+export function getExternalClassBindings(owner) {
+	const names = owner?.provides.externalClasses
+	const props = owner?.exposed?.props
+	if (!props || !names?.length) return
+	return names.map(name => [name, props[toCamelCase(name)]])
+}
+
+function parseExternalClass(el, binding, vnode) {
+	const externalClasses = binding.value || getExternalClassBindings(binding.instance?.$)
+	if (!externalClasses) return
+	// DOM 上的占位类可能已在上次更新中被替换。以当前 VNode 的类名为准，
+	// 只增删本指令负责的类，保留 WXS、hover 和组件本身添加的类。
+	const declared = vnode.props?.class || ''
+	const tokens = new Set(declared.split(/\s+/).filter(Boolean))
+	let resolved = declared
+	let matched = false
+	for (const [name, replacement] of externalClasses) {
+		if (!tokens.has(name) || typeof replacement !== 'string' || !replacement) continue
+		resolved = replaceExternalClassTokens(resolved, name, replacement)
+		matched = true
+	}
+	const previous = externalClassBindings.get(el)
+	if (!matched && !previous) return
+	const next = new Set(resolved.split(/\s+/).filter(Boolean))
+	for (const token of previous?.tokens || []) {
+		if (!next.has(token)) el.classList.remove(token)
+	}
+	for (const token of tokens) {
+		if (!next.has(token)) el.classList.remove(token)
+	}
+	for (const token of next) {
+		if (!tokens.has(token) || (previous && !previous.tokens.has(token))) el.classList.add(token)
+	}
+	const scope = binding.instance.sId
+	if (matched !== Boolean(previous)) {
+		const scopes = new Set((el.getAttribute(EXTERNAL_CLASS_SCOPE_ATTRIBUTE) || '').split(/\s+/).filter(Boolean))
+		if (matched) scopes.add(scope)
+		else scopes.delete(scope)
+		if (scopes.size) el.setAttribute(EXTERNAL_CLASS_SCOPE_ATTRIBUTE, [...scopes].join(' '))
+		else el.removeAttribute(EXTERNAL_CLASS_SCOPE_ATTRIBUTE)
+	}
+	if (matched) {
+		const addedScope = previous?.addedScope ?? !el.hasAttribute(scope)
+		if (addedScope && !previous) el.setAttribute(scope, '')
+		externalClassBindings.set(el, { tokens: next, addedScope })
+	}
+	else {
+		if (previous.addedScope) el.removeAttribute(scope)
+		externalClassBindings.delete(el)
 	}
 }
 
@@ -136,8 +170,8 @@ const canvasGestures = new WeakMap()
  * @param {object} vnode 元素 vnode
  * @returns {object|null} 含 attrs / bridgeId / moduleId 的节点信息，取不全时为 null
  */
-function resolveNodeInfo(vnode) {
-	const provides = vnode.ctx?.provides
+function resolveNodeInfo(vnode, owner = vnode.ctx) {
+	const provides = owner?.provides
 	const path = provides?.path
 	const moduleId = path ? provides[path]?.id : undefined
 	if (provides?.bridgeId === undefined || moduleId === undefined) {
@@ -146,33 +180,34 @@ function resolveNodeInfo(vnode) {
 	return { attrs: vnode.props || {}, bridgeId: provides.bridgeId, moduleId }
 }
 
-function invokeWxsChangeObservers(el, binding, vnode) {
+export function invokeWxsChangeObservers(el, binding, vnode) {
 	const entries = binding.value
 	if (!Array.isArray(entries) || entries.length === 0) return
-	const nodeInfo = resolveNodeInfo(vnode)
+	const nodeInfo = resolveNodeInfo(vnode, binding.instance?.$)
 	const bridgeId = nodeInfo?.bridgeId
 	const moduleId = nodeInfo?.moduleId
 	const scopeElement = (moduleId !== undefined && window.__diminaGetWxsScope?.(moduleId))
 		|| (binding.instance?.$el?.nodeType === 1 ? binding.instance.$el : document.body)
 	const ownerContext = { bridgeId, moduleId, scopeElement }
-	if (!el.__wxsPrevProps) {
-		el.__wxsPrevProps = Object.create(null)
-	}
+	// virtualHost 没有自己的 DOM，状态和历史值都跟随逻辑实例。
+	const host = el || vnode.component
+	const values = host.__wxsPrevProps ||= Object.create(null)
 	for (const entry of entries) {
 		if (!entry || typeof entry.prop !== 'string') continue
-		const hasPrev = Object.prototype.hasOwnProperty.call(el.__wxsPrevProps, entry.prop)
-		const prevValue = el.__wxsPrevProps[entry.prop]
+		const hasPrev = Object.prototype.hasOwnProperty.call(values, entry.prop)
+		const prevValue = values[entry.prop]
 		const nextValue = entry.value
 		if ((!hasPrev && nextValue !== undefined) || (hasPrev && !Object.is(nextValue, prevValue))) {
-			el.__wxsPrevProps[entry.prop] = nextValue
+			values[entry.prop] = nextValue
 			if (typeof entry.handler === 'function') {
 				const ownerInstance = createComponentDescriptor(scopeElement, ownerContext)
-				const instance = createComponentDescriptor(el, ownerContext)
+				const dataset = getDataAttributes(binding.arg || vnode.props || {}, deepToRaw)
+				const instance = createComponentDescriptor(el, ownerContext, dataset, host)
 				entry.handler(nextValue, hasPrev ? prevValue : undefined, ownerInstance, instance)
 			}
 		}
 		else if (!hasPrev) {
-			el.__wxsPrevProps[entry.prop] = nextValue
+			values[entry.prop] = nextValue
 		}
 	}
 }
@@ -277,14 +312,7 @@ function Components(app) {
 		},
 	})
 
-	app.directive('c-class', {
-		mounted(el, binding, vnode) {
-			parseExternalClass(el, binding.instance, vnode)
-		},
-		updated(el, binding, vnode) {
-			parseExternalClass(el, binding.instance, vnode)
-		},
-	})
+	app.directive('c-class', { mounted: parseExternalClass, updated: parseExternalClass })
 
 	app.directive('c-prop-bindings', {
 		mounted(el, binding) {

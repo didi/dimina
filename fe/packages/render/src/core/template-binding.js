@@ -1,4 +1,45 @@
-import { get } from '@dimina/common'
+import { get, propertyBindingPaths } from '@dimina/common'
+
+function templateSourcePath(expression, paths) {
+	const [path] = propertyBindingPaths({ expression: expression?.replaceAll('?.', '.') })
+	const source = path && paths?.[path[0]]
+	if (!Array.isArray(source)) return
+	return [...source, ...path.slice(1)]
+}
+
+export function resolveTemplateModel(instance, path) {
+	while (instance?.type?.__diminaTemplate) {
+		const source = templateSourcePath(path, instance.props.diminaTemplatePaths)
+		if (!source) return
+		path = source.join('.')
+		instance = instance.provides['dimina-template-owner']
+	}
+	if (instance) return { instance: instance.proxy, path }
+}
+
+// 模板中的局部参数不能直接在外层组件 data 中求值。逐层还原静态路径，
+// 无法还原的绑定保留 Vue 的属性更新，避免同名外层字段误写子组件。
+export function resolveTemplateProperties(bindings, owner) {
+	while (bindings && owner?.type?.__diminaTemplate) {
+		const paths = owner.props.diminaTemplatePaths
+		// 旧编译产物没有参数路径，沿用已有的同步绑定。新产物用空对象表示没有静态路径。
+		if (!paths) return bindings
+		const mapped = {}
+		for (const [name, binding] of Object.entries(bindings)) {
+			if (binding.dependencies?.every(key => paths[key]?.length === 1 && paths[key][0] === key)) {
+				mapped[name] = binding
+				continue
+			}
+			if (binding.renderOnly) continue
+			const dependency = templateSourcePath(binding.expression, paths)
+			if (!dependency) continue
+			mapped[name] = { expression: dependency.join('.'), dependencies: [dependency[0]], dependencyPaths: [dependency], isSimple: true }
+		}
+		bindings = mapped
+		owner = owner.provides['dimina-template-owner']
+	}
+	return bindings
+}
 
 function keyOf(item, key) {
 	return key === '*this' ? item : item?.[key]

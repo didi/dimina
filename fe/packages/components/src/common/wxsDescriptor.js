@@ -20,7 +20,7 @@ function normalizeClassTokens(args) {
  * and `change:prop` observers (`ownerInstance` / `event.instance` / `instance`).
  * https://developers.weixin.qq.com/miniprogram/dev/framework/view/interactive-animation.html
  */
-export function createComponentDescriptor(element, ownerContext = {}, dataset) {
+export function createComponentDescriptor(element, ownerContext = {}, dataset, stateOwner = element) {
 	const { bridgeId, moduleId, scopeElement } = ownerContext
 	const queryRoot = element?.querySelector ? element : (scopeElement?.querySelector ? scopeElement : document.body)
 
@@ -61,11 +61,8 @@ export function createComponentDescriptor(element, ownerContext = {}, dataset) {
 			return { ...element?.dataset, ...element?._ds }
 		},
 		getState() {
-			if (!element) return {}
-			if (!element.__wxsState) {
-				element.__wxsState = {}
-			}
-			return element.__wxsState
+			if (!stateOwner) return {}
+			return stateOwner.__wxsState ||= {}
 		},
 		callMethod(funcName, args = {}) {
 			if (typeof funcName !== 'string' || !funcName) return descriptor
