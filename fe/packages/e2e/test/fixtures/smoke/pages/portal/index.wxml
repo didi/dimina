@@ -8,3 +8,11 @@
 	data-field="{{field}}" bindtap="openPicker" bindchange="changeTime">
 	<view>Time {{openedField}} {{time}}</view>
 </picker>
+<input id="field">
+	<block wx:if="{{enabled}}">
+		<keyboard-accessory id="toolbar" style="height:{{height}}px" data-field="{{field}}" bindtap="useToolbar">
+			<view>Apply</view>
+		</keyboard-accessory>
+	</block>
+</input>
+<view id="applied">{{applied}}</view>

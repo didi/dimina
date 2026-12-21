@@ -2,7 +2,7 @@
 
 import fs from 'node:fs'
 import { resolve } from 'node:path'
-import { createApp, h, nextTick, provide, reactive } from 'vue'
+import { createApp, h, nextTick, provide, reactive, ref } from 'vue'
 import Button from '../src/component/button/Button.vue'
 import Camera from '../src/component/camera/Camera.vue'
 import Canvas from '../src/component/canvas/Canvas.vue'
@@ -97,6 +97,32 @@ describe('exparser component alignment', () => {
 		mountComponent(PageMeta, { diminaRpxUnit: 'vw', rootFontSize: 'system' })
 		expect(document.documentElement.style.fontSize).toBe('16px')
 		page.remove()
+	})
+
+	it('reports page-meta as the target of window and scroll completion events without adding a DOM host', async () => {
+		const meta = ref({ key: 1 })
+		window.__callback.store.mockImplementation(callback => callback)
+		const { host } = mountComponent({
+			setup: () => () => h(PageMeta, {
+				id: 'settings', 'data-meta': meta.value, 'mark:source': 'page', scrollTop: 24,
+				bindscroll: 'scroll', bindresize: 'resize', bindscrolldone: 'done',
+			}),
+		})
+		expect(host.children).toHaveLength(0)
+		const scroll = window.__message.send.mock.calls.find(([msg]) => msg.body.apiName === 'pageScrollTo')[0]
+		meta.value = { key: 2 }
+		await nextTick()
+		window.dispatchEvent(new Event('resize'))
+		window.dispatchEvent(new Event('scroll'))
+		scroll.body.callbacks.success()
+		const events = window.__message.send.mock.calls.map(([msg]) => msg.body.event).filter(Boolean)
+		expect(events).toMatchObject([
+			{ type: 'resize', detail: { size: { windowWidth: window.innerWidth, windowHeight: window.innerHeight } } },
+			{ type: 'scroll', detail: { scrollTop: window.scrollY } },
+			{ type: 'scrolldone', detail: {} },
+		])
+		const target = { id: 'settings', dataset: { meta: { key: 2 } } }
+		for (const event of events) expect(event).toMatchObject({ target, currentTarget: target, mark: { source: 'page' } })
 	})
 
 	it('keeps the background-image preloader in normal flow for intrinsic sizing', () => {

@@ -3,7 +3,7 @@
 // 通过这个节点可以获得类似于调用 wx.setBackgroundTextStyle wx.setBackgroundColor 等接口调用的效果。
 // https://developers.weixin.qq.com/miniprogram/dev/component/page-meta.html
 
-import { invokeAPI, invokeAPIWithCallback, triggerEvent, useInfo } from '@/common/events'
+import { invokeAPI, invokeAPIWithCallback, triggerComponentEvent, useInfo } from '@/common/events'
 import { useRpxTransform } from '@/common/useRpxTransform'
 
 const props = defineProps({
@@ -160,13 +160,13 @@ function scrollPage() {
 			duration: props.scrollDuration,
 			scrollTop: Number(props.scrollTop) || 0,
 		},
-		success: () => triggerEvent('scrolldone', { info, detail: {} }),
+		success: () => triggerComponentEvent('scrolldone', { info, detail: {} }),
 	})
 }
 
-function handleResize(event) {
-	triggerEvent('resize', {
-		event,
+// window 只提供尺寸和滚动位置，事件的 id、dataset 和 mark 来自 page-meta。
+function handleResize() {
+	triggerComponentEvent('resize', {
 		info,
 		detail: {
 			size: {
@@ -177,9 +177,8 @@ function handleResize(event) {
 	})
 }
 
-function handleScroll(event) {
-	triggerEvent('scroll', {
-		event,
+function handleScroll() {
+	triggerComponentEvent('scroll', {
 		info,
 		detail: { scrollTop: window.scrollY },
 	})

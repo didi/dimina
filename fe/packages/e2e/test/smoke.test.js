@@ -99,6 +99,30 @@ test('picker keeps style and dataset on its trigger and opens outside a transfor
 	})
 })
 
+test('keyboard-accessory follows the viewport and keeps current bindings after a tap', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/portal/index',
+		contextOptions: { hasTouch: true },
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const toolbar = frame.locator('#toolbar')
+		const viewport = page.viewportSize()
+		for (const [name, height] of [['start', 48], ['end', 64]]) {
+			await frame.locator('#field').focus()
+			await toolbar.waitFor()
+			assert.deepEqual(await toolbar.boundingBox(), { x: 0, y: viewport.height - height, width: viewport.width, height })
+			await toolbar.getByText('Apply').tap()
+			await frame.locator('#applied').filter({ hasText: name }).waitFor()
+		}
+		await frame.locator('#field').blur()
+		await toolbar.waitFor({ state: 'hidden' })
+		await frame.locator('#toggle').click()
+		await toolbar.waitFor({ state: 'detached' })
+	})
+})
+
 test('scroll-into-view measures app.wxss layout before onReady and on later mounts (#453)', async () => {
 	await withMiniProgram({
 		projectRoot,

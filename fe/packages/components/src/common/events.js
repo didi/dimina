@@ -164,6 +164,12 @@ function sendTriggerEvent(methodName, type, { detail = {}, info, success, event 
 	const eventCurrentTarget = componentEvent ? getEventTarget(info, currentTarget) : (currentTarget ?? event.currentTarget)
 	const hasComponentTarget = eventCurrentTarget && Object.prototype.hasOwnProperty.call(eventCurrentTarget, componentEventElement)
 	const currentTargetElement = hasComponentTarget ? eventCurrentTarget[componentEventElement] : eventCurrentTarget
+	const wxmlInfo = window.__diminaEventInfo?.(target, eventPathCurrentTarget ?? currentTargetElement, moduleId, componentEvent)
+	// 局部更新 data-* 对象时 DOM 上的副本可能仍是旧值。转发事件的路径节点与
+	// 绑定节点不一致时，不能把前者的 dataset 当成后者的。
+	const listenerDataset = !eventPathCurrentTarget || eventPathCurrentTarget === currentTargetElement
+		? wxmlInfo?.currentTargetDataset
+		: undefined
 
 	if (pageX !== undefined && pageY !== undefined) {
 		detail.x = pageX
@@ -173,7 +179,7 @@ function sendTriggerEvent(methodName, type, { detail = {}, info, success, event 
 	const currentTargetInfo = eventCurrentTarget
 		? {
 				id: currentTargetId ?? eventCurrentTarget.id,
-				dataset: { ...eventCurrentTarget.dataset, ...eventCurrentTarget._ds },
+				dataset: listenerDataset ? deepToRaw(listenerDataset) : { ...eventCurrentTarget.dataset, ...eventCurrentTarget._ds },
 				offsetLeft: currentTargetElement?.offsetLeft,
 				offsetTop: currentTargetElement?.offsetTop,
 			}
@@ -197,7 +203,6 @@ function sendTriggerEvent(methodName, type, { detail = {}, info, success, event 
 		changedTouches: Array.from(changedTouches).map(mapTouchPoint),
 		touches: Array.from(touches).map(mapTouchPoint),
 	}
-	const wxmlInfo = window.__diminaEventInfo?.(target, eventPathCurrentTarget ?? currentTargetElement, moduleId, componentEvent)
 	if (componentEvent) {
 		const marks = Object.entries(info.attrs).filter(([key]) => key.startsWith('mark:'))
 			.map(([key, value]) => [key.slice(5), deepToRaw(value)])
@@ -212,7 +217,8 @@ function sendTriggerEvent(methodName, type, { detail = {}, info, success, event 
 		const scopeElement = window.__diminaGetWxsScope?.(moduleId) || document.body
 		const ownerContext = { bridgeId, moduleId, scopeElement }
 		const ownerInstance = createComponentDescriptor(scopeElement, ownerContext)
-		const instance = createComponentDescriptor(currentTargetElement, ownerContext, hasComponentTarget ? currentTargetInfo.dataset : undefined)
+		const dataset = hasComponentTarget || listenerDataset ? currentTargetInfo.dataset : undefined
+		const instance = createComponentDescriptor(currentTargetElement, ownerContext, dataset)
 		const wxsEvent = { ...eventPayload, instance }
 		const result = methodName(wxsEvent, ownerInstance)
 		if (result === false) {

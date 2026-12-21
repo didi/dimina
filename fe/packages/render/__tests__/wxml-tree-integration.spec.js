@@ -108,6 +108,140 @@ async function openPage(pagePath, bridgeId, componentPaths) {
 	return service.getPageInstance(bridgeId)
 }
 
+it('keeps runtime directives on keyboard accessories across blocks, templates and keyed updates', async () => {
+	const warn = vi.spyOn(console, 'warn')
+	vi.stubGlobal('innerWidth', 390)
+	vi.stubGlobal('innerHeight', 844)
+	const pagePath = 'pages/accessories/index'
+	write(pagePath + '.json', '{}')
+	write(pagePath + '.wxml', `
+		<page-meta id="settings" data-meta="{{meta}}" bindresize="resize">
+			<navigation-bar title="Keyboard" class="config" />
+		</page-meta>
+		<input id="field" mark:field="input">
+			<block wx:if="{{show}}" class="group">
+				<view id="sibling"/>
+				<keyboard-accessory id="toolbar" style="height:{{height}}px" max-height="{{90}}"
+					data-meta="{{meta}}" mark:bar="tools" bindtap="tap"><view id="action">Action</view></keyboard-accessory>
+			</block>
+		</input>
+		<wxs module="tools">
+			module.exports.read = function(e, owner) { owner.callMethod("readBar", e.instance.getDataset()) }
+		</wxs>
+		<template name="bars">
+			<keyboard-accessory wx:for="{{items}}" wx:key="id" wx:if="{{item.visible}}"
+				id="bar-{{item.id}}" style="height:{{item.height}}px" data-row="{{item}}" bindtap="{{tools.read}}" />
+			<view id="tail" />
+		</template>
+		<textarea id="memo"><template is="bars" data="{{items}}" class="group" /></textarea>
+	`)
+	write(pagePath + '.js', `Page({
+		data: { show: true, height: 44, meta: { id: 1 }, items: [{ id: 1, visible: true, height: 36 }] },
+		tap(e) { this.taps = (this.taps || []).concat(e) },
+		readBar(data) { this.barData = data },
+		resize(e) { this.resized = e.currentTarget }
+	})`)
+	const page = await openPage(pagePath, 'keyboard-accessories', [])
+	const setData = data => new Promise(resolve => page.setData(data, resolve))
+	const panel = document.getElementById('toolbar')
+	expect(document.querySelector('.dd-input-wrapper #sibling')).not.toBeNull()
+	expect(document.querySelector('.dd-textarea-wrapper #tail')).not.toBeNull()
+	expect(panel.closest('.dd-root-portal-page')).not.toBeNull()
+	expect(panel.style.height).toBe('44px')
+	expect(panel.style.maxHeight).toBe('90px')
+	expect(panel.style.visibility).toBe('hidden')
+	document.getElementById('field').focus()
+	await setData({ meta: { id: 2 }, height: 60 })
+	expect(panel.style.visibility).toBe('visible')
+	expect(panel.style.height).toBe('60px')
+	document.getElementById('action').click()
+	window.dispatchEvent(new Event('resize'))
+	expect(page.taps).toMatchObject([{
+		target: { id: 'action' }, currentTarget: { id: 'toolbar', dataset: { meta: { id: 2 } } },
+		mark: { field: 'input', bar: 'tools' },
+	}])
+	expect(page.resized).toMatchObject({ id: 'settings', dataset: { meta: { id: 2 } } })
+	const [bars] = await new Promise(resolve => page.createSelectorQuery().selectAll('#toolbar')
+		.fields({ id: true, computedStyle: ['height'] }).exec(resolve))
+	expect(bars).toEqual([{ id: 'toolbar', height: '60px' }])
+	await setData({ 'meta.id': 3 })
+	document.getElementById('action').click()
+	expect(page.taps.map(event => event.currentTarget.dataset)).toEqual([{ meta: { id: 2 } }, { meta: { id: 3 } }])
+	expect(document.getElementById('bar-1').style.height).toBe('36px')
+	document.getElementById('memo').focus()
+	await setData({ show: false, items: [{ id: 1, visible: false }, { id: 2, visible: true, height: 48 }] })
+	expect(document.getElementById('toolbar')).toBeNull()
+	expect(document.getElementById('bar-1')).toBeNull()
+	const bar = document.getElementById('bar-2')
+	expect(bar.closest('.dd-root-portal-page')).not.toBeNull()
+	expect(bar.style.visibility).toBe('visible')
+	expect(bar.style.height).toBe('48px')
+	await setData({ 'items[1].name': 'updated' })
+	bar.click()
+	expect(page.barData).toEqual({ row: { id: 2, visible: true, height: 48, name: 'updated' } })
+	expect(warn.mock.calls.filter(([message]) => /Runtime directive|Extraneous non-props/.test(message))).toEqual([])
+})
+
+it('distinguishes built-ins from custom aliases and keeps isolated keyboard styles in their declaring scope', async () => {
+	const pagePath = 'pages/field/index'
+	const fieldPath = '/components/field/index'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { 'navigation-bar': fieldPath } }))
+	write(pagePath + '.wxml', `<navigation-bar id="custom" generic:tools="keyboard-accessory"
+		style="width:{{size}}px" data-size="{{size}}" label="{{size}}" />`)
+	write(pagePath + '.js', 'Page({data:{size:42}})')
+	write(fieldPath + '.json', '{"component":true,"styleIsolation":"isolated","componentGenerics":{"tools":true}}')
+	write(fieldPath + '.js', 'Component({properties:{label:Number}})')
+	write(fieldPath + '.wxml', `<input>
+		<tools class="tools" style="height:{{label}}px">{{label}}</tools>
+	</input>`)
+	const page = await openPage(pagePath, 'custom-field', [fieldPath])
+	const host = document.getElementById('custom')
+	expect(host.style.width).toBe('42px')
+	const [custom] = await new Promise(resolve => page.createSelectorQuery().select('#custom')
+		.fields({ dataset: true }).exec(resolve))
+	expect(custom.dataset).toEqual({ size: 42 })
+	const panel = document.querySelector('.tools')
+	const scope = path => 'data-v-' + renderLoader.getModuleByPath(path).moduleInfo.id
+	expect(panel.hasAttribute(scope(fieldPath))).toBe(true)
+	expect(panel.hasAttribute(scope(pagePath))).toBe(false)
+	await new Promise(resolve => page.setData({ size: 66 }, resolve))
+	expect(host.style.width).toBe('66px')
+	expect(panel.style.height).toBe('66px')
+	expect(panel.textContent).toBe('66')
+})
+
+it('keeps virtual host bindings off both single and multiple internal roots', async () => {
+	const warn = vi.spyOn(console, 'warn')
+	const pagePath = 'pages/virtual-host/index'
+	const rowPath = '/components/virtual-row/index'
+	const pairPath = '/components/virtual-pair/index'
+	write(pagePath + '.json', JSON.stringify({ usingComponents: { row: rowPath, pair: pairPath } }))
+	write(pagePath + '.wxml', `<view>
+		<row id="one" label="{{name}}" style="height:{{size}}px" bindchange="changed" />
+		<pair id="two" label="{{name}}" style="height:{{size}}px" />
+	</view>`)
+	write(pagePath + '.js', 'Page({ data: { name: "A", size: 42 }, changed(e) { this.changedId = e.currentTarget.id } })')
+	for (const path of [rowPath, pairPath]) {
+		write(path + '.json', '{"component":true,"virtualHost":true}')
+		write(path + '.js', 'Component({properties:{label:String,style:String}})')
+		write(path + '.wxml', '<view class="inner" style="height:10px">{{label}} {{style}}</view>' +
+			(path === pairPath ? '<view class="extra"/>' : ''))
+	}
+	const page = await openPage(pagePath, 'virtual-host-directives', [rowPath, pairPath])
+	const elements = [...document.querySelectorAll('.inner')]
+	expect(elements.map(el => el.style.height)).toEqual(['10px', '10px'])
+	for (const id of ['one', 'two']) {
+		const child = page.selectComponent('#' + id)
+		expect(page.__childPropsBindings__[child.__id__].label.expression).toBe('name')
+	}
+	await new Promise(resolve => page.setData({ size: 66, name: 'B' }, resolve))
+	expect(elements.map(el => el.textContent)).toEqual(['B height:66px', 'B height:66px'])
+	expect(elements.map(el => el.style.height)).toEqual(['10px', '10px'])
+	page.selectComponent('#one').triggerEvent('change')
+	expect(page.changedId).toBe('one')
+	expect(warn.mock.calls.filter(([message]) => String(message).includes('Runtime directive'))).toEqual([])
+})
+
 it.each([
 	['Object', false],
 	['Object', true],
@@ -193,7 +327,10 @@ it('uses the committed WXML tree across rendering, sync Service queries and layo
 		['page', 'slotted', 'outer', { entry: 'slotted', global: 'page' }],
 	])
 	const native = render.nativeEventInfo(document.querySelector('#inner .leaf-root'), document.querySelector('#wrap'), page.__id__)
-	expect(native).toEqual({ target: { id: 'outer', dataset: {}, offsetLeft: 0, offsetTop: 0 }, mark: { entry: 'host', global: 'page' } })
+	expect(native).toEqual({
+		target: { id: 'outer', dataset: {}, offsetLeft: 0, offsetTop: 0 },
+		currentTargetDataset: {}, mark: { entry: 'host', global: 'page' },
+	})
 	await new Promise(resolve => page.setData({ rows: [{ id: 'b' }, { id: 'a' }] }, resolve))
 	expect(page.selectAllComponents('#a, .card, #b').map(node => node.id)).toEqual(['b', 'a'])
 	const responses = await new Promise(resolve => page.createSelectorQuery()

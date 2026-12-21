@@ -324,7 +324,7 @@ it('uses the movable-view as the scale event source and preserves forwarded raw 
 	const area = host.querySelector('.dd-movable-area')
 	const mark = { owner: 'area' }
 	vi.stubGlobal('__diminaEventInfo', (origin, listener) => {
-		if (origin === area && listener === area) return { target: target('area'), mark }
+		if (origin === area && listener === area) return { target: target('area'), currentTargetDataset: { owner: 'area' }, mark }
 	})
 	const twoTouches = distance => [{ clientX: 0, clientY: 0 }, { clientX: distance, clientY: 0 }]
 	const fire = (type, touches) => area.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches }))

@@ -32,6 +32,7 @@ import {
 	resolveDynamicComponent,
 	shallowRef,
 	Suspense,
+	Teleport,
 	toDisplayString,
 	triggerRef,
 	watch,
@@ -258,7 +259,7 @@ function collectVNodeRootElements(vnode, result = [], isComponentBoundary) {
 	if (vnode.suspense?.activeBranch) {
 		return collectVNodeRootElements(vnode.suspense.activeBranch, result, isComponentBoundary)
 	}
-	if (vnode.type === Fragment) {
+	if (vnode.type === Fragment || vnode.type === Teleport) {
 		return collectVNodeRootElements(vnode.children, result, isComponentBoundary)
 	}
 	if (isElementNode(vnode.el) && !result.includes(vnode.el)) {
@@ -420,6 +421,29 @@ function renderWxmlSlot(...args) {
 	return cloneVNode(renderSlot(...args), { diminaSlotBoundary: true })
 }
 
+function withWxmlDirectives(vnode, directives) {
+	const type = vnode.type
+	const tag = type?.__tagName
+	// 逻辑节点和页面配置没有宿主元素。保留属性和事件，避免向插槽或模板内容透传 DOM 指令。
+	if (tag === 'block' || tag === 'template' || tag === 'page-meta' || tag === 'navigation-bar') {
+		return vnode
+	}
+	// 抽象节点要先解析实际组件，工具栏要等到 Teleport 内的元素创建。
+	// 保留声明方上下文，让接收方只绑定一次。createVNode 同步 Vue 的动态子节点列表。
+	if (tag === 'keyboard-accessory' || type?.__diminaGeneric) {
+		return createVNode(vnode, {
+			diminaApplyDirectives: withCtx(target => withWxmlDirectives(target, directives)),
+		})
+	}
+	// virtualHost 的根属于组件内部。属性依赖仍须交给组件实例，不能借内部元素存取。
+	if (type?.__diminaVirtualHost) {
+		const binding = resolveDirective('c-prop-bindings')
+		const bindings = directives.find(([dir]) => dir === binding)?.[1]
+		return bindings ? createVNode(vnode, { diminaPropBindings: bindings }) : vnode
+	}
+	return withDirectives(vnode, directives)
+}
+
 // Keep these aliases in sync with @vue/compiler-core helperNameMap/aliasHelper output.
 const VUE_RUNTIME_HELPERS = {
 	_Fragment: Fragment,
@@ -440,7 +464,7 @@ const VUE_RUNTIME_HELPERS = {
 	_resolveDynamicComponent: resolveDynamicComponent,
 	_toDisplayString: toDisplayString,
 	_withCtx: withCtx,
-	_withDirectives: withDirectives,
+	_withDirectives: withWxmlDirectives,
 }
 
 const CANVAS_NODE_TYPE = 'dimina-canvas-node'
@@ -979,6 +1003,7 @@ class Runtime {
 	createTplComponent({ id, components, render, templateComponents }) {
 		return {
 			__diminaTemplate: true,
+			inheritAttrs: false,
 			__scopeId: `data-v-${id}`,
 			components,
 			props: {
@@ -1451,6 +1476,7 @@ class Runtime {
 		const root = entry.target.roots?.find(element => element.nodeType === 1)
 		return {
 			target: { ...snapshot.tree.targetInfo(entry.target), offsetLeft: root?.offsetLeft || 0, offsetTop: root?.offsetTop || 0 },
+			currentTargetDataset: entry.node.dataset,
 			mark: entry.mark,
 		}
 	}
@@ -1510,6 +1536,7 @@ class Runtime {
 			const componentOptions = {
 				name: resolvedComponentPath,
 				__scopeId: sId,
+				__diminaVirtualHost: isVirtualHost,
 				inheritAttrs: !isVirtualHost,
 				components: undefined,
 				props: {
@@ -1641,7 +1668,7 @@ class Runtime {
 							},
 							properties: initialProperties,
 							propertyNames,
-							propBindings: null, // 初始化时为 null，稍后从 DOM 元素读取
+							propBindings: null, // 挂载后与事件路径一同发送
 						},
 					})
 
@@ -1661,7 +1688,8 @@ class Runtime {
 					const assignmentRevision = shallowRef()
 					const serviceSyncedProperties = new Set()
 					const bindingDirective = vueInstance.appContext.directives['c-prop-bindings']
-					const vnodeBinding = vueInstance.vnode.dirs?.find(binding => binding.dir === bindingDirective)
+					const vnodeBindings = (isVirtualHost ? vueInstance.vnode.props?.diminaPropBindings : undefined)
+						?? vueInstance.vnode.dirs?.find(binding => binding.dir === bindingDirective)?.value
 					const registerAssignments = bindings => that.registerPropertyAssignments(
 						ownerId, moduleId, module.propertySchemas, bindings, (assignment) => {
 							for (const name of assignment.names) serviceSyncedProperties.delete(name)
@@ -1680,7 +1708,7 @@ class Runtime {
 							triggerRef(assignmentRevision)
 						},
 					)
-					let unregisterAssignments = registerAssignments(vnodeBinding?.value)
+					let unregisterAssignments = registerAssignments(vnodeBindings)
 					onScopeDispose(() => unregisterAssignments?.())
 
 					let registeredRoots
@@ -1715,7 +1743,7 @@ class Runtime {
 
 					onMounted(() => {
 						registerRoots()
-						const propBindings = vnodeBinding?.value || instance.$el?._propBindings
+						const propBindings = vnodeBindings ?? (isVirtualHost ? undefined : instance.$el?._propBindings)
 						unregisterAssignments ||= registerAssignments(propBindings)
 						const eventPathStart = isVirtualHost
 							? (instance.$el?.parentElement || registeredRoots?.[0]?.parentElement || null)
@@ -1859,10 +1887,11 @@ class Runtime {
 				if (componentOptions.components[tagName]) continue
 				componentOptions.components[tagName] = {
 					name: `generic:${resolvedComponentPath}:${genericName}`,
+					__diminaGeneric: true,
 					inheritAttrs: false,
-					setup(_genericProps, { attrs, slots }) {
+					props: { diminaApplyDirectives: Function },
+					setup(props, { attrs, slots }) {
 						const currentGenerics = inject('diminaGenerics', {})
-						const vueInstance = getCurrentInstance()
 						return () => {
 							const target = currentGenerics[genericName] || genericDef?.default
 							if (!target) return null
@@ -1881,11 +1910,7 @@ class Runtime {
 							}
 							if (!resolved) return null
 							const vnode = h(resolved, attrs, slots)
-							const dirs = vueInstance?.vnode?.dirs
-							if (dirs && dirs.length > 0) {
-								return withDirectives(vnode, dirs.map(d => [d.dir, d.value, d.arg, d.modifiers]))
-							}
-							return vnode
+							return props.diminaApplyDirectives?.(vnode) ?? vnode
 						}
 					},
 				}
