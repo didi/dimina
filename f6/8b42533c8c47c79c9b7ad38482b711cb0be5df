@@ -1,0 +1,44 @@
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  12dad1849b93c3ea 1779-1792,2202,2209-2214,2894-2898,2907
+android/dimina/src/androidTest/java/com/didi/dimina/ui/container/EntryQueryResumeTest.kt
+  12dad1849b93c3ea 107-120,127-132,138,140,142,155-164,169-174,470
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/MiniProgramTaskLookup.kt
+  12dad1849b93c3ea 3-10
+android/dimina/src/androidTest/java/com/didi/dimina/ui/view/WebViewCreationTest.kt
+  12dad1849b93c3ea 1-93
+android/dimina/src/main/kotlin/com/didi/dimina/ui/view/DiminaWebView.kt
+  12dad1849b93c3ea 3-4,8-9,14-15,23,27,77,80-85,98-100,123,126-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "f68b42533c8c47c79c9b7ad38482b711cb0be5df",
+  "prompts": {
+    "12dad1849b93c3ea": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29770-f35a-7aa2-a6f9-a91ce0f11e0f",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 756,
+      "total_deletions": 32,
+      "accepted_lines": 732,
+      "overriden_lines": 0
+    },
+    "f6644b22c966a794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29735-677c-71e3-ae46-03671ccffbd1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 3326,
+      "total_deletions": 30,
+      "accepted_lines": 3394,
+      "overriden_lines": 0
+    }
+  }
+}
