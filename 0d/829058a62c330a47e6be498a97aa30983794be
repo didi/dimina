@@ -1,0 +1,49 @@
+shared/jssdk/config.json
+  f6644b22c966a794 2-3,5,7-8,12
+CHANGELOG.md
+  f6644b22c966a794 24
+fe/packages/e2e/package.json
+  f6644b22c966a794 22
+fe/packages/components/package.json
+  f6644b22c966a794 36,39
+desktop/frontend/package.json
+  f6644b22c966a794 19
+fe/package.json
+  f6644b22c966a794 36-38
+fe/packages/render/package.json
+  f6644b22c966a794 30,33-34
+fe/packages/compiler/package.json
+  f6644b22c966a794 53-54,57,65,69
+  h_26bc2624df64e5 6
+fe/packages/container-sdk/package.json
+  f6644b22c966a794 49,52
+fe/packages/benchmark/package.json
+  f6644b22c966a794 24-25
+harmony/dimina/CHANGELOG.md
+  f6644b22c966a794 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "0d829058a62c330a47e6be498a97aa30983794be",
+  "prompts": {
+    "f6644b22c966a794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29735-677c-71e3-ae46-03671ccffbd1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1491,
+      "total_deletions": 1516,
+      "accepted_lines": 10228,
+      "overriden_lines": 0
+    }
+  },
+  "humans": {
+    "h_26bc2624df64e5": {
+      "author": "doslin"
+    }
+  }
+}
