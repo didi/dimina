@@ -1,6 +1,6 @@
 {
 	"name": "@dimina/fe-container-sdk",
-	"version": "1.9.4-beta.4",
+	"version": "1.9.4",
 	"volta": {
 		"extends": "../../package.json"
 	},
