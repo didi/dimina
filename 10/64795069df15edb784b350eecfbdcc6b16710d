@@ -1,0 +1,41 @@
+fe/packages/components/src/common/events.js
+  36e7a22d33286b77 167-172,182,220-221
+fe/packages/components/__tests__/component-alignment.spec.js
+  36e7a22d33286b77 5,102-125
+fe/packages/components/__tests__/motion-event-current-target.spec.js
+  36e7a22d33286b77 327
+fe/packages/components/src/component/keyboard-accessory/KeyboardAccessory.vue
+  36e7a22d33286b77 5-7,9,17-27,39-44,48-53
+fe/packages/components/src/component/page-meta/PageMeta.vue
+  36e7a22d33286b77 6,163,167-169,180-181
+fe/packages/e2e/test/fixtures/smoke/pages/portal/index.js
+  36e7a22d33286b77 2,12-13
+fe/packages/e2e/test/fixtures/smoke/pages/portal/index.wxml
+  36e7a22d33286b77 11-18
+fe/packages/render/__tests__/wxml-tree-integration.spec.js
+  36e7a22d33286b77 111-244,330-333
+fe/packages/e2e/test/smoke.test.js
+  36e7a22d33286b77 102-125
+fe/packages/render/src/core/runtime.js
+  36e7a22d33286b77 35,262,424-446,467,1006,1479,1539,1671,1691-1692,1711,1746,1890,1892-1893,1913
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "1064795069df15edb784b350eecfbdcc6b16710d",
+  "prompts": {
+    "36e7a22d33286b77": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2967d-f990-73c1-8b3c-0eeaa0185cc8",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 602,
+      "total_deletions": 32,
+      "accepted_lines": 767,
+      "overriden_lines": 0
+    }
+  }
+}
