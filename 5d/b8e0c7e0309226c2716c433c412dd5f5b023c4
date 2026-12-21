@@ -1,0 +1,34 @@
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "5db8e0c7e0309226c2716c433c412dd5f5b023c4",
+  "prompts": {
+    "13e04965c01dec2d": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29871-2df5-7ea2-b798-0f30519f38d9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 630,
+      "total_deletions": 4,
+      "accepted_lines": 630,
+      "overriden_lines": 0
+    },
+    "f6644b22c966a794": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29735-677c-71e3-ae46-03671ccffbd1",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 0,
+      "total_deletions": 0,
+      "accepted_lines": 8719,
+      "overriden_lines": 0
+    }
+  }
+}
