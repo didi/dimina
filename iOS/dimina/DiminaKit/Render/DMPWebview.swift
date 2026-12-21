@@ -58,6 +58,7 @@ public class DMPWebview: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     private struct LoadingStateObserver {
         let ownerToken: UUID?
         let handler: (Bool) -> Void
+        var onFailure: (@MainActor () -> Void)?
     }
 
     private var webView: WKWebView
@@ -105,11 +106,13 @@ public class DMPWebview: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
     /// deallocated, so observer cleanup must not affect the new owner.
     internal func setLoadingStateObserver(
         ownerToken: UUID,
+        onFailure: (@MainActor () -> Void)? = nil,
         handler: @escaping (Bool) -> Void
     ) {
         loadingStateObserver = LoadingStateObserver(
             ownerToken: ownerToken,
-            handler: handler
+            handler: handler,
+            onFailure: onFailure
         )
     }
 
@@ -433,19 +436,30 @@ public class DMPWebview: NSObject, WKNavigationDelegate, WKScriptMessageHandler,
         logger = nil
     }
 
-    // Modify hideLoading method
+    // The page frame can be ready before its JS modules finish. Only the first
+    // failure or domReady belongs to the initial load of this WebView generation.
+    @MainActor
+    func failPageLoad(webViewId: Int) {
+        guard self.webViewId == webViewId, poolState.isInUse,
+              let onFailure = loadingStateObserver?.onFailure else { return }
+        finishLoadingIfNeeded()
+        onFailure()
+    }
+
     public func hideLoading() {
         if Thread.isMainThread {
             finishLoadingIfNeeded()
         } else {
+            let expectedId = webViewId
             DispatchQueue.main.async { [weak self] in
-                guard let self = self else { return }
+                guard let self, self.webViewId == expectedId else { return }
                 self.finishLoadingIfNeeded()
             }
         }
     }
 
     private func finishLoadingIfNeeded() {
+        loadingStateObserver?.onFailure = nil
         guard poolState == .loading else {
             return
         }

@@ -1,0 +1,1 @@
+<button id="uni-button" data-event-opts="{{[['tap',[['increment',['$event']]]]]}}" bindtap="__e">Count {{$root.count}}</button>

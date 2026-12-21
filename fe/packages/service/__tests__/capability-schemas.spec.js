@@ -15,6 +15,9 @@ describe('qualified capability schemas', () => {
 		const invoke = globalThis.DiminaServiceBridge.invoke
 		invoke.mockImplementation(message => message.body.params === 'openSetting')
 		expect(canIUse('root-portal.external-class')).toBe(true)
+		expect(canIUse('picker.mode.region')).toBe(true)
+		expect(canIUse('picker.level.sub-district')).toBe(true)
+		expect(canIUse('picker.level.unknown')).toBe(false)
 		for (const schema of ['text', 'text.selectable', 'text.space.nbsp', 'button.size.mini', 'button.open-type.openSetting', 'scroll-view.refresher-enabled', 'scroll-view.scroll-into-view-offset', 'scroll-view.using-sticky']) {
 			expect(canIUse(schema)).toBe(true)
 		}

@@ -1,0 +1,14 @@
+<picker id="region" mode="region" value="{{region}}" bindchange="selected">选择地区</picker>
+<picker id="street" mode="region" level="sub-district" custom-item="全部" value="{{region}}" bindchange="selected">选择街道</picker>
+<view id="result">{{result}}</view>
+<slider min="500" max="2000" step="100" value="500" bindchange="changed" show-value />
+<view id="duration">{{duration}}</view>
+<form bindsubmit="submitted">
+	<picker name="single" range="{{['A', 'B']}}">单列</picker>
+	<picker name="multi" mode="multiSelector" range="{{[['A', 'B'], ['C', 'D']]}}">多列</picker>
+	<picker id="default-time" name="time" mode="time">时间</picker>
+	<picker name="date" mode="date">日期</picker>
+	<picker id="default-region" name="region" mode="region">地区</picker>
+	<button id="submit" form-type="submit">提交</button>
+</form>
+<view id="values">{{values}}</view>

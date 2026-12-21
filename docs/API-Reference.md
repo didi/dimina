@@ -125,6 +125,8 @@ Dimina 的 render runtime 使用 Vue，但模板编译器和组件 runtime 会�
 说明：
 
 - 该列表包含运行时内置组件，以及编译期支持的 WXML 模板标签（如 `slot`、`template`、`wxs`、`include`、`import`）。
+- [`picker`](https://developers.weixin.qq.com/miniprogram/dev/component/picker.html) 默认为普通选择器。不传 `value` 时，普通选择器初值为 `0`，多列和地区选择器为 `[]`，日期选择器为本地当天，默认精度为天。时间选择器未确认时表单值为空字符串，弹层初始定位到 `start` 或 `00:00`。取消选择不会提交滚轮中的临时值。
+- `<picker mode="region">` 使用一份离线区划数据，`level` 可选 `province`、`city`、`region`（默认）或 `sub-district`。默认选中各列首项，街道数据仅在需要第四列时加载。区划覆盖不全时，选择停在已有层级。`value` 传入名称数组，确认后 `bindchange` 的 `detail.value` 和 `detail.code` 分别为名称和区划码数组。用 `custom-item` 添加的选项对应空区划码。数据源不含邮编，`detail.postcode` 返回空字符串。
 - `map` 提供基于宿主 provider 的基础能力。Android / iOS / Harmony 可选接入高德原生 SDK，Web 使用高德 JS API；需要注册 provider、配置平台 Key 和隐私授权。详见[地图接入](./Map-Integration.md)。
 - `video` 在 Android / iOS / Harmony / Web 上都参与页面的 CSS 层叠。可以用 `z-index` 调整视频和其他页面元素的前后顺序。运行时切换 `controls` 只改变控件显示。
 - 播放本地视频时，将 `wx.chooseVideo` 返回的 `tempFilePath` 直接传给 `video.src`。原生端也支持使用 `wx.downloadFile` 返回的临时路径，Web 的 `chooseVideo` 返回会话期 `blob:` 路径。代码包视频是 Dimina 的兼容能力。[微信小程序 video 文档](https://developers.weixin.qq.com/miniprogram/dev/component/video.html)

@@ -57,6 +57,7 @@ const componentValues = {
 	'movable-view.direction': 'all vertical horizontal none',
 	'navigator.open-type': 'navigate redirect switchTab reLaunch navigateBack',
 	'picker.mode': 'selector multiSelector time date region',
+	'picker.level': 'province city region sub-district',
 	'switch.type': 'switch checkbox',
 	'text.space': 'ensp emsp nbsp',
 	'video.object-fit': 'contain fill cover',

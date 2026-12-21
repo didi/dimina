@@ -203,6 +203,169 @@ async function confirm(expected) {
 	expect(sent('onChange').map(body => body.event.detail.value)).toEqual([expected])
 }
 
+describe('picker defaults without a value', () => {
+	beforeEach(() => {
+		vi.useFakeTimers({ toFake: ['Date'] })
+		vi.setSystemTime(new Date(2024, 1, 29, 16, 35))
+	})
+
+	it.each([
+		[{}, 0, 'A', '0'],
+		[{ mode: 'multiSelector', range: [['A', 'B'], ['C', 'D']] }, [], 'A-C', [0, 0]],
+		[{ mode: 'time' }, '', '00-00', '00:00'],
+		[{ mode: 'time', start: '09:15' }, '', '09-15', '09:15'],
+		[{ mode: 'date' }, '2024-02-29', '2024-02-29', '2024-02-29'],
+		[{ mode: 'date', fields: 'month' }, '2024-02', '2024-02', '2024-02'],
+		[{ mode: 'date', end: '2024-02-10' }, '2024-02-10', '2024-02-10', '2024-02-10'],
+		[{ mode: 'region' }, [], '北京市-北京市-东城区', ['北京市', '北京市', '东城区']],
+		[{ mode: 'region', customItem: '全部' }, [], '全部-全部-全部', ['全部', '全部', '全部']],
+	])('separates the initial form value from the first visible options for %o', async (props, initial, visible, confirmed) => {
+		let control
+		const trigger = mount(props, field => { control = field })
+		expect(control.getValue()).toEqual(initial)
+		await touch(trigger)
+		await vi.dynamicImportSettled()
+		expect(selected()).toBe(visible)
+		await touch(host.querySelector('.dd-picker-cancel'))
+		expect(control.getValue()).toEqual(initial)
+		await touch(trigger)
+		await confirm(confirmed)
+	})
+
+	it('uses the new mode default after changing mode or removing an explicit value', async () => {
+		const props = reactive({ mode: 'selector' })
+		let control
+		mount(props, field => { control = field })
+		for (const [mode, expected] of [['selector', 0], ['region', []], ['date', '2024-02-29'], ['time', ''], ['multiSelector', []]]) {
+			props.mode = mode
+			await flush()
+			expect(control.getValue()).toEqual(expected)
+		}
+		Object.assign(props, { mode: 'date', value: '2020-01-01' })
+		await flush()
+		expect(control.getValue()).toBe('2020-01-01')
+		delete props.value
+		await flush()
+		expect(control.getValue()).toBe('2024-02-29')
+	})
+
+	it('positions a reset date at today without committing it to the form', async () => {
+		let control
+		const trigger = mount({ mode: 'date', value: '2022-03-15' }, field => { control = field })
+		control.reset()
+		await touch(trigger)
+		expect(control.getValue()).toBe('')
+		expect(selected()).toBe('2024-02-29')
+		await confirm('2024-02-29')
+	})
+})
+
+describe('picker region columns', () => {
+	const guangzhou = ['广东省', '广州市', '海珠区']
+
+	async function open(trigger) {
+		await touch(trigger)
+		await vi.dynamicImportSettled()
+		await flush()
+	}
+
+	it.each([false, true])('only reports a data load error for a still-open picker (cancelled: %s)', async cancelled => {
+		const { promise, resolve } = Promise.withResolvers()
+		vi.doMock('../src/component/picker/region-data.js', async () => {
+			await promise
+			throw new Error('missing region file')
+		})
+		try {
+			await touch(mount({ mode: 'region', binderror: 'onError' }))
+			await touch(host.querySelector('.dd-picker-confirm'))
+			expect(host.querySelector('.dd-picker-loading')).not.toBeNull()
+			if (cancelled) await touch(host.querySelector('.dd-picker-cancel'))
+			resolve()
+			await vi.dynamicImportSettled()
+			await flush()
+			expect(host.querySelector('.dd-picker-overlay')).toBeNull()
+			expect(sent('onError')).toHaveLength(cancelled ? 0 : 1)
+			expect(sent('onChange')).toHaveLength(0)
+		} finally {
+			vi.doUnmock('../src/component/picker/region-data.js')
+		}
+	})
+
+	it('resets descendants on a change, and only commits the confirmed names to the form', async () => {
+		let control
+		const trigger = mount({ mode: 'region', value: guangzhou, bindcolumnchange: 'onColumn' }, field => { control = field })
+		await open(trigger)
+		expect(selected()).toBe('广东省-广州市-海珠区')
+		await drag(1, 1)
+		expect(selected()).toBe('广东省-韶关市-武江区')
+		expect(options(2)).not.toContain('海珠区')
+		expect(control.getValue()).toEqual(guangzhou)
+		await touch(host.querySelector('.dd-picker-cancel'))
+		expect(sent('onCancel')).toHaveLength(1)
+		expect(sent('onChange')).toHaveLength(0)
+		await open(trigger)
+		expect(selected()).toBe('广东省-广州市-海珠区')
+		await drag(0, -100)
+		const beijing = ['北京市', '北京市', '东城区']
+		expect(selected()).toBe(beijing.join('-'))
+		await confirm(beijing)
+		expect(sent('onColumn')).toHaveLength(0)
+		expect(sent('onChange')[0].event.detail).toEqual({ value: beijing, code: ['110000', '110100', '110101'], postcode: '' })
+		expect(control.getValue()).toEqual(beijing)
+		expect(guangzhou).toEqual(['广东省', '广州市', '海珠区'])
+		control.reset()
+		expect(control.getValue()).toBe('')
+	})
+
+	it('respects custom items and clears codes below the selected level', async () => {
+		await open(mount({ mode: 'region', customItem: '全部', value: guangzhou }))
+		expect([0, 1, 2].map(i => options(i)[0])).toEqual(['全部', '全部', '全部'])
+		await drag(1, -1)
+		expect(options(2)).toEqual(['全部'])
+		await confirm(['广东省', '全部', '全部'])
+		expect(sent('onChange')[0].event.detail).toMatchObject({ code: ['440000', '', ''], postcode: '' })
+	})
+
+	it('tracks external levels and values, including the fourth street column', async () => {
+		const props = reactive({ mode: 'region', level: 'province', value: guangzhou })
+		await open(mount(props))
+		expect(selected()).toBe('广东省')
+		props.level = 'city'
+		props.value = ['浙江省', '杭州市']
+		await flush()
+		expect(selected()).toBe('浙江省-杭州市')
+		props.level = 'sub-district'
+		props.value = [...guangzhou, '赤岗街道']
+		await flush()
+		await vi.dynamicImportSettled()
+		expect(selected()).toBe('广东省-广州市-海珠区-赤岗街道')
+		await drag(3, 1)
+		await confirm([...guangzhou, '新港街道'])
+		expect(sent('onChange')[0].event.detail).toMatchObject({ code: ['440000', '440100', '440105', '440105002'], postcode: '' })
+	})
+
+	it.each([
+		[['新疆维吾尔自治区', '自治区直辖县级行政区划', '石河子市', '北泉镇'], ['650000', '659000', '659001', '659001100']],
+		[['湖北省', '省直辖县级行政区划', '仙桃市'], ['420000', '429000', '429004']],
+	])('uses the direct administration group for %j without repeating the province', async (value, code) => {
+		await open(mount({ mode: 'region', level: value.length === 4 ? 'sub-district' : 'region', value }))
+		expect(selected()).toBe(value.join('-'))
+		await confirm(value)
+		expect(sent('onChange')[0].event.detail).toEqual({ value, code, postcode: '' })
+	})
+
+	it.each([
+		[['广东省', '东莞市'], ['440000', '441900']],
+		[['香港特别行政区', '中西区'], ['810000', '810001']],
+		[['台湾省'], ['710000']],
+	])('stops at the available depth for %j', async (value, code) => {
+		await open(mount({ mode: 'region', level: 'sub-district', customItem: '全部', value: [...value, '不存在'] }))
+		expect(selected()).toBe(value.join('-'))
+		await confirm(value)
+		expect(sent('onChange')[0].event.detail).toEqual({ value, code, postcode: '' })
+	})
+})
+
 describe('picker date columns', () => {
 	it.each([
 		['2023-01-31', '2023-02-28'],

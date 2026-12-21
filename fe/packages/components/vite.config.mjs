@@ -1,7 +1,25 @@
+import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import ViteAutoImport from 'unplugin-auto-import/vite'
-import { defineConfig } from 'vite'
+import { defineConfig, normalizePath } from 'vite'
+
+// 构建时压缩离线区划，避免把原始数据和索引构建逻辑交给 WebView。
+const pickerDir = resolve(import.meta.dirname, 'src/component/picker')
+const regionModules = new Set(['region-data.js', 'region-streets.js'].map(name => normalizePath(resolve(pickerDir, name))))
+const regionDataPlugin = {
+	name: 'dimina-picker-region-data',
+	enforce: 'pre',
+	async load(id) {
+		if (!regionModules.has(id)) return
+		const { default: data } = await import(pathToFileURL(id).href)
+		const license = readFileSync(resolve(pickerDir, 'region-data.LICENSE'), 'utf8')
+		// 多次打包会移除注释。授权声明与离线数据一起保留到最终分发包。
+		const payload = JSON.stringify({ license, data })
+		return `export default JSON.parse(${JSON.stringify(payload)}).data`
+	},
+}
 
 export default defineConfig(({ mode }) => {
 	return {
@@ -29,6 +47,7 @@ export default defineConfig(({ mode }) => {
 			},
 		},
 		plugins: [
+			regionDataPlugin,
 			vue(),
 			ViteAutoImport({
 				eslintrc: {

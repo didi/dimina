@@ -57,6 +57,7 @@ public class DMPPageController: UIViewController {
     private var hasDispatchedPageUnload = false
     private var hasStartedLoading = false
     private var hasShownLaunchLoading = false
+    private var pageLoadFailed = false
     private var navigationStatusBarStyle: UIStatusBarStyle = .darkContent
 
     public override var preferredStatusBarStyle: UIStatusBarStyle {
@@ -228,7 +229,10 @@ public class DMPPageController: UIViewController {
     }
 
     private func observeLoadingState() {
-        webview.setLoadingStateObserver(ownerToken: loadingStateObserverToken) { [weak self] isLoading in
+        webview.setLoadingStateObserver(
+            ownerToken: loadingStateObserverToken,
+            onFailure: { [weak self] in self?.showPageLoadFailure() }
+        ) { [weak self] isLoading in
             let updateLoading = {
                 if isLoading {
                     self?.showPageLoadingIfNeeded()
@@ -247,8 +251,45 @@ public class DMPPageController: UIViewController {
         }
     }
 
+    private func showPageLoadFailure() {
+        guard !isWebViewDestroyed, !pageLoadFailed else { return }
+        pageLoadFailed = true
+        if app?.getCurrentWebViewId() == webview.getWebViewId() {
+            app?.container?.isNavigating = false
+        }
+        hidePageLoading()
+        hostingController?.view.isHidden = true
+        view.backgroundColor = .systemBackground
+
+        // Keep module paths and JS exceptions out of the user-facing message.
+        let message = UILabel()
+        message.text = "页面加载失败"
+        message.font = .preferredFont(forTextStyle: .body)
+        message.adjustsFontForContentSizeCategory = true
+        let action = UIButton(type: .system)
+        action.setTitle(isRoot ? "关闭小程序" : "返回", for: .normal)
+        action.accessibilityIdentifier = "dimina.pageLoadFailure.close"
+        action.addTarget(self, action: #selector(dismissFailedPage), for: .touchUpInside)
+        let stack = UIStackView(arrangedSubviews: [message, action])
+        stack.accessibilityIdentifier = "dimina.pageLoadFailure"
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: view.safeAreaLayoutGuide.centerYAnchor),
+            action.heightAnchor.constraint(greaterThanOrEqualToConstant: 44),
+        ])
+    }
+
+    @objc private func dismissFailedPage() {
+        if isRoot { closeMiniProgramFromCapsule() } else { backButtonTapped() }
+    }
+
     private func showPageLoadingIfNeeded() {
-        guard showsLaunchLoading, !hasShownLaunchLoading else {
+        guard showsLaunchLoading, !hasShownLaunchLoading, !pageLoadFailed else {
             return
         }
 
@@ -626,9 +667,15 @@ public class DMPPageController: UIViewController {
             navigator?.setCapsuleEnabled(true)
             return
         }
+        // A failed entry has no running page to resume on the next launch.
+        let discardFailedEntry = isRoot && pageLoadFailed
         Task { @MainActor [weak self] in
             do {
-                try await app.hideMiniProgram()
+                if discardFailedEntry {
+                    try await app.closeMiniProgram()
+                } else {
+                    try await app.hideMiniProgram()
+                }
                 self?.isClosingMiniProgram = false
             } catch {
                 self?.isClosingMiniProgram = false

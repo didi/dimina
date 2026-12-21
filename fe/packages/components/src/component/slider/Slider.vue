@@ -22,7 +22,7 @@ const props = defineProps({
 	 * 最小值
 	 */
 	min: {
-		type: Number,
+		type: [Number, String],
 		default: 0,
 		required: false,
 	},
@@ -30,7 +30,7 @@ const props = defineProps({
 	 * 最大值
 	 */
 	max: {
-		type: Number,
+		type: [Number, String],
 		default: 100,
 		required: false,
 	},
@@ -38,7 +38,7 @@ const props = defineProps({
 	 * 步长，取值必须大于 0，并且可被(max - min)整除
 	 */
 	step: {
-		type: Number,
+		type: [Number, String],
 		default: 1,
 		required: false,
 	},
@@ -54,7 +54,7 @@ const props = defineProps({
 	 * 当前取值
 	 */
 	value: {
-		type: Number,
+		type: [Number, String],
 		default: 0,
 		required: false,
 	},

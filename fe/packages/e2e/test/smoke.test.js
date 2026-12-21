@@ -5,6 +5,83 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('a strict uni-app style entry renders and dispatches events through its registration helper (#59)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/uni-app/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ currentPage }) => {
+		const button = currentPage().locator('#uni-button')
+		await button.filter({ hasText: 'Count 0' }).click()
+		await button.filter({ hasText: 'Count 1' }).waitFor()
+	})
+})
+
+test('picker defaults survive a form submit and change only on confirmation (#47)', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/forms/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+		contextOptions: { timezoneId: 'Asia/Shanghai' },
+		preparePage: page => page.clock.setFixedTime(new Date('2024-02-28T16:35:00Z')),
+	}, async ({ currentPage }) => {
+		const frame = currentPage()
+		const submit = async marker => {
+			await frame.locator('#submit').click()
+			const values = frame.locator('#values').filter({ hasText: marker })
+			return JSON.parse(await values.textContent())
+		}
+		const initial = { single: 0, multi: [], time: '', date: '2024-02-29', region: [] }
+		assert.deepEqual(await submit('2024-02-29'), initial)
+		const selected = frame.locator('.dd-picker-column-item-selected')
+		await frame.locator('#default-time').click()
+		await selected.nth(1).waitFor()
+		assert.deepEqual(await selected.allTextContents(), ['00', '00'])
+		await frame.locator('.dd-picker-cancel').click()
+		await frame.locator('#default-region').click()
+		await selected.nth(2).waitFor()
+		const region = ['北京市', '北京市', '东城区']
+		assert.deepEqual(await selected.allTextContents(), region)
+		await frame.locator('.dd-picker-confirm').click()
+		assert.deepEqual(await submit('东城区'), { ...initial, region })
+	})
+})
+
+test('region picker loads offline data on demand and slider accepts numeric WXML strings (#47, #58)', async () => {
+	const requests = []
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/forms/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+		preparePage(page) {
+			page.on('request', request => {
+				const match = request.url().match(/\/region-(data|streets)-/)
+				if (match) requests.push(match[1])
+			})
+		},
+	}, async ({ currentPage }) => {
+		const frame = currentPage()
+		const track = frame.locator('.dd-slider-tap-area')
+		const { width, height } = await track.boundingBox()
+		await track.click({ position: { x: width * 0.8, y: height / 2 } })
+		await frame.locator('#duration').filter({ hasText: 'number 1700' }).waitFor()
+		assert.deepEqual(requests, [])
+		await frame.locator('#region').click()
+		const selected = frame.locator('.dd-picker-column-item-selected')
+		await selected.nth(2).waitFor()
+		assert.deepEqual(await selected.allTextContents(), ['广东省', '广州市', '海珠区'])
+		assert.deepEqual(requests, ['data'])
+		await frame.locator('.dd-picker-confirm').click()
+		await frame.locator('#result').filter({ hasText: '广东省/广州市/海珠区 440000/440100/440105' }).waitFor()
+		await frame.locator('#street').click()
+		await selected.nth(3).waitFor()
+		assert.equal(await selected.nth(3).textContent(), '全部')
+		assert.deepEqual(requests, ['data', 'streets'])
+		await frame.locator('.dd-picker-cancel').click()
+		await frame.locator('.dd-picker-overlay').waitFor({ state: 'detached' })
+	})
+})
+
 test('movable-view follows fast mouse moves outside its bounds until release (#456)', async () => {
 	await withMiniProgram({
 		projectRoot,

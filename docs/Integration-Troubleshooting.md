@@ -16,6 +16,16 @@ dmcc build -c ./miniapp -s ./dist --sourcemap --compatibility-report
 
 对于可选能力，在支持 `wx.canIUse()` 的目标环境中用它判断入口，然后仍处理调用失败，例如权限拒绝、设备不可用。必须具备的能力应在试接入时验证成功、失败和退出清理三个路径。
 
+### uni-app 小程序启动时报错 `this.__extraInfo`
+
+如果旧包的 `main/logic.js` 在严格模式下写入 `this.__extraInfo`，启动时可能白屏或提示“页面加载失败”。请先用 uni-app 构建微信小程序，再用当前版本的 DMCC 编译生成的 `mp-weixin` 目录。把下面的路径换成实际包含 `app.json` 和 `project.config.json` 的目录。
+
+```sh
+dmcc build -c ./dist/build/mp-weixin -s ./dist/dimina --sourcemap --compatibility-report
+```
+
+按[小程序接入步骤](./MiniProgram-Integration.md)重新打包，并递增内置包的 `versionCode`。如果手头只有旧版 Dimina ZIP，需要向构建方索取微信小程序产物或 uni-app 工程。
+
 ## 先确定要调试哪一层
 
 | 平台 | 逻辑层 / 业务数据 | 渲染层 / 样式 |

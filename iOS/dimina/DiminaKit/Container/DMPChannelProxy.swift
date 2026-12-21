@@ -81,10 +81,12 @@ class DMPChannelProxy {
                 }
                 DMPLogger.debug("🔴🔴🔴 DMPChannelProxy.postMessage")
                 Task { @MainActor in
-                    if loadFailed,
-                       let eventChannelId = app.getNavigator()?.pageRecord(webViewId: webViewId)?.eventChannelId {
-                        body.set("eventChannelId", eventChannelId)
-                        transMsg.set("body", body.toDictionary())
+                    if loadFailed {
+                        app.render?.getWebView(byId: webViewId)?.failPageLoad(webViewId: webViewId)
+                        if let eventChannelId = app.getNavigator()?.pageRecord(webViewId: webViewId)?.eventChannelId {
+                            body.set("eventChannelId", eventChannelId)
+                            transMsg.set("body", body.toDictionary())
+                        }
                     }
                     await app.service?.postMessage(data: transMsg)
                 }

@@ -490,6 +490,66 @@ final class DMPNavigatorCapsuleTests: XCTestCase {
         }
     }
 
+    func testModuleFailureReplacesLoadingAndClosesOnlyTheFailedPage() async throws {
+        for root in [true, false] {
+            let fixture = await makeRoutingFixture(name: "failed-entry", registeredWithManager: true)
+            defer { fixture.app.destroy(); destroyRoutingFixture(fixture) }
+            let nav = fixture.navigationController
+            let host = nav.topViewController
+            _ = await fixture.navigator.launch(to: "pages/index/index", animated: false, showsLaunchLoading: root)
+            let firstPage = nav.topViewController
+            if !root {
+                await fixture.navigator.navigateTo(to: "pages/detail/index", animated: false)
+            }
+            let page = try XCTUnwrap(nav.topViewController as? DMPPageController)
+            page.loadViewIfNeeded()
+            let webview = page.getWebView()
+            webview.poolState = .loading
+            // The page frame can finish before the service module throws.
+            if root { webview.poolState = .ready }
+            _ = DMPChannelProxy.messageHandler(
+                type: root ? "serviceResourceLoadFailed" : "renderResourceLoadFailed",
+                body: DMPMap(["bridgeId": webview.getWebViewId(), "errors": ["private stack"]]),
+                target: "service", app: fixture.app
+            )
+            for _ in 0..<100 where !page.view.subviews.contains(where: { $0.accessibilityIdentifier == "dimina.pageLoadFailure" }) {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertFalse(webview.isLoading)
+            XCTAssertFalse(nav.view.subviews.contains { $0.accessibilityIdentifier == "dimina.launchLoading" })
+            let stack = try XCTUnwrap(page.view.subviews.first { $0.accessibilityIdentifier == "dimina.pageLoadFailure" } as? UIStackView)
+            XCTAssertEqual((stack.arrangedSubviews.first as? UILabel)?.text, "页面加载失败")
+            let button = try XCTUnwrap(stack.arrangedSubviews.last as? UIButton)
+            button.sendActions(for: .touchUpInside)
+            for _ in 0..<100 where root ? fixture.app.service != nil : nav.topViewController !== firstPage {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertTrue(nav.topViewController === (root ? host : firstPage))
+            XCTAssertEqual(fixture.app.service == nil, root)
+            XCTAssertFalse(fixture.navigator.isRetainedInBackground)
+        }
+    }
+
+    func testLateOrDuplicateModuleFailureCannotCoverAReadyOrReusedPage() {
+        let webview = DMPWebview(delegate: nil, appName: "test", appId: "test")
+        let oldID = webview.getWebViewId()
+        var failures = 0
+        webview.setLoadingStateObserver(ownerToken: UUID(), onFailure: { failures += 1 }) { _ in }
+        webview.poolState = .loading
+        webview.hideLoading()
+        webview.failPageLoad(webViewId: oldID)
+        XCTAssertEqual(failures, 0)
+        webview.regenerateWebViewId()
+        webview.setLoadingStateObserver(ownerToken: UUID(), onFailure: { failures += 1 }) { _ in }
+        webview.poolState = .loading
+        webview.failPageLoad(webViewId: oldID)
+        XCTAssertTrue(webview.isLoading)
+        webview.failPageLoad(webViewId: webview.getWebViewId())
+        webview.failPageLoad(webViewId: webview.getWebViewId())
+        XCTAssertEqual(failures, 1)
+        XCTAssertFalse(webview.isLoading)
+    }
+
     func testRepeatedSetupReplacesRatherThanDuplicatesCapsule() {
         let navigationController = UINavigationController()
         navigationController.loadViewIfNeeded()

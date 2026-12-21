@@ -68,6 +68,32 @@ afterEach(() => {
 })
 
 describe('slider wechat alignment', () => {
+	it('accepts numeric WXML strings without prop warnings and reports numbers', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		try {
+			const props = reactive({
+				min: '500', max: '2000', step: '100', value: '500', showValue: true, bindchange: 'changeHandler',
+			})
+			const { host } = mountComponent(Slider, props)
+			const track = mockTrackGeometry(host)
+			const text = host.querySelector('.dd-slider-value p')
+			expect(text.textContent).toBe('500')
+			track.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 80 }))
+			await nextTick()
+			expect(text.textContent).toBe('1700')
+			expect(sentEvents()[0].event.detail.value).toBe(1700)
+
+			Object.assign(props, { min: '-1', max: 1, step: '0.1', value: '0.32' })
+			await nextTick()
+			expect(text.textContent).toBe('0.3')
+			expect(sentEvents()).toHaveLength(1)
+			expect(warn.mock.calls.filter(([message]) => String(message).includes('Invalid prop'))).toEqual([])
+		}
+		finally {
+			warn.mockRestore()
+		}
+	})
+
 	it('reports events with the root element as currentTarget so the logic layer can resolve data-sid', async () => {
 		const { host } = mountComponent(Slider, {
 			id: 'my-slider',

@@ -201,5 +201,16 @@ function handleMouseUp(event) {
 			font-weight: 500;
 		}
 	}
+
+	&.dd-picker-region-column .dd-picker-column-item {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0 3px;
+		font-size: 14px;
+		line-height: 1;
+		overflow-wrap: anywhere;
+		overflow: hidden;
+	}
 }
 </style>

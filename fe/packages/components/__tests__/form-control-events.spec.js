@@ -185,13 +185,17 @@ describe('picker event currentTarget', () => {
 		expect(cancelEvent.detail).toEqual({})
 	})
 
-	it('reports the picker for an unsupported region selection', async () => {
-		await tap(mountPicker({ mode: 'region', binderror: 'onError' }))
+	it('reports the picker and matching region codes on confirmation', async () => {
+		const value = ['广东省', '广州市', '海珠区']
+		await tap(mountPicker({ mode: 'region', value, bindchange: 'onChange', binderror: 'onError' }))
+		await vi.dynamicImportSettled()
+		await tap(document.querySelector('.dd-picker-confirm'))
 
-		expect(sentEvent('onError')).toMatchObject({
+		expect(sentEvents('onError')).toEqual([])
+		expect(sentEvent('onChange')).toMatchObject({
 			target: pickerTarget,
 			currentTarget: pickerTarget,
-			detail: { errMsg: 'picker:fail region mode is not supported by the current container' },
+			detail: { value, code: ['440000', '440100', '440105'], postcode: '' },
 		})
 	})
 

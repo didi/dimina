@@ -2623,7 +2623,10 @@ class DiminaActivity : ComponentActivity() {
                         .clickable(onClick = onMoreClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Canvas(modifier = Modifier.size(width = 20.dp, height = 10.dp)) {
+                    Canvas(
+                        modifier = Modifier.size(width = 20.dp, height = 10.dp),
+                        contentDescription = stringResource(R.string.dimina_more_options),
+                    ) {
                         val centerY = size.height / 2
                         val gap = 7.2.dp.toPx()
                         val centerX = size.width / 2

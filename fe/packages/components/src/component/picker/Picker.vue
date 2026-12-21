@@ -6,6 +6,7 @@ import { triggerComponentEvent, triggerEvent, useInfo } from '@/common/events'
 import { attachTouchEvents } from '@/common/touchGestures'
 import { useTouchEvents } from '@/common/useTouchEvents'
 import PickerColumn from './PickerColumn.vue'
+import { useRegionPicker } from './region'
 
 const props = defineProps({
 	/**
@@ -70,32 +71,8 @@ const props = defineProps({
 			return ['year', 'month', 'day'].includes(value)
 		},
 	},
-	/**
-	 * 表示选择了 range 中的第几个（下标从 0 开始）
-	 */
 	value: {
 		type: [Number, String, Array],
-		default: (props) => {
-			switch (props.mode) {
-				case 'selector':
-					return 0
-				case 'multiSelector':
-					return []
-				case 'time': {
-					const now = new Date()
-					const hours = String(now.getHours()).padStart(2, '0')
-					const minutes = String(now.getMinutes()).padStart(2, '0')
-					return `${hours}:${minutes}`
-				}
-				case 'date': {
-					const now = new Date()
-					const year = now.getFullYear()
-					const month = String(now.getMonth() + 1).padStart(2, '0') // 月份是从0开始的，所以需要加1
-					const day = String(now.getDate()).padStart(2, '0') // getDate()返回的是1-31的数字
-					return `${year}-${month}-${day}`
-				}
-			}
-		},
 	},
 	customItem: {
 		type: String,
@@ -103,7 +80,7 @@ const props = defineProps({
 	},
 	level: {
 		type: String,
-		default: '',
+		default: 'region',
 	},
 	name: {
 		type: String,
@@ -114,10 +91,32 @@ const props = defineProps({
 })
 
 
-// 响应式数据
+function today() {
+	const now = new Date()
+	const month = String(now.getMonth() + 1).padStart(2, '0')
+	const day = String(now.getDate()).padStart(2, '0')
+	return `${now.getFullYear()}-${month}-${day}`
+}
+
+function defaultValue(mode) {
+	switch (mode) {
+		case 'selector': return 0
+		case 'multiSelector':
+		case 'region': return []
+		case 'date': return today()
+		case 'time': return ''
+	}
+}
+
 const showPicker = ref(false)
-const currentValue = ref(props.value)
-const tempValue = ref(props.value)
+const currentValue = ref()
+const tempValue = ref()
+
+// Vue 会缓存 prop 工厂的返回值，切换 mode 时需要重新选择默认值。
+watch([() => props.mode, () => props.value], ([mode, value]) => {
+	currentValue.value = value ?? defaultValue(mode)
+	tempValue.value = currentValue.value
+}, { deep: true, immediate: true })
 
 const dateTimeRange = computed(() => {
 	if (props.mode === 'time') {
@@ -160,26 +159,22 @@ function optionIndex(value, options) {
 	return Number.isInteger(index) ? Math.max(0, Math.min(index, options.length - 1)) : 0
 }
 
-watch([() => props.mode, () => props.value], ([, value]) => {
-	currentValue.value = value
-	tempValue.value = value
-}, { deep: true })
+watch([() => props.disabled, () => props.mode === 'region'], () => {
+	showPicker.value = false
+})
 
-watch(() => props.disabled || props.mode === 'region', unavailable => {
-	if (unavailable) showPicker.value = false
+const { region, changeRegion } = useRegionPicker(props, showPicker, tempValue, error => {
+	showPicker.value = false
+	triggerComponentEvent('error', {
+		info,
+		element: rootRef.value,
+		detail: { errMsg: `picker:fail loading region data: ${error.message}` },
+	})
 })
 
 // 点击触发选择器显示
 const handleTrigger = () => {
 	if (props.disabled) return
-	if (props.mode === 'region') {
-		triggerComponentEvent('error', {
-			info,
-			element: rootRef.value,
-			detail: { errMsg: 'picker:fail region mode is not supported by the current container' },
-		})
-		return
-	}
 	tempValue.value = currentValue.value
 	showPicker.value = true
 }
@@ -198,14 +193,16 @@ const handleCancel = () => {
 const info = useInfo()
 // 确认选择
 const handleConfirm = () => {
-	const value = selectedValue.value
+	const regionDetail = props.mode === 'region' ? region.value?.detail : undefined
+	if (props.mode === 'region' && !regionDetail) return
+	const value = regionDetail?.value ?? selectedValue.value
 	currentValue.value = value
 	collectFormValue?.(props.name, value)
 	showPicker.value = false
 	triggerComponentEvent('change', {
 		info,
 		element: rootRef.value,
-		detail: {
+		detail: regionDetail ?? {
 			value: props.mode === 'selector' ? String(value) : value,
 		},
 	})
@@ -282,7 +279,7 @@ function normalizeDate(value, isEnd = false) {
 function normalizePickerValue(value) {
 	if (props.mode !== 'date' && props.mode !== 'time') return value
 	const { start, end } = dateTimeRange.value
-	const normalized = props.mode === 'time' ? normalizeTime(value) : normalizeDate(value)
+	const normalized = props.mode === 'time' ? normalizeTime(value) : normalizeDate(value || today())
 	const selected = !normalized || normalized < start ? start : normalized > end ? end : normalized
 	if (props.mode === 'date') {
 		if (props.fields === 'year') return selected.slice(0, 4)
@@ -392,7 +389,7 @@ watch(popupRef, (element, _previous, onCleanup) => {
 					<div class="dd-picker-header">
 						<div ref="cancelRef" class="dd-picker-action dd-picker-cancel">取消</div>
 						<div class="dd-picker-title">{{ headerText || '' }}</div>
-						<div ref="confirmRef" class="dd-picker-action dd-picker-confirm">确定</div>
+						<div ref="confirmRef" class="dd-picker-action dd-picker-confirm" :aria-disabled="mode === 'region' && !region">确定</div>
 					</div>
 
 					<!-- 选择器内容 -->
@@ -417,6 +414,20 @@ watch(popupRef, (element, _previous, onCleanup) => {
 									@change="(_event, value) => handleColumnChange(index, value)"
 								/>
 							</div>
+						</template>
+
+						<template v-else-if="mode === 'region'">
+							<div v-if="region" class="dd-picker-columns">
+								<PickerColumn
+									v-for="(column, index) in region.columns"
+									:key="column.key"
+									class="dd-picker-region-column"
+									:options="column.options"
+									:value="column.index"
+									@change="(_event, value) => changeRegion(index, value)"
+								/>
+							</div>
+							<div v-else class="dd-picker-loading" role="status">加载中…</div>
 						</template>
 
 						<!-- 日期、时间选择器 -->
@@ -512,6 +523,16 @@ watch(popupRef, (element, _previous, onCleanup) => {
 .dd-picker-confirm {
 	color: #09bb07;
 	font-weight: 500;
+
+	&[aria-disabled='true'] {
+		opacity: 0.5;
+	}
+}
+
+.dd-picker-loading {
+	text-align: center;
+	line-height: 220px;
+	color: #999;
 }
 
 .dd-picker-title {

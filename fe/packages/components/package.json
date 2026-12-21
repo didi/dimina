@@ -37,6 +37,7 @@
 	},
 	"devDependencies": {
 		"@vitejs/plugin-vue": "^6.1.1",
+		"province-city-china": "9.0.0",
 		"unplugin-auto-import": "^21.1.0"
 	}
 }

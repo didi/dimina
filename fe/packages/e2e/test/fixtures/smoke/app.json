@@ -1,5 +1,5 @@
 {
-  "pages": ["pages/home/index", "pages/details/index", "pages/popup/index", "pages/charts/index", "pages/scroll/index", "pages/portal/index", "pages/drag/index"],
+  "pages": ["pages/home/index", "pages/details/index", "pages/popup/index", "pages/charts/index", "pages/scroll/index", "pages/portal/index", "pages/drag/index", "pages/uni-app/index", "pages/forms/index"],
   "window": {
     "navigationStyle": "custom"
   }

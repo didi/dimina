@@ -4,12 +4,14 @@ import android.app.Instrumentation
 import android.app.ActivityManager
 import android.content.Intent
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import com.didi.dimina.Dimina
+import com.didi.dimina.R
 import com.didi.dimina.api.ui.LoadingTestActivity
 import com.didi.dimina.bean.MiniProgram
 import com.didi.dimina.core.JsCore
@@ -41,6 +43,20 @@ class MiniProgramRestartTaskTest {
         }
         fail(message)
     }
+    private fun clickMenuItem(description: String) {
+        // Compose exposes virtual children which a text search on the host View can miss.
+        fun click(node: AccessibilityNodeInfo?): Boolean {
+            if (node == null) return false
+            if (node.contentDescription?.toString() == description) {
+                val button = generateSequence(node) { it.parent }.firstOrNull { it.isClickable }
+                return button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            }
+            return (0 until node.childCount).any { click(node.getChild(it)) }
+        }
+        val ui = instrumentation.uiAutomation
+        await("Missing clickable menu item: $description") { click(ui.rootInActiveWindow) }
+    }
+
     private fun current(): DiminaActivity? {
         var result: DiminaActivity? = null
         onMain {
@@ -86,7 +102,6 @@ class MiniProgramRestartTaskTest {
                   onHide(){__restartProbe.hides++}
                 })});
                 modDefine("pages/index/index",function(){
-                  globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};
                   // Like Taro, instances of this route share a reference to the current page.
                   let pageElement;
                   Page({
@@ -107,7 +122,7 @@ class MiniProgramRestartTaskTest {
                       pageElement?.setData({count:pageElement.data.count+1},()=>{__restartProbe.updates++});
                     }
                   });
-                });
+                },{path:"pages/index/index",usingComponents:{}});
             """.trimIndent(),
             "main/pages_index_index.js" to """modDefine("pages/index/index",function(){Module({path:"pages/index/index",id:"restart-test",usingComponents:{},render:()=>_createBlock(_resolveComponent("dd-view"),{},{default:_withCtx(()=>[_createTextVNode("$title")]),_:1})})});""",
             "main/app.css" to "", "main/pages_index_index.css" to "",
@@ -124,15 +139,15 @@ class MiniProgramRestartTaskTest {
             scenario.onActivity { host = it }
             val manager = context.getSystemService(ActivityManager::class.java)
             try {
-                val tasksBeforeLaunch = manager.appTasks.map { it.taskInfo.taskId }.toSet()
+                val tasksBeforeLaunch = manager.appTasks.map { it.taskInfo.taskIdCompat }.toSet()
                 var initialTaskId: Int? = null
                 onMain {
                     val path = "pages/index/index" + if (initialReLaunch) "?relaunch=1" else ""
                     sdk.startMiniProgram(host, MiniProgram(appId, name = title, path = path))
                     if (multiTask) {
                         initialTaskId = manager.appTasks.single {
-                            it.taskInfo.taskId !in tasksBeforeLaunch
-                        }.taskInfo.taskId
+                            it.taskInfo.taskIdCompat !in tasksBeforeLaunch
+                        }.taskInfo.taskIdCompat
                     }
                 }
                 await("Initial page did not load") {
@@ -152,11 +167,11 @@ class MiniProgramRestartTaskTest {
                 if (multiTask) {
                     assertEquals("First-load reLaunch must keep the initial task", initialTaskId, current()!!.taskId)
                     assertEquals(tasksBeforeLaunch + initialTaskId!!,
-                        manager.appTasks.map { it.taskInfo.taskId }.toSet())
+                        manager.appTasks.map { it.taskInfo.taskIdCompat }.toSet())
                 }
                 val taskId = current()!!.taskId
                 if (multiTask) assertNotEquals(host.taskId, taskId) else assertEquals(host.taskId, taskId)
-                val taskIds = manager.appTasks.map { it.taskInfo.taskId }.toSet()
+                val taskIds = manager.appTasks.map { it.taskInfo.taskIdCompat }.toSet()
                 // First replace a root, then replace a deeper stack, then repeat a root replacement.
                 repeat(3) { cycle ->
                     val oldRoot = current()!!
@@ -186,12 +201,8 @@ class MiniProgramRestartTaskTest {
                     instrumentation.addMonitor(monitor)
                     try {
                         if (cold) {
-                            // Invoke the exact entry used by the capsule's re-enter menu item.
-                            onMain {
-                                DiminaActivity::class.java.getDeclaredMethod("reenterMiniProgram").apply {
-                                    isAccessible = true
-                                }.invoke(old)
-                            }
+                            clickMenuItem(context.getString(R.string.dimina_more_options))
+                            clickMenuItem("重新进入小程序")
                         } else {
                             core.evaluate("wx.reLaunch({url:'/pages/index/index?probe=$newProbe'})")
                         }
@@ -205,9 +216,9 @@ class MiniProgramRestartTaskTest {
                     assertEquals("Start the replacement before finishing its source Activity", false, sourceWasFinishing)
                     assertEquals("Replacement must stay in the original task", taskId, current()!!.taskId)
                     assertEquals("Replacement must not leave duplicate recent tasks", taskIds,
-                        manager.appTasks.map { it.taskInfo.taskId }.toSet())
+                        manager.appTasks.map { it.taskInfo.taskIdCompat }.toSet())
                     assertEquals(1 + if (multiTask) 0 else 1,
-                        manager.appTasks.single { it.taskInfo.taskId == taskId }.taskInfo.numActivities)
+                        manager.appTasks.single { it.taskInfo.taskIdCompat == taskId }.taskInfo.numActivities)
                     if (cold) {
                         assertNotSame(core, MiniApp.getInstance().peekJsCore(appId))
                     } else {
