@@ -121,6 +121,29 @@ const tempValue = ref(props.value)
 // 多列选择器的列值缓存，使用对象存储避免数组响应式问题
 const columnValues = ref({})
 
+const dateTimeRange = computed(() => {
+	if (props.mode === 'time') {
+		const start = normalizeTime(props.start) ?? '00:00'
+		const end = normalizeTime(props.end) ?? '23:59'
+		return { start, end: end < start ? start : end }
+	}
+
+	const currentYear = new Date().getFullYear()
+	const start = normalizeDate(props.start)
+	const end = normalizeDate(props.end, true)
+	const min = start ?? `${currentYear - 10}-01-01`
+	const max = end ?? `${currentYear + 10}-12-31`
+	if (min <= max) return { start: min, end: max }
+
+	// 单侧边界超出默认年份时，另一侧至少覆盖该年中可选的日期。
+	if (!start) return { start: `${end.slice(0, 4)}-01-01`, end }
+	if (!end) return { start, end: `${start.slice(0, 4)}-12-31` }
+	return { start, end: start }
+})
+const dateTimeSeparator = computed(() => props.mode === 'time' ? ':' : '-')
+const selectedValue = computed(() => normalizePickerValue(tempValue.value))
+const selectedParts = computed(() => selectedValue.value.split(dateTimeSeparator.value))
+
 // 监听value变化
 watch(() => props.value, (newVal) => {
 	currentValue.value = newVal
@@ -185,24 +208,27 @@ const handleCancel = () => {
 const info = useInfo()
 // 确认选择
 const handleConfirm = () => {
-	currentValue.value = tempValue.value
-	collectFormValue?.(props.name, currentValue.value)
+	const value = selectedValue.value
+	currentValue.value = value
+	collectFormValue?.(props.name, value)
 	showPicker.value = false
 	triggerComponentEvent('change', {
 		info,
 		element: rootRef.value,
 		detail: {
-			value: props.mode === 'selector' ? String(tempValue.value) : tempValue.value,
+			value: props.mode === 'selector' ? String(value) : value,
 		},
 	})
 }
 
 const collectFormValue = inject('collectFormValue', undefined)
 const registerFormControl = inject('registerFormControl', undefined)
-watch(currentValue, value => collectFormValue?.(props.name, value), { deep: true, immediate: true })
+// 表单只读取已确认的值，范围变化时也要校正日期和时间，保留 reset 后的空值。
+const formValue = computed(() => currentValue.value === '' ? '' : normalizePickerValue(currentValue.value))
+watch(formValue, value => collectFormValue?.(props.name, value), { deep: true, immediate: true })
 const unregisterFormControl = registerFormControl?.({
 	getName: () => props.name,
-	getValue: () => currentValue.value,
+	getValue: () => formValue.value,
 	reset: () => {
 		currentValue.value = props.mode === 'selector' ? -1 : ''
 		tempValue.value = currentValue.value
@@ -252,54 +278,69 @@ const getDisplayRange = (range) => {
 	return range
 }
 
-// 获取时间选项
-const getTimeOptions = () => {
-	const hours = []
-	const minutes = []
-	
-	for (let i = 0; i < 24; i++) {
-		hours.push(String(i).padStart(2, '0'))
-	}
-	
-	for (let i = 0; i < 60; i++) {
-		minutes.push(String(i).padStart(2, '0'))
-	}
-	
-	return [hours, minutes]
+function normalizeTime(value) {
+	const match = /^([01]?\d|2[0-3]):([0-5]?\d)$/.exec(value)
+	if (!match) return
+	return `${match[1].padStart(2, '0')}:${match[2].padStart(2, '0')}`
 }
 
-// 获取日期选项
-const getDateOptions = () => {
-	const years = []
-	const months = []
-	const days = []
-	
-	const currentYear = new Date().getFullYear()
-	const startYear = props.start ? Number.parseInt(props.start.split('-')[0]) : currentYear - 10
-	const endYear = props.end ? Number.parseInt(props.end.split('-')[0]) : currentYear + 10
-	
-	for (let i = startYear; i <= endYear; i++) {
-		years.push(String(i))
-	}
-	
-	for (let i = 1; i <= 12; i++) {
-		months.push(String(i).padStart(2, '0'))
-	}
-	
-	for (let i = 1; i <= 31; i++) {
-		days.push(String(i).padStart(2, '0'))
-	}
-	
-	switch (props.fields) {
-		case 'year':
-			return [years]
-		case 'month':
-			return [years, months]
-		default:
-			return [years, months, days]
-	}
+function daysInMonth(year, month) {
+	return new Date(Date.UTC(year, month, 0)).getUTCDate()
 }
 
+// 先限制到当月的最后一天，避免 Date 将 2 月 31 日进位到 3 月。
+function normalizeDate(value, isEnd = false) {
+	const match = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(value)
+	if (!match) return
+	const [, year, rawMonth = isEnd ? 12 : 1, rawDay = isEnd ? 31 : 1] = match
+	const month = Math.max(1, Math.min(12, Number(rawMonth)))
+	const day = Math.max(1, Math.min(daysInMonth(year, month), Number(rawDay)))
+	return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+// 统一为 YYYY-MM-DD 或 HH:mm 后可以直接比较，先限制完整值，再按粒度截取。
+function normalizePickerValue(value) {
+	if (props.mode !== 'date' && props.mode !== 'time') return value
+	const { start, end } = dateTimeRange.value
+	const normalized = props.mode === 'time' ? normalizeTime(value) : normalizeDate(value)
+	const selected = !normalized || normalized < start ? start : normalized > end ? end : normalized
+	if (props.mode === 'date') {
+		if (props.fields === 'year') return selected.slice(0, 4)
+		if (props.fields === 'month') return selected.slice(0, 7)
+	}
+	return selected
+}
+
+function numberColumn(first, last, width = 2) {
+	return Array.from({ length: last - first + 1 }, (_, i) => String(first + i).padStart(width, '0'))
+}
+
+function getTimeOptions() {
+	const { start, end } = dateTimeRange.value
+	const [startHour, startMinute] = start.split(':').map(Number)
+	const [endHour, endMinute] = end.split(':').map(Number)
+	const hour = Number(selectedParts.value[0])
+	const first = hour === startHour ? startMinute : 0
+	const last = hour === endHour ? endMinute : 59
+	return [numberColumn(startHour, endHour), numberColumn(first, last)]
+}
+
+function getDateOptions() {
+	const { start, end } = dateTimeRange.value
+	const [year, month] = selectedParts.value.map(Number)
+	const [startYear, startMonth, startDay] = start.split('-').map(Number)
+	const [endYear, endMonth, endDay] = end.split('-').map(Number)
+	const columns = [numberColumn(startYear, endYear, 4)]
+	if (selectedParts.value.length >= 2) {
+		columns.push(numberColumn(year === startYear ? startMonth : 1, year === endYear ? endMonth : 12))
+	}
+	if (selectedParts.value.length === 3) {
+		const first = year === startYear && month === startMonth ? startDay : 1
+		const last = year === endYear && month === endMonth ? endDay : daysInMonth(year, month)
+		columns.push(numberColumn(first, last))
+	}
+	return columns
+}
 
 // 处理列变化（多列选择器）
 const handleColumnChange = (columnIndex, value) => {
@@ -332,56 +373,11 @@ const handleSingleChange = (_event, value) => {
 	}
 }
 
-// 获取时间值
-const getTimeValue = (index) => {
-	if (typeof tempValue.value === 'string' && tempValue.value.includes(':')) {
-		const parts = tempValue.value.split(':')
-		if (index === 0) return Number.parseInt(parts[0]) || 0
-		if (index === 1) return Number.parseInt(parts[1]) || 0
-	}
-	return 0
-}
-
-// 处理时间变化
-const handleTimeChange = (_event, index, value) => {
-	const parts = tempValue.value.split(':')
-	if (index === 0) {
-		parts[0] = displayOptions.value[0][value]
-	} else if (index === 1) {
-		parts[1] = displayOptions.value[1][value]
-	}
-	tempValue.value = parts.join(':')
-}
-
-// 获取日期值
-const getDateValue = (index) => {
-	if (typeof tempValue.value === 'string') {
-		const parts = tempValue.value.split('-')
-		if (index === 0 && parts[0]) return displayOptions.value[0].indexOf(parts[0])
-		if (index === 1 && parts[1]) return displayOptions.value[1].indexOf(parts[1])
-		if (index === 2 && parts[2]) return displayOptions.value[2].indexOf(parts[2])
-	}
-	return 0
-}
-
-// 处理日期变化
-const handleDateChange = (_event, index, value) => {
-	const parts = tempValue.value.split('-')
-	if (index === 0) {
-		parts[0] = displayOptions.value[0][value]
-	} else if (index === 1) {
-		parts[1] = displayOptions.value[1][value]
-	} else if (index === 2) {
-		parts[2] = displayOptions.value[2][value]
-	}
-	
-	if (props.fields === 'year') {
-		tempValue.value = parts[0]
-	} else if (props.fields === 'month') {
-		tempValue.value = `${parts[0]}-${parts[1]}`
-	} else {
-		tempValue.value = parts.join('-')
-	}
+// 受范围限制的列不一定从 0 开始，按当前选项将滚轮下标映射回实际值。
+const handleDateTimeChange = (index, value) => {
+	const parts = [...selectedParts.value]
+	parts[index] = displayOptions.value[index][value]
+	tempValue.value = parts.join(dateTimeSeparator.value)
 }
 
 const rootRef = ref(null)
@@ -452,28 +448,15 @@ watch(popupRef, (element, _previous, onCleanup) => {
 					</div>
 				</template>
 				
-				<!-- 时间选择器 -->
-				<template v-else-if="mode === 'time'">
+				<!-- 日期、时间选择器 -->
+				<template v-else-if="mode === 'date' || mode === 'time'">
 					<div class="dd-picker-columns">
 						<PickerColumn
 							v-for="(column, index) in displayOptions"
 							:key="index"
 							:options="column"
-							:value="getTimeValue(index)"
-							@change="(event, value) => handleTimeChange(event, index, value)"
-						/>
-					</div>
-				</template>
-				
-				<!-- 日期选择器 -->
-				<template v-else-if="mode === 'date'">
-					<div class="dd-picker-columns">
-						<PickerColumn
-							v-for="(column, index) in displayOptions"
-							:key="index"
-							:options="column"
-							:value="getDateValue(index)"
-							@change="(event, value) => handleDateChange(event, index, value)"
+							:value="column.indexOf(selectedParts[index])"
+							@change="(_event, value) => handleDateTimeChange(index, value)"
 						/>
 					</div>
 				</template>

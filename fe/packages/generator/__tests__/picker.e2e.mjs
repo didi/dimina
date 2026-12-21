@@ -26,10 +26,10 @@ try {
 		<picker id="multi" mode="multiSelector" range="{{columns}}" value="{{indices}}" bindchange="changed" bindcancel="cancelled">
 			<view id="multi-trigger" style="padding:20px;margin:12px">多列</view>
 		</picker>
-		<picker id="time" mode="time" value="09:30" bindchange="changed" bindcancel="cancelled">
+		<picker id="time" mode="time" value="{{time}}" start="09:01" end="21:01" bindchange="changed" bindcancel="cancelled">
 			<view id="time-trigger" style="padding:20px;margin:12px">时间</view>
 		</picker>
-		<picker id="date" mode="date" value="2000-01-01" start="1999-01-01" end="2001-12-31" bindchange="changed" bindcancel="cancelled">
+		<picker id="date" mode="date" value="{{date}}" start="1999-11-15" end="2001-02-12" bindchange="changed" bindcancel="cancelled">
 			<view id="date-trigger" style="padding:20px;margin:12px">日期</view>
 		</picker>
 	`)
@@ -58,7 +58,7 @@ try {
 				window.events=[];window.inputs=[];
 				window.__message={send:value=>events.push(value),invoke(){},on(){},off(){}};
 				for(const type of ['touchstart','touchend','click'])document.addEventListener(type,e=>inputs.push({type,target:e.target.className,detail:e.detail}),true);
-				window.state=Vue.reactive({options:['A','B','C'],selected:1,disabled:false,columns:[['A','B'],['C','D']],indices:[1,0]});
+				window.state=Vue.reactive({options:['A','B','C'],selected:1,disabled:false,columns:[['A','B'],['C','D']],indices:[1,0],date:'2000-01-01',time:'09:30'});
 				const app=Vue.createApp({setup(){Vue.provide('bridgeId','picker-browser');Vue.provide('path','index');Vue.provide('index',{id:'page-module'});return state},render:pageInfo.render});
 				Components(app);app.mount('#app');window.testApp=app;
 				</script>`)
@@ -103,7 +103,7 @@ try {
 		await activate('.dd-picker-confirm')
 		await assertClosed()
 		assert.equal((await eventsFor('changed')).length, 1)
-		assert.equal((await eventsFor('changed'))[0].detail.value, 1)
+		assert.equal((await eventsFor('changed'))[0].detail.value, '1')
 
 		await activate('#single-trigger')
 		await assertOpen()
@@ -123,6 +123,22 @@ try {
 			await activate('.dd-picker-confirm')
 			await assertClosed()
 			assert.deepEqual((await eventsFor('changed')).at(-1).detail.value, value)
+		}
+		for (const [mode, value, expected] of [
+			['date', '1999-10-31', '1999-11-15'],
+			['date', '2000-02-31', '2000-02-29'],
+			['date', '2001-02-28', '2001-02-12'],
+			['time', '09:00', '09:01'],
+			['time', '21:02', '21:01'],
+		]) {
+			await page.evaluate(async ([mode, value]) => { state[mode] = value; await Vue.nextTick() }, [mode, value])
+			await activate(`#${mode}-trigger`)
+			await assertOpen()
+			const selected = await page.locator('.dd-picker-column-item-selected').allTextContents()
+			assert.equal(selected.join(mode === 'time' ? ':' : '-'), expected)
+			await activate('.dd-picker-confirm')
+			await assertClosed()
+			assert.equal((await eventsFor('changed')).at(-1).detail.value, expected)
 		}
 		await page.evaluate(async () => { state.disabled = true; await Vue.nextTick() })
 		await activate('#single-trigger')

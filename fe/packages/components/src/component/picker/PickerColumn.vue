@@ -8,6 +8,7 @@
 			@touchstart="handleTouchStart"
 			@touchmove="handleTouchMove"
 			@touchend="handleTouchEnd"
+			@touchcancel="handleTouchCancel"
 			@mousedown="handleMouseDown"
 		>
 			<div
@@ -43,15 +44,10 @@ const currentY = ref(0)
 const isDragging = ref(false)
 const itemHeight = 44 // 每个选项的高度
 
-// 监听value变化
+// 选项范围变化时，同一个值在新列表里的下标也可能变化。
 watch(() => props.value, (newVal) => {
-	// 只有在不拖拽时才更新位置，避免与用户交互冲突
-	if (!isDragging.value) {
-		if (newVal !== currentIndex.value) {
-			currentIndex.value = newVal
-		}
-		updatePosition()
-	}
+	currentIndex.value = newVal
+	updatePosition()
 })
 
 // 监听options变化
@@ -72,9 +68,10 @@ onMounted(() => {
 const updatePosition = () => {
 	if (!columnRef.value) return
 	
-	const translateY = -currentIndex.value * itemHeight
+	const deltaY = isDragging.value ? currentY.value - startY.value : 0
+	const translateY = -currentIndex.value * itemHeight + deltaY
 	columnRef.value.style.transform = `translateY(${translateY}px)`
-	columnRef.value.style.transition = 'transform 0.3s ease'
+	if (!isDragging.value) columnRef.value.style.transition = 'transform 0.3s ease'
 }
 
 // 触摸开始
@@ -94,12 +91,7 @@ const handleTouchMove = (e) => {
 	
 	e.preventDefault()
 	currentY.value = e.touches[0].clientY
-	const deltaY = currentY.value - startY.value
-	const translateY = -currentIndex.value * itemHeight + deltaY
-	
-	if (columnRef.value) {
-		columnRef.value.style.transform = `translateY(${translateY}px)`
-	}
+	updatePosition()
 }
 
 // 触摸结束
@@ -122,6 +114,11 @@ const handleTouchEnd = (e) => {
 	updatePosition()
 }
 
+const handleTouchCancel = () => {
+	isDragging.value = false
+	updatePosition()
+}
+
 // 鼠标事件支持（桌面端）
 const handleMouseDown = (e) => {
 	isDragging.value = true
@@ -136,12 +133,7 @@ const handleMouseDown = (e) => {
 		if (!isDragging.value) return
 		
 		currentY.value = e.clientY
-		const deltaY = currentY.value - startY.value
-		const translateY = -currentIndex.value * itemHeight + deltaY
-		
-		if (columnRef.value) {
-			columnRef.value.style.transform = `translateY(${translateY}px)`
-		}
+		updatePosition()
 	}
 	
 	const handleMouseUp = (e) => {
