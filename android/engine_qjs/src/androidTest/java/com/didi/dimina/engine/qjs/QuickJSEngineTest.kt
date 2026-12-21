@@ -188,6 +188,41 @@ class QuickJSEngineTest {
     }
     
     @Test
+    fun initializationWaitsForDelayedWorker() {
+        // Simulate scheduling the JS thread later than the former 100 ms startup delay.
+        val initialized = jsEngine.initialize("difile://") { task ->
+            Thread {
+                Thread.sleep(250)
+                task.run()
+            }
+        }
+        assertTrue(initialized)
+        assertTrue(jsEngine.isInitialized())
+        assertEquals(7, jsEngine.evaluate("1 + 2 * 3").numberValue.toInt())
+    }
+
+    @Test
+    fun timedOutWorkerCannotReviveEngine() {
+        val release = CountDownLatch(1)
+        lateinit var worker: Thread
+        try {
+            assertFalse(jsEngine.initialize("difile://") { task ->
+                Thread {
+                    release.await()
+                    task.run()
+                }.also { worker = it }
+            })
+        } finally {
+            release.countDown()
+        }
+        worker.join(3000)
+        assertFalse("Late startup must release the native runtime", worker.isAlive)
+        assertFalse(jsEngine.isInitialized())
+        assertTrue(jsEngine.initialize())
+        assertTrue(jsEngine.evaluate("true").booleanValue)
+    }
+
+    @Test
     fun testSimpleJavaScriptExpression() {
         // Initialize the engine
         val initialized = jsEngine.initialize()

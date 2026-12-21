@@ -7,6 +7,7 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -37,7 +38,7 @@ class QuickJSEngine {
     /**
      * Flag to indicate if the engine is running
      */
-    private var isRunning = false
+    @Volatile private var isRunning = false
 
     /**
      * Handler for main thread callbacks
@@ -63,6 +64,8 @@ class QuickJSEngine {
     private var nativeLoopPtr: Long = 0
 
     companion object {
+        private const val STARTUP_TIMEOUT_SECONDS = 2L
+
         // Used to load the 'dimina' library on application startup.
         init {
             System.loadLibrary("dimina")
@@ -111,27 +114,38 @@ class QuickJSEngine {
      * @return true if initialization was successful, false otherwise
      */
     fun initialize(virtualFilePrefix: String = "difile://"): Boolean {
-        if (isRunning) {
+        return initialize(virtualFilePrefix, ThreadFactory { Thread(it, "JSThread-$instanceId") })
+    }
+
+    @JvmSynthetic
+    @Synchronized
+    internal fun initialize(virtualFilePrefix: String, threadFactory: ThreadFactory): Boolean {
+        if (jsThread?.isAlive == true) {
             Log.d(tag, "QuickJS engine already initialized (instance ID: $instanceId)")
             return false
         }
 
-        // Register this instance in the global map
-        engineInstances[instanceId] = this
-
-        // Create and start the JavaScript thread
-        jsThread = Thread({
+        // The caller installs service.js only if this method reports a ready runtime.
+        val ready = CountDownLatch(1)
+        var cancelled = false
+        val worker = threadFactory.newThread {
             Log.d(tag, "Starting JavaScript thread with libuv event loop for instance ID: $instanceId")
 
-            // Initialize the QuickJS engine on this thread
-            val initResult = nativeInitialize(instanceId, virtualFilePrefix)
-            if (!initResult) {
+            var initialized = false
+            try {
+                initialized = nativeInitialize(instanceId, virtualFilePrefix)
+            } finally {
+                synchronized(ready) {
+                    isRunning = initialized && !cancelled
+                    if (isRunning) engineInstances[instanceId] = this
+                    ready.countDown()
+                }
+            }
+            if (!initialized) {
                 Log.e(tag, "Failed to initialize QuickJS engine on JS thread (instance ID: $instanceId)")
-                engineInstances.remove(instanceId)
-                return@Thread
+                return@newThread
             }
 
-            isRunning = true
             Log.d(tag, "QuickJS engine with libuv initialized on dedicated thread (instance ID: $instanceId)")
 
             // Process tasks and run event loop
@@ -168,13 +182,22 @@ class QuickJSEngine {
             nativeLoopPtr = 0
             engineInstances.remove(instanceId)
             Log.d(tag, "JavaScript thread stopped (instance ID: $instanceId)")
-        }, "JSThread-$instanceId")
+        }
 
-        jsThread?.start()
-
-        // Wait for initialization to complete
-        Thread.sleep(100) // Give the thread time to initialize
-        return isRunning
+        jsThread = worker
+        worker.start()
+        try {
+            if (ready.await(STARTUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) return isRunning
+            Log.e(tag, "QuickJS initialization timed out (instance ID: $instanceId)")
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+        }
+        // A late native success must skip the event loop and clean up on its own thread.
+        synchronized(ready) {
+            cancelled = true
+            isRunning = false
+        }
+        return false
     }
 
     /**
@@ -312,6 +335,7 @@ class QuickJSEngine {
     /**
      * Release the QuickJS runtime and context
      */
+    @Synchronized
     fun destroy() {
         canvasBinaryPages.clear()
         Log.d(tag, "Destroying QuickJS engine (instance ID: $instanceId)")
@@ -328,9 +352,9 @@ class QuickJSEngine {
         // If the thread is still alive, interrupt it
         if (jsThread?.isAlive == true) {
             jsThread?.interrupt()
+        } else {
+            jsThread = null
         }
-
-        jsThread = null
 
         // Remove from instances map
         engineInstances.remove(instanceId)
