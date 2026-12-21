@@ -20,6 +20,7 @@ try {
 	await writeFile(resolve(project, 'project.config.json'), '{"appid":"picker-browser"}')
 	await writeFile(resolve(project, 'index.wxml'), `
 		<picker id="single" range="{{options}}" value="{{selected}}" disabled="{{disabled}}"
+			style="width:{{width}}px;transform:translateZ(0);overflow:hidden" data-meta="{{meta}}"
 			bindtap="opened" bindchange="changed" bindcancel="cancelled">
 			<view id="single-trigger" style="padding:20px;background:#e5edf5;margin:12px">选择</view>
 		</picker>
@@ -58,7 +59,7 @@ try {
 				window.events=[];window.inputs=[];
 				window.__message={send:value=>events.push(value),invoke(){},on(){},off(){}};
 				for(const type of ['touchstart','touchend','click'])document.addEventListener(type,e=>inputs.push({type,target:e.target.className,detail:e.detail}),true);
-				window.state=Vue.reactive({options:['A','B','C'],selected:1,disabled:false,columns:[['A','B'],['C','D']],indices:[1,0],date:'2000-01-01',time:'09:30',timeStart:'09:01',timeEnd:'21:01'});
+				window.state=Vue.reactive({options:['A','B','C'],selected:1,disabled:false,width:200,meta:{id:7},columns:[['A','B'],['C','D']],indices:[1,0],date:'2000-01-01',time:'09:30',timeStart:'09:01',timeEnd:'21:01'});
 				const app=Vue.createApp({setup(){Vue.provide('bridgeId','picker-browser');Vue.provide('path','index');Vue.provide('index',{id:'page-module'});return state},render:pageInfo.render});
 				Components(app);app.mount('#app');window.testApp=app;
 				</script>`)
@@ -75,6 +76,9 @@ try {
 		const page = await context.newPage()
 		const errors = []
 		page.on('pageerror', error => errors.push(error.message))
+		page.on('console', message => {
+			if (message.text().includes('Runtime directive used on component with non-element root node')) errors.push(message.text())
+		})
 		await page.goto(`${server.resolvedUrls.local[0]}picker-test`)
 		await page.locator('#single-trigger').waitFor()
 		const activate = async selector => {
@@ -91,11 +95,15 @@ try {
 		}
 		const assertClosed = () => page.locator('.dd-picker-overlay').waitFor({ state: 'detached' })
 
+		const pickerWidth = () => page.locator('#single').evaluate(el => el.offsetWidth)
+		assert.equal(await pickerWidth(), 200)
 		await activate('#single-trigger')
 		await assertOpen()
+		assert.deepEqual(await page.locator('.dd-picker-overlay').boundingBox(), { x: 0, y: 0, ...page.viewportSize() })
 		assert.equal((await eventsFor('cancelled')).length, 0)
 		assert.equal((await eventsFor('changed')).length, 0)
 		assert.equal((await eventsFor('opened')).length, 1)
+		assert.deepEqual((await eventsFor('opened'))[0].currentTarget.dataset.meta, { id: 7 })
 		if (touch) {
 			assert.ok(await page.evaluate(() => inputs.some(event => event.type === 'click' && event.target === 'dd-picker-overlay')),
 				'the browser must deliver the opening compatibility click to the new mask')
@@ -106,9 +114,16 @@ try {
 		assert.equal((await eventsFor('changed'))[0].detail.value, '1')
 
 		const selectedLabels = () => page.locator('.dd-picker-column-item-selected').allTextContents()
-		await page.evaluate(value => { state.selected = value }, (await eventsFor('changed'))[0].detail.value)
+		await page.evaluate(async value => {
+			state.selected = value
+			state.width = 240
+			state.meta = { id: 9 }
+			await Vue.nextTick()
+		}, (await eventsFor('changed'))[0].detail.value)
+		assert.equal(await pickerWidth(), 240)
 		await activate('#single-trigger')
 		await assertOpen()
+		assert.deepEqual((await eventsFor('opened'))[1].currentTarget.dataset.meta, { id: 9 })
 		assert.deepEqual(await selectedLabels(), ['B'])
 		await activate('.dd-picker-cancel')
 		await assertClosed()

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, provide, reactive } from 'vue'
 import Picker from '../src/component/picker/Picker.vue'
 
-let app, host
+let app, host, portal
 
 function fire(target, type, props = {}) {
 	const event = new Event(type, { bubbles: true, cancelable: true })
@@ -41,19 +41,23 @@ function compatibilityClick(target) {
 
 function mount(props = {}, registerFormControl) {
 	host = document.createElement('div')
+	const root = document.createElement('div')
+	portal = document.createElement('div')
+	host.append(root, portal)
 	document.body.append(host)
 	app = createApp({
 		setup() {
 			provide('bridgeId', 'picker-page')
 			provide('path', 'index')
 			provide('index', { id: 'page-module' })
+			provide('dimina-portal', { getTarget: () => portal })
 			if (registerFormControl) provide('registerFormControl', registerFormControl)
 			return () => h(Picker, {
 				range: ['A', 'B', 'C'], bindtap: 'onTap', bindcancel: 'onCancel', bindchange: 'onChange', ...props,
 			}, { default: () => h('span', { class: 'trigger' }, '选择') })
 		},
 	})
-	app.mount(host)
+	app.mount(root)
 	return host.querySelector('.trigger')
 }
 
@@ -168,8 +172,10 @@ describe('picker popup touch boundary', () => {
 		}
 		await touch(trigger)
 		const confirm = host.querySelector('.dd-picker-confirm')
+		expect(portal.contains(confirm)).toBe(true)
 		app.unmount()
 		app = null
+		expect(portal.childNodes).toHaveLength(0)
 		await touch(confirm)
 		expect(sent('onChange')).toHaveLength(3)
 	})

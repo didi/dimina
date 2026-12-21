@@ -79,6 +79,26 @@ test('root-portal inherits page typography and keeps app.wxss styles when toggle
 	})
 })
 
+test('picker keeps style and dataset on its trigger and opens outside a transformed page', async () => {
+	await withMiniProgram({
+		projectRoot,
+		pagePath: 'pages/portal/index',
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+	}, async ({ page, currentPage }) => {
+		const frame = currentPage()
+		const picker = frame.locator('#time-picker')
+		const viewport = page.viewportSize()
+		assert.equal(await picker.evaluate(el => el.offsetWidth), Math.floor(viewport.width * 300 / 750))
+		await picker.click()
+		const overlay = frame.locator('.dd-picker-overlay')
+		await overlay.waitFor()
+		assert.deepEqual(await overlay.boundingBox(), { x: 0, y: 0, ...viewport })
+		await frame.locator('.dd-picker-confirm').click()
+		await overlay.waitFor({ state: 'detached' })
+		await picker.filter({ hasText: 'Time start 09:30' }).waitFor()
+	})
+})
+
 test('scroll-into-view measures app.wxss layout before onReady and on later mounts (#453)', async () => {
 	await withMiniProgram({
 		projectRoot,

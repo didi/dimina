@@ -172,9 +172,9 @@ describe('picker event currentTarget', () => {
 	it('reports the picker for popup confirmation and cancellation', async () => {
 		const trigger = mountPicker({ range: ['a', 'b'], bindtap: 'onTap', bindchange: 'onChange', bindcancel: 'onCancel' })
 		await tap(trigger)
-		await tap(host.querySelector('.dd-picker-confirm'))
+		await tap(document.querySelector('.dd-picker-confirm'))
 		await tap(trigger)
-		await tap(host.querySelector('.dd-picker-cancel'))
+		await tap(document.querySelector('.dd-picker-cancel'))
 
 		expect(sentEvents('onTap')).toMatchObject([{ currentTarget: pickerTarget }, { currentTarget: pickerTarget }])
 		const changeEvent = sentEvent('onChange')
@@ -197,7 +197,7 @@ describe('picker event currentTarget', () => {
 
 	it.each(['touch', 'mouse'])('reports the picker for a %s column change', async (pointer) => {
 		await tap(mountPicker({ mode: 'multiSelector', range: [['a', 'b'], ['c', 'd']], bindcolumnchange: 'onColumn' }))
-		const column = host.querySelector('.dd-picker-column-content')
+		const column = document.querySelector('.dd-picker-column-content')
 		if (pointer === 'touch') {
 			fire(column, 'touchstart', { touches: [{ clientY: 60 }] })
 			fire(column, 'touchmove', { touches: [{ clientY: 16 }] })

@@ -359,6 +359,7 @@ function handleTap({ event }) {
 
 useTouchEvents(info, rootRef, { tapHandler: handleTap })
 
+const portal = inject('dimina-portal', null)
 const popupRef = ref(null)
 const cancelRef = ref(null)
 const confirmRef = ref(null)
@@ -382,57 +383,58 @@ watch(popupRef, (element, _previous, onCleanup) => {
 <template>
 	<div ref="rootRef" v-bind="$attrs" class="dd-picker">
 		<slot />
-	</div>
-	
-	<!-- 选择器弹窗 -->
-	<div v-if="showPicker" ref="popupRef" class="dd-picker-overlay" @click.stop>
-		<div class="dd-picker-container">
-			<!-- 标题栏 -->
-			<div class="dd-picker-header">
-				<div ref="cancelRef" class="dd-picker-action dd-picker-cancel">取消</div>
-				<div class="dd-picker-title">{{ headerText || '' }}</div>
-				<div ref="confirmRef" class="dd-picker-action dd-picker-confirm">确定</div>
-			</div>
-			
-			<!-- 选择器内容 -->
-			<div class="dd-picker-body">
-				<!-- 普通选择器 -->
-				<template v-if="mode === 'selector'">
-					<PickerColumn
-						:options="displayOptions"
-						:value="Number(selectedValue)"
-						@change="handleSingleChange"
-					/>
-				</template>
-				
-				<!-- 多列选择器 -->
-				<template v-else-if="mode === 'multiSelector'">
-					<div class="dd-picker-columns">
-						<PickerColumn
-							v-for="(column, index) in displayOptions"
-							:key="`column-${index}`"
-							:options="column"
-							:value="selectedValue[index]"
-							@change="(_event, value) => handleColumnChange(index, value)"
-						/>
+
+		<!-- 指令作用于唯一的触发区根节点，弹层移出其布局和手势范围。 -->
+		<Teleport v-if="showPicker" :to="portal?.getTarget() ?? 'body'">
+			<div ref="popupRef" class="dd-picker-overlay" @click.stop>
+				<div class="dd-picker-container">
+					<!-- 标题栏 -->
+					<div class="dd-picker-header">
+						<div ref="cancelRef" class="dd-picker-action dd-picker-cancel">取消</div>
+						<div class="dd-picker-title">{{ headerText || '' }}</div>
+						<div ref="confirmRef" class="dd-picker-action dd-picker-confirm">确定</div>
 					</div>
-				</template>
-				
-				<!-- 日期、时间选择器 -->
-				<template v-else-if="mode === 'date' || mode === 'time'">
-					<div :key="mode" class="dd-picker-columns">
-						<PickerColumn
-							v-for="(column, index) in displayOptions"
-							:key="index"
-							:options="column"
-							:value="column.indexOf(selectedParts[index])"
-							@change="(_event, value) => handleDateTimeChange(index, value)"
-						/>
+
+					<!-- 选择器内容 -->
+					<div class="dd-picker-body">
+						<!-- 普通选择器 -->
+						<template v-if="mode === 'selector'">
+							<PickerColumn
+								:options="displayOptions"
+								:value="Number(selectedValue)"
+								@change="handleSingleChange"
+							/>
+						</template>
+
+						<!-- 多列选择器 -->
+						<template v-else-if="mode === 'multiSelector'">
+							<div class="dd-picker-columns">
+								<PickerColumn
+									v-for="(column, index) in displayOptions"
+									:key="`column-${index}`"
+									:options="column"
+									:value="selectedValue[index]"
+									@change="(_event, value) => handleColumnChange(index, value)"
+								/>
+							</div>
+						</template>
+
+						<!-- 日期、时间选择器 -->
+						<template v-else-if="mode === 'date' || mode === 'time'">
+							<div :key="mode" class="dd-picker-columns">
+								<PickerColumn
+									v-for="(column, index) in displayOptions"
+									:key="index"
+									:options="column"
+									:value="column.indexOf(selectedParts[index])"
+									@change="(_event, value) => handleDateTimeChange(index, value)"
+								/>
+							</div>
+						</template>
 					</div>
-				</template>
-				
+				</div>
 			</div>
-		</div>
+		</Teleport>
 	</div>
 </template>
 

@@ -4,3 +4,7 @@
 		<view class="portal-dialog">hello</view>
 	</root-portal>
 </view>
+<picker id="time-picker" mode="time" value="09:30" style="width:300rpx"
+	data-field="{{field}}" bindtap="openPicker" bindchange="changeTime">
+	<view>Time {{openedField}} {{time}}</view>
+</picker>
