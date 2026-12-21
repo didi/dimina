@@ -1776,6 +1776,20 @@ class DiminaActivity : ComponentActivity() {
         pageLoadFailed.value = false
     }
 
+    internal fun onWebViewCreationFailed() {
+        if (destroyedByHost || pageResourcesReleased || isFinishing || isDestroyed) return
+        // The first WebView can fail while initialize() is still reading the page config.
+        // Don't queue a bridge or switch to a tab container after the failure.
+        initializationJob?.cancel()
+        webViewReadyCallbacks.clear()
+        tabPageStates[selectedTabIndex.intValue]?.webViewReadyCallbacks?.clear()
+        RuntimeDiagnostics.launch(
+            "launch-failed", miniProgram.appId, currentPagePath.value.ifEmpty { miniProgram.path },
+            failure = "webview-creation",
+        )
+        onPageLoadFailed()
+    }
+
     internal fun onPageLoadFailed() {
         if (pageResourcesReleased || isFinishing || isDestroyed) return
         isLoading.value = false
@@ -2185,14 +2199,19 @@ class DiminaActivity : ComponentActivity() {
         val returnTask = returnTasks[miniProgram.appId] ?: return
         if (returnTask == taskId) return
         getSystemService(ActivityManager::class.java).appTasks
-            .firstOrNull { it.taskInfo.taskId == returnTask }?.moveToFront()
+            .firstOrNull { it.taskInfo.taskIdCompat == returnTask }?.moveToFront()
     }
 
     private fun closeMiniProgram() {
         activityRegistry.closeAll(miniProgram.appId) { activity ->
             // 退出对齐微信的「小程序切入后台」：只派发 App.onHide，整栈页面都不收 onUnload。
             activity.pageStateTeardownReason = PageStateTeardown.EXIT
-            activity.finish()
+            // An empty task in Recents would let the next launch restore the failed entry.
+            if (activity.pageLoadFailed.value && activity.isTaskRoot) {
+                activity.finishAndRemoveTask()
+            } else {
+                activity.finish()
+            }
         }
     }
 
@@ -2872,6 +2891,11 @@ class DiminaActivity : ComponentActivity() {
         /** Move the entire task to the front; CLEAR_TOP would discard the retained page stack. */
         internal fun resumeRetainedMiniProgram(context: Context, appId: String): Boolean {
             val activity = findLiveActivity(appId)
+            // Moving an already visible failure dialog to the front can put the launcher
+            // behind it on Android 9. Keep the original path back to the host.
+            if (activity?.pageLoadFailed?.value == true &&
+                activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
+            ) return true
             if (!Dimina.getInstance().isMultiTaskEnabled()) {
                 // A shared host task cannot be selected by moving the whole task forward.
                 return context === activity
@@ -2880,7 +2904,7 @@ class DiminaActivity : ComponentActivity() {
             val tasks = manager.appTasks
             val task = MiniProgramTaskLookup.find(
                 tasks, activity?.taskId, appId,
-                taskId = { it.taskInfo.taskId },
+                taskId = { it.taskInfo.taskIdCompat },
                 rootAppId = { task ->
                     val intent = task.taskInfo.baseIntent
                     if (intent.component?.className == DiminaActivity::class.java.name) {

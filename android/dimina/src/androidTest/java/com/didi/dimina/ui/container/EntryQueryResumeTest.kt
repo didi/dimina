@@ -104,23 +104,42 @@ class EntryQueryResumeTest {
         checkFailedEntry("render-resources", renderStartup = "throw new Error('private fixture error');")
     }
 
-    private fun checkFailedEntry(failure: String, pageStartup: String = "", renderStartup: String = "") {
+    @Test fun repeatedLaunchWhileFailureIsVisibleStillReturnsToHost() {
+        checkFailedEntry(
+            "service-resources",
+            pageStartup = "throw new Error('private fixture error');",
+            repeatLaunch = true,
+        )
+    }
+
+    private fun checkFailedEntry(
+        failure: String,
+        pageStartup: String = "",
+        renderStartup: String = "",
+        repeatLaunch: Boolean = false,
+    ) {
         val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().build())
         installProgram(sdk, pageStartup = pageStartup, renderStartup = renderStartup)
         val ui = instrumentation.uiAutomation
         ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
             try {
                 sdk.setDiagnosticsEnabled(true)
-                scenario.onActivity { sdk.startMiniProgram(it, MiniProgram(appId, name = title, path = "pages/index/index")) }
+                val program = MiniProgram(appId, name = title, path = "pages/index/index")
+                lateinit var host: LoadingTestActivity
+                scenario.onActivity {
+                    host = it
+                    sdk.startMiniProgram(it, program)
+                }
                 val failed = context.getString(R.string.dimina_page_load_failed)
                 await("Failed module left the launch overlay visible") {
                     containsText(ui.rootInActiveWindow, failed)
                 }
                 assertFalse(containsText(ui.rootInActiveWindow, "private fixture error"))
-                fun loadEvents(): List<JSONObject> {
+                fun diagnostics(): List<JSONObject> {
                     val events = JSONObject(sdk.getDiagnosticsJSON()!!).getJSONArray("events")
-                    return (0 until events.length()).map { events.getJSONObject(it) }.filter { it.has("resourceLoadId") }
+                    return List(events.length()) { events.getJSONObject(it) }
                 }
+                fun loadEvents() = diagnostics().filter { it.has("resourceLoadId") }
                 val failedLoad = loadEvents().single { it.getString("phase") == "launch-failed" }
                 assertEquals(failure, failedLoad.getString("failure"))
                 // A delayed acknowledgement must not turn a failed load into a ready page.
@@ -133,9 +152,25 @@ class EntryQueryResumeTest {
                     })()
                 """.trimIndent())
                 assertEquals("launch-failed", loadEvents().last().getString("phase"))
+                val manager = context.getSystemService(ActivityManager::class.java)
+                val failedTaskId = if (sdk.isMultiTaskEnabled()) {
+                    manager.appTasks.map { it.taskInfo }.single {
+                        it.baseIntent.data?.lastPathSegment == appId && it.numActivities > 0
+                    }.taskIdCompat
+                } else null
+                if (repeatLaunch) {
+                    onMain { sdk.startMiniProgram(host, program) }
+                    assertTrue(diagnostics().any { it.optString("phase") == "launch-resumed" })
+                }
                 assertTrue(clickTask(ui.rootInActiveWindow, context.getString(R.string.dimina_close_program)))
                 await("Closing a failed startup should reveal the host") {
                     scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED
+                }
+                if (failedTaskId != null) {
+                    assertFalse(
+                        "The next launch could restore the failed entry",
+                        manager.appTasks.any { it.taskInfo.taskIdCompat == failedTaskId },
+                    )
                 }
             } finally {
                 sdk.setDiagnosticsEnabled(false)
@@ -432,7 +467,7 @@ class EntryQueryResumeTest {
                     }
                     val tasks = context.getSystemService(ActivityManager::class.java).appTasks
                         .filter { it.taskInfo.baseIntent.data?.lastPathSegment == appId }
-                    assertEquals(1, tasks.size); assertEquals(taskId, tasks.single().taskInfo.taskId)
+                    assertEquals(1, tasks.size); assertEquals(taskId, tasks.single().taskInfo.taskIdCompat)
                     android.util.Log.i("EntryQueryResumeTest", "cycle=$index taskId=$taskId state=$snapshot")
                 }
             } finally {

@@ -1,12 +1,18 @@
 package com.didi.dimina.ui.view
 
+import android.view.Gravity
+import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -14,9 +20,11 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.didi.dimina.R
 import com.didi.dimina.common.JavaScriptUtils
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.core.CanvasBinaryChannel
+import com.didi.dimina.ui.container.DiminaActivity
 import org.json.JSONObject
 
 /**
@@ -66,8 +74,15 @@ fun DiminaWebView(
     onNativeOverlayReady: (overlay: FrameLayout) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val container = LocalActivity.current as? DiminaActivity
     val webViewIdentifier = remember { identifier ?: "webview_${System.currentTimeMillis()}" }
     val webViewReference = remember(webViewIdentifier) { WebViewReference() }
+    val creationFailed = remember(webViewIdentifier) { mutableStateOf(false) }
+
+    // Only the visible page should dismiss the launch overlay and show the failure dialog.
+    if (creationFailed.value && isPageActive && container != null) {
+        LaunchedEffect(container) { container.onWebViewCreationFailed() }
+    }
 
     // 初始化缓存管理器
     remember {
@@ -80,8 +95,9 @@ fun DiminaWebView(
     // 生命周期管理
     DisposableEffect(webViewIdentifier) {
         onDispose {
-            if (enableCache) {
-                releaseWebViewToCache(webViewIdentifier, webViewReference.value)
+            val webView = webViewReference.value
+            if (enableCache && webView != null) {
+                releaseWebViewToCache(webViewIdentifier, webView)
                 webViewReference.value = null
                 LogUtils.d(TAG, "WebView released on dispose: $webViewIdentifier")
             }
@@ -104,16 +120,26 @@ fun DiminaWebView(
             }
         )
 
-        AndroidView(
+        AndroidView<View>(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
-                if (enableCache) {
-                    // 使用缓存管理器获取WebView实例
-                    WebViewCacheManager.getWebView(context, onPageCompleted, webViewIdentifier, appId)
-                } else {
-                    // 传统方式创建WebView（使用WebViewCacheManager中的统一配置）
-                    createWebView(context, onPageCompleted, appId)
-                }.apply {
+                val webView = try {
+                    if (enableCache) {
+                        WebViewCacheManager.getWebView(context, onPageCompleted, webViewIdentifier, appId)
+                    } else {
+                        createWebView(context, onPageCompleted, appId)
+                    }
+                } catch (e: RuntimeException) {
+                    // WebViewFactory can fail while redirecting system resources. A second
+                    // WebView would need the same provider, so keep the fallback native.
+                    LogUtils.e(TAG, "Failed to create WebView: $webViewIdentifier", e)
+                    creationFailed.value = true
+                    return@AndroidView if (container != null) View(context) else TextView(context).apply {
+                        gravity = Gravity.CENTER
+                        setText(R.string.dimina_page_load_failed)
+                    }
+                }
+                webView.apply {
                     (this as? MiniProgramWebView)?.isPageActive = isPageActive
                     applyMiniProgramWindowInsetsPolicy()
                     webViewReference.value = this
