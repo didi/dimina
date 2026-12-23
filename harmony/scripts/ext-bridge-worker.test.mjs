@@ -29,6 +29,7 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
   const workerCalls = []
   const nativeCalls = []
   const extensionCalls = []
+  const cancellations = []
   const callbacks = []
   const requestModule = {
     request(params) { workerCalls.push(structuredClone(params.toJSON())); return 'worker' },
@@ -57,6 +58,7 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
     delete data.toJSON()._verified
     extensionCalls.push({ event, data: structuredClone(data.toJSON()), name })
     callback.onSuccess(new DMPMap({ ok: true }))
+    if (event === 'onStatusChange') return () => cancellations.push(event)
   }]))
   const app = {
     appIndex: 7,
@@ -120,13 +122,27 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
   const run = (name, params, extBridge, target = 'container') => invoke(1, 0, JSON.stringify({
     type: 'invokeAPI', target, body: { name, params, extBridge, bridgeId: 1 },
   }))
-  return { run, workerCalls, nativeCalls, extensionCalls, callbacks }
+  return { run, workerCalls, nativeCalls, extensionCalls, callbacks, cancellations }
 }
 
 const extension = {
   module: 'TestDeviceModule', data: { from: 'mini-program' }, success: 'success', fail: 'fail', complete: 'complete',
 }
 const nativeAliases = ['DMPContainerBridgesModule', 'DMServiceBridgeModule', 'DMWebViewBridgeModule']
+
+test('cancels extension subscriptions by evtId without registering another listener', async () => {
+  const { run, callbacks, cancellations, extensionCalls } = await bridgeFixture()
+  const evtId = 'TestDeviceModule_onStatusChange'
+  run(evtId, { evtId, success: 'ext:1' })
+  run(evtId, { evtId })
+  run(evtId, { evtId })
+  assert.deepEqual(cancellations, ['onStatusChange'])
+  run(evtId, { evtId, success: 'ext:2' })
+  run(evtId, { evtId })
+  assert.deepEqual(callbacks, ['ext:1', 'ext:2'])
+  assert.deepEqual(cancellations, ['onStatusChange', 'onStatusChange'])
+  assert.equal(extensionCalls.length, 2)
+})
 
 test('forwards explicit extension events past a matching Worker API and returns host callbacks', async () => {
   const { run, workerCalls, extensionCalls, callbacks } = await bridgeFixture()

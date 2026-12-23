@@ -16,7 +16,7 @@ Dimina 编译器支持在 `app.json` 中配置全局 `usingComponents`。全局�
   "usingComponents": {
     "global-button": "./components/global-button/index",
     "global-header": "./components/global-header/index",
-    "vant-button": "vant-weapp/button"
+    "van-tag": "@vant/weapp/tag/index"
   }
 }
 ```
@@ -53,13 +53,13 @@ Dimina 编译器支持在 `app.json` 中配置全局 `usingComponents`。全局�
 
 ### 4. npm 组件支持
 
-支持在全局配置中使用 npm 组件：
+按 [npm 组件接入步骤](./npm-support.md) 安装 `@vant/weapp` 并生成 `miniprogram_npm/` 后，可在 `app.json` 中全局声明组件。
 
 ```json
 {
   "usingComponents": {
-    "vant-button": "vant-weapp/button",
-    "vant-cell": "vant-weapp/cell"
+    "van-tag": "@vant/weapp/tag/index",
+    "van-cell": "@vant/weapp/cell/index"
   }
 }
 ```

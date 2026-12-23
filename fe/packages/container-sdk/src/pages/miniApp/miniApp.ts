@@ -4235,7 +4235,7 @@ export class MiniApp {
 	 * service 侧 extBridge/extOnBridge/extOffBridge 的 invokeAPI 名称规则：
 	 *   extBridge   → name = event,              extBridge = true, params = { module, data, success, fail, complete }
 	 *   extOnBridge → name = `${module}_${event}`, params = { success(callBack), evtId }
-	 *   extOffBridge→ name = `${module}_${event}`, params = { success(undefined), evtId }
+	 *   extOffBridge→ name = `${module}_${event}`, params = { evtId }
 	 *
 	 * 区分方式：
 	 *   - extBridge：显式标记为 true，旧消息通过 params.module 识别
@@ -4293,9 +4293,7 @@ export class MiniApp {
 	}
 
 	/**
-	 * 对应 service 侧 extOnBridge：
-	 * invokeAPI(`${module}_${event}`, { evtId, keep:true, success:callBack })
-	 * → container: name=`${module}_${event}`, params={ success, evtId }
+	 * 同一模块和事件共享订阅键，每次注册有独立的 success 回调 ID。
 	 */
 	_extOnBridgeCall(eventKey: string, params: ExtCallParams): void {
 		const { success } = params
@@ -4309,9 +4307,7 @@ export class MiniApp {
 
 		const handler = this.parent?.appManager?.getExtModule(module)
 
-		// 若已有相同订阅，先清理旧的
-		const prev = this._extSubscriptions.get(eventKey)
-		prev?.()
+		this._extOffBridgeCall(eventKey)
 
 		try {
 			const unsubscribe = handler?.({
@@ -4328,16 +4324,15 @@ export class MiniApp {
 		}
 	}
 
-	/**
-	 * 对应 service 侧 extOffBridge：
-	 * invokeAPI(`${module}_${event}`, { success:undefined })
-	 * → container: name=`${module}_${event}`, params={ success:undefined }
-	 */
 	_extOffBridgeCall(eventKey: string): void {
 		const unsubscribe = this._extSubscriptions.get(eventKey)
-		if (unsubscribe) {
-			unsubscribe()
-			this._extSubscriptions.delete(eventKey)
+		// 先移除记录，宿主清理函数重入或抛错时也只执行一次。
+		this._extSubscriptions.delete(eventKey)
+		try {
+			unsubscribe?.()
+		}
+		catch (error) {
+			console.error(`[container] extOffBridge:fail ${getErrorMessage(error)}`)
 		}
 	}
 }

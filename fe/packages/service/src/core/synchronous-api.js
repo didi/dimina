@@ -7,6 +7,8 @@ export function invokeSynchronousAPI(msg) {
 		return { handled: false }
 	}
 	const { name, params } = msg.body ?? {}
+	// An extension event such as UserModule_onSync is always dispatched to its host module.
+	if (params?.evtId === name && msg.body?.extBridge === undefined) return { handled: false }
 	if (!(name?.endsWith('Sync') || name === 'canIUse' || /^(?:(UDP|TCP)Socket\.|(on|off)(Bluetooth|BLE))/.test(name))) {
 		return { handled: false }
 	}

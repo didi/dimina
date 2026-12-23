@@ -66,12 +66,12 @@ class ExtOnBridgeCallback extends DMPExtCallback {
  *
  * extOnBridge 调用链：
  *   extOnBridge({ module, event, callBack })
- *   → invokeAPI(name=`${module}_${event}`, params={ evtId, keep, success })
+ *   → invokeAPI(name=`${module}_${event}`, params={ evtId, success })
  *   → DMPBridges 解析前缀 → handleExtOnBridge
  *
  * extOffBridge 调用链：
  *   extOffBridge({ module, event })
- *   → invokeAPI(name=`${module}_${event}`, params={})
+ *   → invokeAPI(name=`${module}_${event}`, params={ evtId })
  *   → DMPBridges 解析前缀 → handleExtOffBridge
  */
 export class DMPContainerBridgesModuleExt extends DMPContainerBridgesModule {
@@ -134,7 +134,7 @@ export class DMPContainerBridgesModuleExt extends DMPContainerBridgesModule {
    * 处理 extOnBridge 持续订阅。
    *
    * @param subKey     `${module}_${event}` 格式的订阅 key
-   * @param data       params（含 evtId、keep 等）
+   * @param data       params（含 evtId 和 success 回调 ID）
    * @param callback   框架回调（每次事件推送均触发 success）
    * @param moduleName 宿主模块名
    * @param realEvent  真实事件名

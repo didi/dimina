@@ -30,11 +30,10 @@ npm install @dimina/compiler --save-dev
 
 ### 使用 npx 执行
 
-如果您不想全局安装，也可以使用 npx 直接执行：
+在包含 `app.json` 和 `project.config.json` 的源码目录中，使用 npx 直接编译，无需全局安装。
 
 ```sh
-# 使用 npx 执行编译命令
-npx @dimina/compiler build [选项]
+npx @dimina/compiler build -c . -s ./dist
 ```
 
 对于项目中已安装的情况，可以在 package.json 的 scripts 中添加：
@@ -225,17 +224,16 @@ await build(targetPath, workPath, true, {
 
 #### npm 组件使用示例
 
+安装 `@vant/weapp` 并按 [npm 组件接入步骤](https://didi.github.io/dimina/docs.html?doc=compiler-npm) 生成 `miniprogram_npm/` 后，在 `pages/index/index.json` 中声明组件。
+
 ```json
-// pages/index/index.json
 {
   "usingComponents": {
-    "lib-button": "lib-weapp/button",
-    "custom-component": "./components/custom"
+    "van-tag": "@vant/weapp/tag/index",
+    "van-cell": "@vant/weapp/cell/index"
   }
 }
 ```
-
-详细使用说明请参考：[npm 支持文档](https://didi.github.io/dimina/docs.html?doc=compiler-npm)
 
 ### 编译产物目录结构
 

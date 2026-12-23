@@ -113,7 +113,7 @@ SDK 自动监听 `UIApplication.didReceiveMemoryWarningNotification`。宿主可
 ### Harmony
 
 ```typescript
-import { DMPAppManager, DMPRetentionPolicy } from 'dimina'
+import { DMPAppManager, DMPRetentionPolicy } from '@didi-dimina/dimina'
 
 DMPAppManager.sharedInstance().configureRetention(new DMPRetentionPolicy(3, 300000))
 ```

@@ -36,7 +36,7 @@ pnpm dev
 
 ## 开发者接入
 
-`@dimina/generator` 是仓库中的独立工作区包。模型接入通过 `provider.generate(request)` 完成：
+`@dimina/generator` 尚未发布到 npm。以下示例在本仓库的 `fe/` 工作区中运行，使用它的子包需将 `"@dimina/generator": "workspace:^"` 加入 `dependencies`。模型接入通过 `provider.generate(request)` 完成。
 
 ```js
 import {

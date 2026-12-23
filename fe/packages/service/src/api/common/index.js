@@ -323,6 +323,12 @@ export function invokeExtBridgeAPI(name, data) {
 	return invoke(name, data, 'container', true, true)
 }
 
+// 订阅和取消都要保留 evtId。宿主按 success 是否存在区分两者，取消时不能生成 Promise 回调。
+export function invokeExtSubscription(name, success) {
+	const params = success ? { evtId: name, success } : { evtId: name }
+	return invokeMessage(name, params, 'container', false)
+}
+
 // SocketTask 的实例方法在微信中固定返回 void，不能因为调用方没传 success/fail 就走
 // 通用 API 的 Promise 分支。这个入口只给这类 callback-only API 的内部实现使用。
 export function invokeAPIWithoutPromise(name, data, target = 'container') {

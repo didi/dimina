@@ -18,7 +18,13 @@ describe('desktop Worker synchronous API transport', () => {
 		expect(invokeSynchronousAPI({ ...message, body: { name: 'getStorage' } })).toEqual({ handled: false })
 	})
 
-	it.each(['getStorageSync', 'canIUse', 'UDPSocket.send'])('keeps extension event %s off desktop sync', (name) => {
+	it.each([
+		...['getStorageSync', 'canIUse', 'UDPSocket.send'].map(name => ({
+			name, extBridge: true, params: { module: 'TestStorageModule', data: {} },
+		})),
+		{ name: 'UserModule_onSync', params: { evtId: 'UserModule_onSync', success: 'ext:1' } },
+		{ name: 'UserModule_onSync', params: { evtId: 'UserModule_onSync' } },
+	])('keeps extension event $name with $params off desktop sync', (body) => {
 		configure()
 		const xhr = vi.fn(class {
 			status = 200
@@ -28,10 +34,7 @@ describe('desktop Worker synchronous API transport', () => {
 			send() {}
 		})
 		vi.stubGlobal('XMLHttpRequest', xhr)
-		expect(invokeSynchronousAPI({
-			...message,
-			body: { name, extBridge: true, params: { module: 'TestStorageModule', data: {} } },
-		})).toEqual({ handled: false })
+		expect(invokeSynchronousAPI({ ...message, body })).toEqual({ handled: false })
 		expect(xhr).not.toHaveBeenCalled()
 	})
 

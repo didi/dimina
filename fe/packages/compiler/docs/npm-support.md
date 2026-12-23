@@ -13,114 +13,99 @@ DMCC 可以解析和编译已经生成到 `miniprogram_npm` 目录中的小程�
 
 ### 1. 安装 npm 包
 
-在小程序项目根目录或子目录中安装所需的 npm 包：
+以下示例使用 Node.js 22.22.3 或更高版本。所有命令都在小程序源码目录执行，目录中应有 `app.json` 和声明了 `appid` 的 `project.config.json`。如果还没有 `package.json`，先执行 `npm init -y`。
 
-```bash
-npm install your-miniprogram-component
+```sh
+npm install @vant/weapp
 ```
 
 ### 2. 构建 npm
 
-使用 `miniprogram-ci` 构建 npm 依赖。
+`npm install` 将依赖安装到 `node_modules/`。DMCC 从 `miniprogram_npm/` 读取组件，首次安装或更新依赖后，请用以下任一方式生成该目录。
 
-```bash
-npx miniprogram-ci build-npm --project-path ./
+- **微信开发者工具**　打开小程序项目，选择「工具 → 构建 npm」。
+- **命令行**　安装构建工具，在 `package.json` 同级新建 `pack-npm.mjs`，然后运行脚本。
+
+```sh
+npm install --save-dev miniprogram-ci@2.1.31
 ```
 
-构建完成后会生成 `miniprogram_npm` 目录。
+```js
+import path from 'node:path'
+import ci from 'miniprogram-ci'
+
+const result = await ci.packNpmManually({
+  packageJsonPath: path.join(import.meta.dirname, 'package.json'),
+  miniprogramNpmDistDir: import.meta.dirname,
+})
+console.log(result)
+```
+
+```sh
+node pack-npm.mjs
+```
+
+构建后，确认 `miniprogram_npm/@vant/weapp/tag/index.json` 和 `miniprogram_npm/@vant/weapp/cell/index.json` 已生成。
 
 ### 3. 在页面中使用组件
 
-在页面的 `.json` 配置文件中引用 npm 组件：
+在 `pages/index/index.json` 的 `usingComponents` 中声明组件。路径保留 `@vant/weapp` 包名，省略 `miniprogram_npm/` 前缀和文件扩展名。
 
 ```json
 {
   "usingComponents": {
-    "my-component": "your-miniprogram-component",
-    "other-component": "your-miniprogram-component/other"
+    "van-tag": "@vant/weapp/tag/index",
+    "van-cell": "@vant/weapp/cell/index"
   }
 }
+```
+
+在 `pages/index/index.wxml` 中使用对应的标签。
+
+```xml
+<view>
+  <van-tag type="success">已支付</van-tag>
+  <van-cell title="配送方式" value="快递" />
+</view>
 ```
 
 ### 4. 编译项目
 
-运行 DMCC 编译器，它会处理已经构建到 `miniprogram_npm` 的组件：
-
 ```sh
-dmcc build -c ./miniprogram -s ./dist
+npx @dimina/compiler build -c . -s ./dist
 ```
+
+编译成功后，打开 `dist/<appId>/main/app-config.json`。示例页面的 `modules["pages/index/index"].usingComponents` 中，`van-tag` 应指向 `/miniprogram_npm/@vant/weapp/tag/index`，`van-cell` 应指向 `/miniprogram_npm/@vant/weapp/cell/index`。
 
 ## 组件寻址规则
 
-编译器按照以下顺序查找组件：
+以 `./` 或 `../` 开头的路径相对于声明组件的文件解析，以 `/` 开头的路径相对于小程序源码根目录解析。对于 npm 组件，DMCC 从声明所在目录逐级向上查找，直到源码根目录。
 
-1. **相对路径组件**（如 `./components/button`）
-2. **绝对路径组件**（如 `/components/button`）
-3. **npm 包组件**（按微信小程序寻址顺序）
+例如，`pages/index/index.json` 中的 `@vant/weapp/tag/index` 会按以下顺序查找。
 
-### npm 组件寻址顺序
-
-对于 npm 组件 `"a"`，编译器会按以下顺序查找：
-
-```
-[
-  // 当前页面目录下的 miniprogram_npm
-  "pages/index/miniprogram_npm/a",
-  "pages/index/miniprogram_npm/a/index",
-  
-  // 父级目录的 miniprogram_npm
-  "pages/miniprogram_npm/a",
-  "pages/miniprogram_npm/a/index",
-  
-  // 根目录的 miniprogram_npm
-  "miniprogram_npm/a",
-  "miniprogram_npm/a/index"
-]
-```
+1. `pages/index/miniprogram_npm/@vant/weapp/tag/index`
+2. `pages/miniprogram_npm/@vant/weapp/tag/index`
+3. `miniprogram_npm/@vant/weapp/tag/index`
 
 ## 项目结构示例
 
-```
+```txt
 miniprogram/
 ├── app.js
 ├── app.json
-├── pages/
-│   └── index/
-│       ├── index.js
-│       ├── index.json          # 引用 npm 组件
-│       ├── index.wxml
-│       └── index.wxss
-├── miniprogram_npm/            # 构建后的 npm 包
-│   ├── vant-weapp/
-│   │   ├── button/
-│   │   ├── cell/
-│   │   └── ...
-│   └── other-package/
-├── node_modules/               # 原始 npm 包
+├── pages/index/
+│   ├── index.js
+│   ├── index.json
+│   ├── index.wxml
+│   └── index.wxss
+├── miniprogram_npm/@vant/weapp/
+│   ├── tag/
+│   ├── cell/
+│   └── ...
+├── node_modules/
 ├── package.json
+├── pack-npm.mjs                # 使用命令行构建 npm 时需要
 └── project.config.json
-```
-
-## 配置文件示例
-
-### pages/index/index.json
-```json
-{
-  "usingComponents": {
-    "lib-button": "lib-weapp/button",
-    "lib-cell": "lib-weapp/cell",
-    "custom-component": "./components/custom"
-  }
-}
-```
-
-### pages/index/index.wxml
-```xml
-<view class="container">
-  <lib-button type="primary">npm 组件按钮</lib-button>
-  <lib-cell title="npm 组件单元格" />
-  <custom-component>本地组件</custom-component>
-</view>
 ```
 
 ## 支持的文件类型

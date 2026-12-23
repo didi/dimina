@@ -1,6 +1,10 @@
-import { isFunction } from '@dimina/common'
-import { invokeAPI, invokeExtBridgeAPI } from '@/api/common'
+import { callback, isFunction } from '@dimina/common'
+import { invokeExtBridgeAPI, invokeExtSubscription } from '@/api/common'
 import message from '@/core/message'
+
+// 宿主按模块和事件替换订阅。每次注册使用新的回调 ID，避免旧消息投递给新监听器。
+const subscriptions = new Map()
+let nextSubscriptionId = 0
 
 /**
  * 第三方拓展的 bridge 接口
@@ -44,24 +48,39 @@ export function extOnBridge({ event, module, callBack, isSustain = true }) {
 		return
 	}
 
-	if (!callBack) {
+	if (!isFunction(callBack)) {
 		console.error('[ERROR]: extOnBridge 参数 callBack 为空')
 		return
 	}
 
 	const eventName = `${module}_${event}`
-
-	invokeAPI(eventName, {
-		evtId: eventName,
-		keep: isSustain,
-		success: callBack,
-	})
+	const previous = subscriptions.get(eventName)
+	const id = `ext:${++nextSubscriptionId}`
+	callback.store((value) => {
+		if (subscriptions.get(eventName) !== id) return
+		if (!isSustain) {
+			subscriptions.delete(eventName)
+			invokeExtSubscription(eventName)
+		}
+		callBack(value)
+	}, isSustain, id)
+	subscriptions.set(eventName, id)
+	try {
+		invokeExtSubscription(eventName, id)
+	}
+	catch (error) {
+		callback.remove(id)
+		if (previous) subscriptions.set(eventName, previous)
+		else subscriptions.delete(eventName)
+		throw error
+	}
+	if (previous) callback.remove(previous)
 }
 
 /**
  * 第三方扩展的 off 接口
  */
-export function extOffBridge({ event, module, callBack }) {
+export function extOffBridge({ event, module }) {
 	if (!module || module === 'DMServiceBridgeModule') {
 		console.error(`[ERROR]: extOffBridge \u53C2\u6570 module ${module ? `\u503C${module}\u4E0D\u5408\u6CD5` : '为空'}`)
 		return
@@ -73,11 +92,12 @@ export function extOffBridge({ event, module, callBack }) {
 	}
 
 	const eventName = `${module}_${event}`
-
-	invokeAPI(eventName, {
-		evtId: eventName,
-		success: callBack,
-	})
+	const id = subscriptions.get(eventName)
+	if (id) {
+		subscriptions.delete(eventName)
+		callback.remove(id)
+	}
+	invokeExtSubscription(eventName)
 }
 
 /**

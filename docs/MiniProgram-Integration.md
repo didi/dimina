@@ -6,7 +6,7 @@
 
 ## 1. 编译小程序源码
 
-使用 Node.js 22.22.3+。在包含 `app.json` 的小程序源码目录中执行：
+使用 Node.js 22.22.3+。如果小程序依赖 npm 组件，请先按 [npm 组件接入步骤](../fe/packages/compiler/docs/npm-support.md) 生成 `miniprogram_npm/`。在包含 `app.json` 的小程序源码目录中执行以下命令。
 
 ```sh
 npx @dimina/compiler build -c . -s ./dist

@@ -55,6 +55,38 @@ struct DMPExtBridgeRoutingTests {
         #expect(callbacks?.toBool() == true)
     }
 
+    @Test func bundledServiceCancelsOnceAndIgnoresOldCallbacksAfterResubscription() async throws {
+        let app = makeApp()
+        let container = try #require(app.container)
+        var listeners: [DMPExtCallback] = []
+        var cancellations = 0
+        container.registerExtModule("UserModule") { _, _, callback in
+            listeners.append(callback)
+            return { cancellations += 1 }
+        }
+        let service = DMPService(app: app)
+        app.service = service
+        defer { service.destroy() }
+        DMPResourceManager.prepareSdk()
+        await service.loadFile(path: DMPSandboxManager.sdkServicePath())
+        await service.evaluateScript("""
+            var received = [], key = {module: 'UserModule', event: 'onStatusChange'};
+            function subscribe() { wx.extOnBridge({...key, callBack: res => received.push(res.value)}) }
+            subscribe();
+            wx.extOffBridge(key);
+            wx.extOffBridge(key);
+            subscribe();
+            """)
+        try #require(listeners.count == 2)
+        #expect(cancellations == 1)
+        listeners[0].onSuccess(DMPMap(["value": "late"]))
+        listeners[1].onSuccess(DMPMap(["value": "active"]))
+        await service.drainPendingContainerMessages()
+        let result = await service.evaluateScript("wx.extOffBridge(key); received.join(',')")
+        #expect(result?.toString() == "active")
+        #expect(cancellations == 2)
+    }
+
     @Test func ordinaryBusinessModuleAndUnmarkedLegacyMessageUseTheirOwnRoutes() throws {
         let app = makeApp()
         let container = try #require(app.container)

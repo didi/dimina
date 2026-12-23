@@ -108,11 +108,13 @@ UIView 在 WKWebView 的原生 overlay 中显示，支持页面滚动及矩形�
 
 仓库示例 App 不预置高德接入配置。宿主需自行添加模块依赖、提供平台 Key 和实际的隐私授权状态，并在打开小程序前注册 provider。
 
-可选 HAR 为 `@didi-dimina/map-amap`，依赖固定版本的 Dimina、`@amap/amap_lbs_map3d:11.2.0` 与 `@amap/amap_lbs_common:11.2.0`。适配器发布到 OHPM 后，在宿主模块目录安装与核心一致的版本：
+在宿主模块目录通过 OHPM 安装与 Dimina 核心版本一致的 `@didi-dimina/map-amap`。以下示例适用于核心 SDK 1.9.4。
 
 ```sh
-ohpm install @didi-dimina/map-amap@<与核心一致的版本>
+ohpm install @didi-dimina/map-amap@1.9.4
 ```
+
+适配器 1.9.4 的依赖清单声明了 `@didi-dimina/dimina` 1.9.4、`@amap/amap_lbs_map3d` 11.2.0 和 `@amap/amap_lbs_common` 11.2.0。若 OHPM 提示已自动解决版本冲突，请在宿主的 `oh-package-lock.json5` 中核对高德依赖的实际版本。
 
 仓库源码集成仍可使用本地模块：
 
@@ -177,7 +179,22 @@ window.__DIMINA_MAP_CONFIG__ = {
 
 生产环境按[高德安全密钥说明](https://developer.amap.com/api/javascript-api-v2/guide/abc/jscode) 配置 serviceHost 服务代理；开发环境可传 securityJsCode，但会暴露在客户端。预加载的宿主可传 `providerOptions.amap.AMap` 并自行负责授权前不加载。自动加载器按 document 复用 SDK，拒绝同一 document 内不同 Key/安全配置混用。
 
-Web 自定义 provider 的类型从 `@dimina/components/map-provider` 导入；在配置 `providers` 中注册 `{ create(context) }`，返回 `{ update, invoke, destroy }`。context 包含 element、props、options、signal、emit、getLocation。销毁/中止后不得继续修改地图或发事件，异步创建晚返回的实例会被立即销毁。
+### 接入自定义 Web 地图
+
+在每个 `pageFrame` 中将上面的配置替换为以下配置。`hostMap` 是宿主实现的地图服务，`provider` 的值要与 `providers` 中的键一致。
+
+```js
+window.__DIMINA_MAP_CONFIG__ = {
+  provider: 'custom',
+  providers: { custom: hostMap },
+  authorize: () => hostPrivacy.ensureMapConsent(),
+  getLocation: ({ type, signal }) => hostLocation.getLocation({ type, signal }),
+}
+```
+
+`hostMap.create(context)` 在授权通过后调用，地图就绪时返回包含 `update(props)`、`invoke(command, params)` 和 `destroy()` 的对象，也可以异步返回。`context` 包含 `element`、`props`、`options`、`signal`、`emit` 和可选的 `getLocation`、`bridgeId`。收到中止信号后应停止更新地图和发送事件，框架会销毁异步返回的过期实例。
+
+TypeScript 宿主可参考仓库中的 [地图接口声明](../fe/packages/components/map-provider.d.ts)。这些类型尚未从 Web 容器 SDK 导出，接入时无需安装仓库内部的组件包。
 
 移动端默认选择 `native` 传输适配器，无需这段 Web 配置；未注册原生 provider 时明确失败，不自动回退到 JS SDK。Web 容器会标记 mapRenderer=web，避免手机浏览器误走原生桥接。
 

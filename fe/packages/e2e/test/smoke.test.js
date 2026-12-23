@@ -5,6 +5,52 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('extOffBridge stops the host subscription from inside a callback and allows subscribing again', async () => {
+	await withMiniProgram({
+		projectRoot,
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+		preparePage: page => page.addInitScript(() => {
+			let listener
+			let cancelled = 0
+			window.testExtModules = {
+				UserModule({ event, data, success }) {
+					if (event === 'onStatusChange') {
+						listener = success
+						return () => {
+							listener = undefined
+							cancelled++
+						}
+					}
+					listener?.({ status: data.status })
+					success({ cancelled })
+				},
+			}
+		}),
+	}, async ({ page }) => {
+		const result = await page.workers()[0].evaluate(async () => {
+			const received = []
+			const key = { module: 'UserModule', event: 'onStatusChange' }
+			const subscribe = () => wx.extOnBridge({
+				...key,
+				callBack({ status }) {
+					received.push(status)
+					wx.extOffBridge(key)
+				},
+			})
+			// The host sends the event before acknowledging the one-shot call.
+			const emit = status => wx.extBridge({ module: key.module, event: 'emit', data: { status, isSustain: false } })
+			subscribe()
+			await emit(1)
+			const first = await emit(2)
+			subscribe()
+			await emit(3)
+			const second = await emit(4)
+			return { received, cancellations: [first.cancelled, second.cancelled] }
+		})
+		assert.deepEqual(result, { received: [1, 3], cancellations: [1, 2] })
+	})
+})
+
 test('a strict uni-app style entry renders and dispatches events through its registration helper (#59)', async () => {
 	await withMiniProgram({
 		projectRoot,

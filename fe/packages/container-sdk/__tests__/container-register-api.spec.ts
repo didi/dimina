@@ -48,6 +48,29 @@ describe('createContainer().registerApi 容器级 API 注册', () => {
 		document.body.appendChild(mountB)
 	})
 
+	it('releases an extension subscription once even if host cleanup throws or returns no disposer', async () => {
+		const unsubscribe = vi.fn(() => { throw new Error('cleanup failed') })
+		const extension = vi.fn<ExtModuleHandler>().mockReturnValueOnce(unsubscribe)
+		const container = createContainer({ mount, extModules: { UserModule: extension } })
+		const app = await container.openApp({ appId: 'wx-extension-cancel', path: 'pages/index/index' })
+		const evtId = 'UserModule_onStatusChange'
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+		try {
+			app.invokeApi(evtId, { evtId, success: 'ext:1' })
+			app.invokeApi(evtId, { evtId })
+			app.invokeApi(evtId, { evtId })
+			expect(unsubscribe).toHaveBeenCalledOnce()
+			expect(log).toHaveBeenCalledWith(expect.stringContaining('cleanup failed'))
+			app.invokeApi(evtId, { evtId, success: 'ext:2' })
+			app.invokeApi(evtId, { evtId })
+			expect(extension).toHaveBeenCalledTimes(2)
+			expect(app._extSubscriptions.has(evtId)).toBe(false)
+		}
+		finally {
+			log.mockRestore()
+		}
+	}, 10000)
+
 	// 契约 1：对未来实例生效。
 	it('registerApi 之后 openApp() 打开的小程序，wx.<name> 调用会派发到该 handler，this 绑定为该 miniApp 实例', async () => {
 		const container = createContainer({ mount })

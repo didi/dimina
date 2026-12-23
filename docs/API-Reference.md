@@ -500,6 +500,7 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 
 补充说明：
 
+- 使用扩展模块订阅事件前，请确认宿主已更新到[支持取消订阅的运行时](#wxextoffbridge)。
 - 兼容性确认按完整链路验收：service 公开入口、目标平台注册与参数/返回契约、持续事件的多监听/注销语义、权限与资源销毁、文档行以及 compiler 兼容性基线必须一起核对。service 中存在入口不代表四个平台都已完成容器实现；反过来，表中暂时缺行也不代表 native 已有实现不存在。`scanCode` 就是一次“原生三端已实现、表格漏登记”的存量审计结果。
 - Web 的 `authorize` 当前支持浏览器可请求的相机、麦克风和定位 scope；浏览器无法打开系统应用权限页，因此 `openSetting` 明确不支持。Web 的 `chooseVideo` 返回会话期 `blob:` 临时路径；视频相册写入和编码压缩没有浏览器等价系统能力，`saveVideoToPhotosAlbum`、`compressVideo` 明确不支持。
 - `compressVideo` 的精细编码参数受平台编码器能力约束：Android 和 HarmonyOS 会请求目标码率/分辨率，iOS 依据 `quality`/`resolution` 选择系统导出预设；编码器可能降级参数，但不会用原文件复制冒充压缩结果。
@@ -584,7 +585,7 @@ wx.extBridge({
 
 ### wx.extOnBridge
 
-**用途**：订阅宿主扩展模块的持续事件推送（如传感器数据、登录状态变化等）。每次事件触发时 `callBack` 都会被调用，直到主动调用 `wx.extOffBridge` 或小程序销毁为止。
+**用途**：订阅宿主扩展模块的事件推送（如传感器数据、登录状态变化等）。同一小程序重复订阅相同的 `module` 和 `event` 时，新订阅会替换旧订阅。
 
 > **注意**：`module` 不能为空，也不能为保留名 `DMServiceBridgeModule`。
 
@@ -595,23 +596,25 @@ wx.extBridge({
 | `module`    | string   | 是   | 目标模块名                       |
 | `event`     | string   | 是   | 事件名称                         |
 | `callBack`  | function | 是   | 每次事件推送时触发的回调函数      |
-| `isSustain` | boolean  | 否   | 是否持续订阅，默认 `true`         |
+| `isSustain` | boolean  | 否   | 默认 `true`。设为 `false` 时，收到首次推送后自动取消订阅 |
 
 **示例**
 
 ```js
 wx.extOnBridge({
-  module: 'SensorModule',
-  event: 'onAccelerometer',
+  module: 'UserModule',
+  event: 'onStatusChange',
   callBack(res) {
-    console.log('加速度数据：', res)
+    console.log('用户状态：', res.status)
   },
 })
 ```
 
 ### wx.extOffBridge
 
-**用途**：取消 `wx.extOnBridge` 建立的持续订阅。
+**用途**：传入订阅时使用的 `module` 和 `event` 即可取消订阅，无需传入 `callBack`。取消后，已在队列中的旧消息也不会再触发回调。重复取消不会重复执行宿主的清理函数。
+
+> **运行时版本**　Android、iOS 和 HarmonyOS 宿主需使用 JSSDK 1.1.4（版本码 123）或更高版本。Web 宿主需使用包含此修复的 Web SDK 重新构建。已发布的 `@dimina/fe-container-sdk@1.9.4` 无法可靠取消订阅，升级前可通过 [Web 扩展模块](#web-扩展模块) 的 `getStatus` 事件按需查询。仅重新编译小程序无法更新宿主运行时。
 
 > **注意**：`module` 不能为空，也不能为保留名 `DMServiceBridgeModule`。
 
@@ -626,8 +629,8 @@ wx.extOnBridge({
 
 ```js
 wx.extOffBridge({
-  module: 'SensorModule',
-  event: 'onAccelerometer',
+  module: 'UserModule',
+  event: 'onStatusChange',
 })
 ```
 
@@ -636,31 +639,52 @@ wx.extOffBridge({
 宿主只需调用对应平台的注册 API，实现一个处理函数即可。同一个处理函数同时承载 `extBridge`（一次性）和 `extOnBridge`（持续订阅）两种场景：
 
 - **一次性调用**：执行后调用 `success` / `fail`，函数返回 `void` / `null` / `nil`。
-- **持续订阅**：启动事件监听，**返回取消函数**；框架在 `extOffBridge` 或小程序销毁时自动调用。
+- **持续订阅**：启动事件监听并返回取消函数。宿主收到取消请求或小程序销毁时，框架会调用该函数。
 
 宿主处理器需要自行校验 `module`、`event` 和 `data`，并在调用敏感能力前完成权限与业务身份检查。不要把任意方法反射或文件路径直接暴露给小程序。
 
 #### Web 扩展模块
 
-以下示例针对仓库内 Web 容器；`@dimina/container` 当前是私有 workspace 包，外部宿主需要提供等价的注册入口。
+按 [Web 容器 SDK](../fe/packages/container-sdk/README.md) 安装依赖，在调用 `openApp()` 前注册模块。已有容器实例时，直接在该实例上调用 `registerExtModule()`。宿主提供挂载元素 `#root`、异步用户查询函数 `fetchUser` 和同步状态查询函数 `getStatus`。
 
 ```js
-import { AppManager } from '@dimina/container'
+import { createContainer } from '@dimina/fe-container-sdk'
+import '@dimina/fe-container-sdk/style.css'
 
-AppManager.registerExtModule('UserModule', ({ event, data, success, fail }) => {
+const container = createContainer({ mount: document.getElementById('root') })
+container.registerExtModule('UserModule', ({ event, data, success, fail }) => {
   if (event === 'getUserInfo') {
-    // 一次性调用
-    fetchUser(data.uid).then(res => success(res)).catch(err => fail({ errMsg: err.message }))
-    return  // 无需返回取消函数
+    if (typeof data?.uid !== 'string' || !data.uid) {
+      fail?.({ errMsg: 'getUserInfo: missing uid' })
+      return
+    }
+    fetchUser(data.uid).then(res => success?.(res)).catch(err => fail?.({ errMsg: err.message }))
+    return
+  }
+
+  if (event === 'getStatus') {
+    success?.({ status: getStatus() })
+    return
   }
 
   if (event === 'onStatusChange') {
-    // 持续订阅：返回取消函数
-    const timer = setInterval(() => success({ status: getStatus() }), 1000)
+    const timer = setInterval(() => success?.({ status: getStatus() }), 1000)
     return () => clearInterval(timer)
   }
 
-  fail({ errMsg: `UserModule: unknown event "${event}"` })
+  fail?.({ errMsg: `UserModule: unknown event "${event}"` })
+})
+```
+
+在 Web SDK 1.9.4 上，小程序可以在页面显示或用户点击刷新时调用以下代码。每次调用只读取一次状态，无需取消订阅。
+
+```js
+wx.extBridge({
+  module: 'UserModule',
+  event: 'getStatus',
+  success(res) {
+    console.log('用户状态：', res.status)
+  },
 })
 ```
 
@@ -697,8 +721,10 @@ Dimina.getInstance().registerExtModule("UserModule") { event, data, callback ->
 
 #### Harmony 扩展模块
 
+按 [HarmonyOS SDK 接入步骤](../harmony/dimina/README.md) 通过 OHPM 安装依赖。这里的 `app` 是 `DMPAppManager.sharedInstance().appWithConfig(appConfig)` 返回的实例。
+
 ```ts
-import { DMPMap } from '@dimina/dimina'
+import { DMPMap } from '@didi-dimina/dimina'
 
 app.registerExtModule('UserModule', (event, data, callback) => {
   if (event === 'getUserInfo') {
@@ -756,7 +782,7 @@ DMPAppManager.sharedInstance().registerExtModule("UserModule") { event, data, ca
 | 时机                   | 行为                                       |
 |------------------------|--------------------------------------------|
 | `wx.extOnBridge` 调用  | 框架调用宿主处理函数，保存返回的取消函数      |
-| `wx.extOffBridge` 调用 | 框架执行取消函数，清除订阅记录               |
+| `wx.extOffBridge` 调用或单次订阅收到首次推送 | 框架移除小程序回调，并通知宿主执行取消函数、清除订阅记录 |
 | 重复订阅同一事件        | 框架自动先取消旧订阅，再建立新订阅           |
 | 小程序销毁             | 框架执行所有未取消的订阅的取消函数，防止泄漏  |
 

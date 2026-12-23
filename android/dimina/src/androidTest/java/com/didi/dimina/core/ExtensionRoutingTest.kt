@@ -121,6 +121,32 @@ class ExtensionRoutingTest {
             assertEquals(3, calls.size)
             rawInvoke("legacyExtensionOnly", null)
             assertEquals("legacyExtensionOnly" to "legacy", calls.last())
+
+            // Exercise the bundled service, including a late native reply after re-subscribing.
+            var registrations = 0
+            var cancellations = 0
+            app.registerExtModule(module) { _, _, callback ->
+                callback.onSuccess(JSONObject().put("value", ++registrations))
+                Runnable { cancellations++ }
+            }
+            jsonReplies.clear()
+            engine.evaluate("""
+                globalThis.key = {module: '$module', event: 'onStatusChange'};
+                globalThis.subscribe = () => wx.extOnBridge({...key, callBack: res => outcomes.push(res.value)});
+                subscribe();
+            """.trimIndent())
+            val first = jsonReplies.single()
+            engine.sendMessage(first)
+            engine.evaluate("wx.extOffBridge(key); wx.extOffBridge(key)")
+            assertEquals(1, registrations)
+            assertEquals(1, cancellations)
+            jsonReplies.clear()
+            engine.evaluate("subscribe()")
+            engine.sendMessage(first)
+            engine.sendMessage(jsonReplies.single())
+            engine.evaluate("wx.extOffBridge(key)")
+            assertEquals("[1,2]", engine.evaluate("JSON.stringify(outcomes)").stringValue)
+            assertEquals(2, cancellations)
         } finally {
             app.registerExtModule(module) { _, _, _ -> null }
             engine.destroy()
