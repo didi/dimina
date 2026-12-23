@@ -15,7 +15,9 @@ function emitResize(event) {
  */
 export function onWindowResize(listener) {
 	if (typeof listener !== 'function') return
-	resize.on(emitResize)
+	// 原生注册失败时，和这次订阅关联的页面也不应在下次注册时恢复。
+	resize.on(emitResize, () => owners.clear())
+	if (!resize.hasListeners()) return
 	if (!owners.has(listener)) owners.set(listener, new Set())
 	// A shared function can be registered by multiple pages and by the app (undefined).
 	owners.get(listener).add(callbackBridgeId)

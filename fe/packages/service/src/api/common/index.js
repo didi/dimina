@@ -323,6 +323,11 @@ export function invokeExtBridgeAPI(name, data) {
 	return invoke(name, data, 'container', true, true)
 }
 
+// 事件回调已由订阅方登记。off(fn) 仅传回原 ID，不能再次登记 fn。
+export function invokeEventCallback(name, id) {
+	return invokeMessage(name, id === undefined ? undefined : { success: id }, 'container', false)
+}
+
 // 订阅和取消都要保留 evtId。宿主按 success 是否存在区分两者，取消时不能生成 Promise 回调。
 export function invokeExtSubscription(name, success) {
 	const params = success ? { evtId: name, success } : { evtId: name }

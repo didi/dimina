@@ -5,6 +5,52 @@ import { withMiniProgram } from '@dimina/e2e'
 
 const projectRoot = fileURLToPath(new URL('./fixtures/smoke/', import.meta.url))
 
+test('custom event cancellation and memory warnings drop replies queued before the worker resubscribes', async () => {
+	await withMiniProgram({
+		projectRoot,
+		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
+		preparePage: page => page.addInitScript(() => {
+			const active = new Set()
+			let count = 0
+			window.testApis = {
+				onCustomChanged({ success }) {
+					active.add(success)
+					this.createCallbackFunction(success)({ sequence: ++count })
+				},
+				offCustomChanged(params) {
+					if (params !== undefined) active.delete(params.success)
+					else {
+						active.clear()
+						count = 0
+					}
+				},
+				getActiveListeners({ success }) {
+					this.createCallbackFunction(success)({ size: active.size })
+				},
+			}
+			window.testApis.onMemoryWarning = window.testApis.onCustomChanged
+			window.testApis.offMemoryWarning = window.testApis.offCustomChanged
+		}),
+	}, async ({ page }) => {
+		for (const event of ['CustomChanged', 'MemoryWarning']) {
+			const result = await page.workers()[0].evaluate(async (name) => {
+				const received = []
+				const listener = value => received.push(value.sequence)
+				const on = wx[`on${name}`], off = wx[`off${name}`]
+				on(listener)
+				off(listener)
+				on(listener)
+				// This reply is queued after both subscription messages.
+				const active = await wx.getActiveListeners()
+				off()
+				const cleared = await wx.getActiveListeners()
+				return { received, active: active.size, cleared: cleared.size }
+			}, event)
+			assert.deepEqual(result, { received: [2], active: 1, cleared: 0 }, event)
+		}
+	})
+})
+
 test('extOffBridge stops the host subscription from inside a callback and allows subscribing again', async () => {
 	await withMiniProgram({
 		projectRoot,

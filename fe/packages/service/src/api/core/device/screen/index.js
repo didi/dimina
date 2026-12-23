@@ -16,10 +16,11 @@ export function onUserCaptureScreen(listener) {
 		return
 	}
 	if (userCaptureScreenListener && userCaptureScreenListener !== listener) {
-		userCaptureScreenEvent.off(userCaptureScreenListener)
+		offUserCaptureScreen(userCaptureScreenListener)
 	}
+	const result = userCaptureScreenEvent.on(listener)
 	userCaptureScreenListener = listener
-	return userCaptureScreenEvent.on(listener)
+	return result
 }
 
 /**
@@ -27,10 +28,7 @@ export function onUserCaptureScreen(listener) {
  * https://developers.weixin.qq.com/miniprogram/dev/api/device/screen/wx.offUserCaptureScreen.html
  */
 export function offUserCaptureScreen(listener) {
-	if (typeof listener === 'function' && listener !== userCaptureScreenListener) {
-		return
-	}
-	userCaptureScreenListener = undefined
+	if (typeof listener !== 'function' || listener === userCaptureScreenListener) userCaptureScreenListener = undefined
 	return userCaptureScreenEvent.off(listener)
 }
 

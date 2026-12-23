@@ -76,10 +76,10 @@ class NetworkApi : BaseApiHandler() {
                 val subscription = subscriptions.getOrPut(appId) {
                     val listeners = ConcurrentHashMap<String, Listener>()
                     val networkCallback = object : ConnectivityManager.NetworkCallback() {
-                        override fun onAvailable(network: Network) = notifyListeners(activity, appId)
-                        override fun onLost(network: Network) = notifyListeners(activity, appId)
+                        override fun onAvailable(network: Network) = notifyListeners(activity, appId, this)
+                        override fun onLost(network: Network) = notifyListeners(activity, appId, this)
                         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) =
-                            notifyListeners(activity, appId)
+                            notifyListeners(activity, appId, this)
                     }
                     manager.registerDefaultNetworkCallback(networkCallback)
                     Subscription(manager, networkCallback, listeners)
@@ -113,8 +113,10 @@ class NetworkApi : BaseApiHandler() {
         subscriptions.keys.toList().forEach(::clearApp)
     }
 
-    private fun notifyListeners(activity: Activity, appId: String) {
+    private fun notifyListeners(activity: Activity, appId: String, source: ConnectivityManager.NetworkCallback) {
         val subscription = subscriptions[appId] ?: return
+        // 已注销的系统回调可能在同一 appId 重新订阅后才到达。
+        if (subscription.callback !== source) return
         val type = getNetworkType(activity, subscription.manager)
         val result = JSONObject().apply {
             put("isConnected", type != "none")

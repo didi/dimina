@@ -1,5 +1,6 @@
 import { arrayBufferToBase64, base64ToArrayBuffer, callback } from '@dimina/common'
 import { invokeAPI } from '@/api/common'
+import { storeEventCallback } from '@/api/common/event'
 
 export { arrayBufferToBase64, base64ToArrayBuffer } from '@dimina/common'
 
@@ -51,39 +52,49 @@ export function createNativeEvent(onName, offName, baseParams = {}, transform = 
 	const listeners = new Set()
 	let callbackId
 	let failureId
+	let pendingRemoval
 	let afterEmit
 
-	function stopNative() {
-		if (!callbackId) return
-		const currentId = callbackId
-		callbackId = undefined
-		callback.remove(currentId)
+	function clearCallbacks() {
+		if (callbackId) callback.remove(callbackId)
 		if (failureId) callback.remove(failureId)
+		callbackId = undefined
 		failureId = undefined
-		invokeAPI(offName, { ...baseParams, callbackId: currentId, keep: true })
+	}
+
+	function stopNative() {
+		if (callbackId) {
+			pendingRemoval = callbackId
+			clearCallbacks()
+		}
+		// 部分宿主仅按事件名和 socketId 取消，重试必须排在下一次 on 前。
+		if (!pendingRemoval) return
+		invokeAPI(offName, { ...baseParams, callbackId: pendingRemoval, keep: true })
+		pendingRemoval = undefined
 	}
 
 	return {
-		on(listener) {
+		on(listener, onRegistrationFailure) {
 			if (typeof listener !== 'function') return
+			if (pendingRemoval) stopNative()
 			listeners.add(listener)
 			if (callbackId) return
 
-			const currentId = callback.store((value) => {
+			const currentId = storeEventCallback((value) => {
 				if (failureId) callback.remove(failureId)
 				failureId = undefined
 				const result = transform(value)
 				for (const current of [...listeners]) current(result)
 				afterEmit?.()
-			}, true)
-			callbackId = currentId
-			failureId = callback.store(() => {
-				if (callbackId !== currentId) return
-				callback.remove(currentId)
-				if (failureId) callback.remove(failureId)
-				callbackId = undefined
-				failureId = undefined
 			})
+			callbackId = currentId
+			const rollback = () => {
+				if (callbackId !== currentId) return
+				listeners.clear()
+				clearCallbacks()
+				onRegistrationFailure?.()
+			}
+			failureId = callback.store(rollback)
 			try {
 				return invokeAPI(onName, {
 					...baseParams,
@@ -94,10 +105,7 @@ export function createNativeEvent(onName, offName, baseParams = {}, transform = 
 				})
 			}
 			catch (error) {
-				callback.remove(currentId)
-				if (failureId) callback.remove(failureId)
-				callbackId = undefined
-				failureId = undefined
+				rollback()
 				throw error
 			}
 		},
@@ -109,10 +117,8 @@ export function createNativeEvent(onName, offName, baseParams = {}, transform = 
 		dispose({ notifyNative = false } = {}) {
 			listeners.clear()
 			if (notifyNative) return stopNative()
-			if (callbackId) callback.remove(callbackId)
-			if (failureId) callback.remove(failureId)
-			callbackId = undefined
-			failureId = undefined
+			pendingRemoval = undefined
+			clearCallbacks()
 		},
 		hasListeners() {
 			return listeners.size > 0

@@ -62,14 +62,18 @@ public class NetworkTypeAPI: DMPContainerApi {
         NetworkTypeAPI.subscriptionLock.unlock()
 
         if existing == nil {
-            subscription.monitor.pathUpdateHandler = { path in
+            subscription.monitor.pathUpdateHandler = { [weak subscription] path in
+                guard let subscription else { return }
+                // A cancelled monitor may still have an update queued for the same app.
+                NetworkTypeAPI.subscriptionLock.lock()
+                let listeners = NetworkTypeAPI.subscriptions[env.appId] === subscription
+                    ? Array(subscription.callbacks.values) : []
+                NetworkTypeAPI.subscriptionLock.unlock()
+                guard !listeners.isEmpty else { return }
                 let result = DMPMap()
                 let type = NetworkTypeAPI.networkType(for: path)
                 result.set("isConnected", path.status == .satisfied)
                 result.set("networkType", type)
-                NetworkTypeAPI.subscriptionLock.lock()
-                let listeners = NetworkTypeAPI.subscriptions[env.appId]?.callbacks.values.map { $0 } ?? []
-                NetworkTypeAPI.subscriptionLock.unlock()
                 listeners.forEach { $0(result, .success) }
             }
             subscription.monitor.start(queue: subscription.queue)

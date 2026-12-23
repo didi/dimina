@@ -1,5 +1,5 @@
-import { callback } from '@dimina/common'
 import { invokeAPI } from '@/api/common'
+import { createListenerEvent } from '@/api/common/event'
 
 export const ARRAY_BUFFER_BASE64_KEY = '__diminaArrayBufferBase64'
 
@@ -143,34 +143,10 @@ export function invokeBluetoothAPI(name, opts, { prepare = value => value, trans
 	return result
 }
 
-export function createBluetoothEvent(onName, offName, transform = value => value) {
-	const listeners = new Map()
-	return {
-		on(listener) {
-			if (typeof listener !== 'function' || listeners.has(listener)) {
-				return
-			}
-			const wrapped = value => listener(transform(value))
-			const callbackId = callback.store(wrapped, true)
-			listeners.set(listener, callbackId)
-			return invokeAPI(onName, { callbackId, success: callbackId, keep: true })
-		},
-		off(listener) {
-			if (typeof listener === 'function') {
-				const callbackId = listeners.get(listener)
-				if (!callbackId) {
-					return
-				}
-				listeners.delete(listener)
-				callback.remove(callbackId)
-				return invokeAPI(offName, { callbackId, keep: true })
-			}
-
-			for (const callbackId of listeners.values()) {
-				callback.remove(callbackId)
-			}
-			listeners.clear()
-			return invokeAPI(offName)
-		},
-	}
+export function createBluetoothEvent(onName, offName, transform) {
+	return createListenerEvent(
+		callbackId => invokeAPI(onName, { callbackId, success: callbackId, keep: true }),
+		callbackId => callbackId ? invokeAPI(offName, { callbackId, keep: true }) : invokeAPI(offName),
+		transform,
+	)
 }

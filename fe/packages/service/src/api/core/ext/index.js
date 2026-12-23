@@ -1,6 +1,7 @@
 import { callback, isFunction } from '@dimina/common'
 import { invokeExtBridgeAPI, invokeExtSubscription } from '@/api/common'
 import message from '@/core/message'
+import { invokeSafelyAll } from '@/core/safe-callback'
 
 // 宿主按模块和事件替换订阅。每次注册使用新的回调 ID，避免旧消息投递给新监听器。
 const subscriptions = new Map()
@@ -100,18 +101,19 @@ export function extOffBridge({ event, module }) {
 	invokeExtSubscription(eventName)
 }
 
-/**
- * 登录状态变化时的回调
- */
+const loginListeners = new Set()
+message.on('notifyLoginStatusChanged', (msg) => {
+	invokeSafelyAll(undefined, [...loginListeners], [msg], 'onLoginStatusChanged')
+})
+
 export function onLoginStatusChanged(callback) {
-	message.on('notifyLoginStatusChanged', (msg) => {
-		callback?.(msg)
-	})
+	if (isFunction(callback)) loginListeners.add(callback)
 }
 
 /**
  * 取消登录状态变化时的回调
  */
-export function offLoginStatusChanged() {
-	message.off('notifyLoginStatusChanged')
+export function offLoginStatusChanged(callback) {
+	if (callback === undefined) loginListeners.clear()
+	else loginListeners.delete(callback)
 }

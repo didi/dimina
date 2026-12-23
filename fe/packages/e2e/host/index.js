@@ -8,6 +8,7 @@ async function start() {
 	try {
 		const container = createContainer({
 			mount,
+			apis: window.testApis,
 			extModules: window.testExtModules,
 			resourceBaseUrl: '/',
 			pageFrameUrl: '/pageFrame.html',
