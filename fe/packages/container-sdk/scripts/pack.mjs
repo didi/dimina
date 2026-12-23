@@ -28,7 +28,10 @@ try {
 	}
 	copyFileSync(resolve(sdk, '../../../LICENSE'), join(stage, 'LICENSE'))
 	writeFileSync(join(stage, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`)
-	const [packed] = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json'], { cwd: stage, encoding: 'utf8' }))
+	const report = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json'], { cwd: stage, encoding: 'utf8' }))
+	// npm 12 keys each result by package name. Earlier versions return an array.
+	const packed = Array.isArray(report) ? report[0] : report[manifest.name]
+	assert.equal(packed?.id, `${manifest.name}@${manifest.version}`)
 	const archive = join(stage, packed.filename)
 	for (const path of ['LICENSE', 'THIRD-PARTY-NOTICES.md', 'dist/service.js', 'dist/index.css', 'dist/pageFrame.css']) {
 		assert.ok(packed.files.some(file => file.path === path && file.size > 0), `Missing ${path}`)

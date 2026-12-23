@@ -75,6 +75,23 @@ pnpm generate:sdk
 开发端口 5173 被占用时会直接报错并停止本次启动的代理，不会自动切换端口。
 `pnpm test:scripts` 包含真实开发进程的退出、重启和端口冲突回归；Windows 或本机开发端口正在使用时跳过这组进程测试。
 
+### Web 容器 SDK 发布
+
+[`@dimina/fe-container-sdk`](https://www.npmjs.com/package/@dimina/fe-container-sdk) 随仓库的 [Release 工作流](../.github/workflows/release.yml) 发布。版本取自 Git 标签，正式版使用 npm 的 `latest`，预发布版使用 `next`。移动端内置 JSSDK 仍由 `pnpm generate:sdk` 单独生成。
+
+在 `fe/` 目录执行以下命令可以本地验证，不会发布。最后一步会在工作区外安装打好的包，检查 TypeScript 的 Bundler、NodeNext 两种解析方式和 Vite 构建。
+
+```sh
+pnpm --filter '@dimina/fe-container-sdk...' build
+pnpm --filter @dimina/fe-container-sdk typecheck
+pnpm --filter @dimina/fe-container-sdk test
+pnpm --filter @dimina/fe-container-sdk test:package
+```
+
+发布任务通过 [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/) 授权。GitHub 仓库填 `didi/dimina`，工作流文件填 `release.yml`，Environment 留空，允许直接执行 `npm publish`。新绑定须在两天内完成首次 OIDC 发布。无需为 Web SDK 配置长期 Token。
+
+CI 只上传通过验证的 `.tgz`，发布后会从公共仓库下载并逐字节比对。重试时优先选 **Re-run failed jobs**，复用原包。同版本内容一致时跳过上传，内容不一致时停止发布。
+
 ### Web 端到端测试
 
 在 `fe/` 中运行以下命令。测试用 DMCC 编译小程序源码，并在无头 Chromium 中通过 Web SDK 启动小程序。仓库的前端 CI 也运行这组测试。

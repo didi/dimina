@@ -10,6 +10,8 @@ Web 端小程序容器运行时 SDK：管理小程序的启动、导航栈与生
 
 ## 快速开始
 
+请使用 Node.js 22.22.3 或更高版本安装依赖并构建宿主项目。
+
 ```bash
 npm install @dimina/fe-container-sdk
 ```

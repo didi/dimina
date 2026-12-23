@@ -65,3 +65,34 @@ test('rejects a renamed tarball before contacting npm', async t => {
   }
 })
 
+test('waits through metadata and download propagation without publishing twice', async t => {
+  const name = '@dimina/fe-container-sdk', version = '1.9.4'
+  const { directory, file } = fixture(t, name, version)
+  const bytes = readFileSync(file)
+  const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64')
+  const tarball = 'https://registry.npmjs.org/@dimina/fe-container-sdk/-/fe-container-sdk-1.9.4.tgz'
+  const results = [response({}, 404), response({}, 404), response({ dist: { integrity, tarball } }), response({}, 404), new Response(bytes)]
+  const requests = [], waits = [], commands = []
+  await publishNpm(name, directory, version, {
+    verifyDownload: true, fetchFn: async url => { requests.push(url); return results.shift() },
+    runFn: (...args) => commands.push(args), waitFn: ms => waits.push(ms),
+  })
+  assert.equal(commands.length, 1)
+  assert.deepEqual(requests.slice(-2), [tarball, tarball])
+  assert.equal(waits.length, 2)
+  assert.equal(results.length, 0)
+})
+
+test('a retry verifies the existing public download and fails on missing or incorrect bytes', async t => {
+  const name = '@dimina/fe-container-sdk', version = '1.9.4'
+  const { directory, file } = fixture(t, name, version)
+  const integrity = 'sha512-' + createHash('sha512').update(readFileSync(file)).digest('base64')
+  const tarball = 'https://registry.npmjs.org/@dimina/fe-container-sdk/-/fe-container-sdk-1.9.4.tgz'
+  const verify = status => publishNpm(name, directory, version, {
+    verifyDownload: true, waitFn: () => {}, runFn: () => assert.fail('Unexpected publish'),
+    fetchFn: async url => url === tarball ? new Response('wrong bytes', { status }) : response({ dist: { integrity, tarball } }),
+  })
+  await assert.rejects(verify(200), /differs/)
+  await assert.rejects(verify(404), /Timed out/)
+  await assert.rejects(verify(503), /503/)
+})

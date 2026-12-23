@@ -23,10 +23,21 @@ on:
 jobs:
   native-dependency-versions:
     runs-on: ubuntu-latest
+    outputs:
+      legacy_tag: ${{ steps.tooling.outputs.legacy_tag }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+
+      - name: Detect manual reruns of tags predating Web SDK publishing
+        id: tooling
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [[ ! -f scripts/release.mjs && ! -f fe/packages/container-sdk/scripts/pack.mjs ]]; then
+            echo 'legacy_tag=true' >> "$GITHUB_OUTPUT"
+            echo 'This tag predates Web SDK publishing. Skipping its npm release.'
+          fi
 
       - name: Validate pinned native dependencies
         run: ./scripts/update-native-dependencies.sh --check
@@ -59,6 +70,7 @@ jobs:
   web-sdk-package:
     name: Build and verify Web SDK
     needs: native-dependency-versions
+    if: needs.native-dependency-versions.outputs.legacy_tag != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -101,7 +113,7 @@ jobs:
     name: Publish @dimina/fe-container-sdk to npm
     needs: [web-sdk-package, changelog]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -129,16 +141,7 @@ jobs:
           name: fe-container-sdk-npm
           path: .build/web-sdk
       - name: Publish the verified tarball with provenance
-        env:
-          BOOTSTRAP_TAG: ${{ vars.FE_CONTAINER_SDK_BOOTSTRAP_TAG }}
-          NODE_AUTH_TOKEN: ${{ vars.FE_CONTAINER_SDK_BOOTSTRAP_TAG == env.RELEASE_TAG && secrets.FE_CONTAINER_SDK_NPM_BOOTSTRAP_TOKEN || '' }}
-        run: |
-          if [[ "$RELEASE_TAG" == "$BOOTSTRAP_TAG" ]]; then
-            test -n "$NODE_AUTH_TOKEN" || { echo '::error::Missing temporary FE_CONTAINER_SDK_NPM_BOOTSTRAP_TOKEN'; exit 1; }
-            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/web-sdk-bootstrap.npmrc"
-            printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
-          fi
-          node scripts/release.mjs --package @dimina/fe-container-sdk --tag "$RELEASE_TAG" --directory .build/web-sdk
+        run: node scripts/release.mjs --package @dimina/fe-container-sdk --tag "$RELEASE_TAG" --directory .build/web-sdk
 
   changelog:
     name: Prepare GitHub Release
