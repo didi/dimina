@@ -5,6 +5,7 @@ import type { MergedPageConfig } from '../../utils/util.js'
 import mitt from 'mitt'
 import { uuid } from '../../utils/util.js'
 import tpl from './webview.html?raw'
+/** @internal */
 import './webview.scss'
 
 export interface WebViewOptions {

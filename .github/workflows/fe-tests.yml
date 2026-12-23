@@ -5,11 +5,17 @@ on:
     paths:
       - 'fe/**'
       - 'examples/miniprogram/**'
+      - 'scripts/release.mjs'
+      - 'scripts/tests/release.test.mjs'
+      - '.github/workflows/release.yml'
       - '.github/workflows/fe-tests.yml'
   push:
     paths:
       - 'fe/**'
       - 'examples/miniprogram/**'
+      - 'scripts/release.mjs'
+      - 'scripts/tests/release.test.mjs'
+      - '.github/workflows/release.yml'
       - '.github/workflows/fe-tests.yml'
   workflow_dispatch:
 
@@ -58,6 +64,11 @@ jobs:
       - name: Build packages
         working-directory: ./fe
         run: pnpm --filter "@dimina/compiler" --filter "@dimina/fe-container-sdk..." build
+
+      - name: Test npm publishing and Web SDK package
+        run: |
+          node --test scripts/tests/release.test.mjs desktop/scripts/publish.test.mjs
+          pnpm --dir fe --filter @dimina/fe-container-sdk test:package
         
       - name: Run tests
         working-directory: ./fe

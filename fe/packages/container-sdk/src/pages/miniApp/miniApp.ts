@@ -30,6 +30,7 @@ const waitTransitionEnd = (el: HTMLElement, property: string, timeout = WAIT_TRA
 		el.addEventListener('transitionend', handler)
 	})
 import tpl from './miniApp.html?raw'
+/** @internal */
 import './miniApp.scss'
 
 function preventModalTouchMove(event: TouchEvent): void {

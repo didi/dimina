@@ -1,4 +1,5 @@
 import type { StatusBarRect } from './types.js'
+/** @internal */
 import './defaultShell.scss'
 
 export interface DefaultShellOptions {

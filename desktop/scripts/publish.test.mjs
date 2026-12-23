@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { crateUploadBody, publishAssets, publishCargo, publishNpm, releaseVersion, requestJSON } from './publish.mjs'
+import { crateUploadBody, publishAssets, publishCargo } from './publish.mjs'
 
 function fixture(t) {
   const directory = mkdtempSync(join(tmpdir(), 'dimina-publish-test-'))
@@ -12,37 +12,6 @@ function fixture(t) {
   return directory
 }
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status })
-
-test('release tag parsing rejects injection and invalid SemVer', () => {
-  assert.equal(releaseVersion('v1.9.0-beta.1'), '1.9.0-beta.1')
-  for (const tag of ['v01.0.0', 'v1.2.3-01', 'v1.2.3/other', 'v1.2.3;echo', 'v1.2.3+build', 'v1.2.3\n']) assert.throws(() => releaseVersion(tag))
-})
-
-test('registry outages and authentication failures are never treated as missing versions', async () => {
-  assert.equal(await requestJSON('https://example.test/package', {}, async () => response({}, 404)), null)
-  for (const status of [401, 403, 429, 500]) await assert.rejects(requestJSON('https://example.test/package', {}, async () => response({}, status)), new RegExp(String(status)))
-  await assert.rejects(requestJSON('https://example.test/package', { method: 'PUT' }, async () => response({}, 404)), /404/)
-  await assert.rejects(requestJSON('https://example.test/package', {}, async () => response({ errors: [{ detail: 'invalid package' }] })), /invalid package/)
-})
-
-test('npm publishes the checked tarball to next for prereleases', async t => {
-  const directory = fixture(t), calls = []
-  writeFileSync(join(directory, 'dimina-desktop-sdk-1.9.0-beta.1.tgz'), 'verified tarball')
-  await publishNpm(directory, '1.9.0-beta.1', { fetchFn: async () => response({}, 404), runFn: (...args) => calls.push(args) })
-  assert.equal(calls[0][0], 'npm')
-  assert.ok(calls[0][1].includes('--provenance'))
-  assert.equal(calls[0][1][calls[0][1].indexOf('--tag') + 1], 'next')
-})
-
-test('npm duplicate handling skips identical packages and rejects conflicting versions', async t => {
-  const directory = fixture(t), bytes = Buffer.from('verified tarball')
-  writeFileSync(join(directory, 'dimina-desktop-sdk-1.9.0.tgz'), bytes)
-  const integrity = 'sha512-' + createHash('sha512').update(bytes).digest('base64')
-  let published = false
-  await publishNpm(directory, '1.9.0', { fetchFn: async () => response({ dist: { integrity } }), runFn: () => { published = true } })
-  assert.equal(published, false)
-  await assert.rejects(publishNpm(directory, '1.9.0', { fetchFn: async () => response({ dist: { integrity: 'other' } }) }), /different content/)
-})
 
 test('Cargo framing contains UTF-8 metadata and the exact verified crate bytes', () => {
   const metadata = { name: 'tauri-plugin-dimina', vers: '1.9.0', description: '桌面 SDK' }, crate = Buffer.from([0, 1, 255, 3])

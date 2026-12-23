@@ -4,6 +4,7 @@ import { WAIT_TRANSITION_TIMEOUT_MS } from '../../constants/animation.js'
 import { resolveApiNamespaces, resolveGetAppInfo, resolvePageFrameUrl, resolveResourceBaseUrl, resolveShell, resolveStorageAdapter, resolveUrlSync, resolveVirtualFilePrefix } from '../../config.js'
 import { AppManager } from '../../core/appManager.js'
 import { LaunchDiagnostics } from '../../core/launchDiagnostics.js'
+/** @internal */
 import './application.scss'
 
 // 等待下一帧，确保 class 变化触发浏览器重新计算样式后再启动 transition

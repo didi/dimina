@@ -56,6 +56,90 @@ jobs:
       DESKTOP_NPM_BOOTSTRAP_TOKEN: ${{ secrets.DESKTOP_NPM_BOOTSTRAP_TOKEN }}
       DESKTOP_CARGO_BOOTSTRAP_TOKEN: ${{ secrets.DESKTOP_CARGO_BOOTSTRAP_TOKEN }}
 
+  web-sdk-package:
+    name: Build and verify Web SDK
+    needs: native-dependency-versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: fe/.nvmrc
+          package-manager-cache: false
+      - uses: pnpm/setup@v3
+        with:
+          working-directory: fe
+          node-version-file: 'false'
+          install: false
+      - name: Build Web SDK and its workspace dependencies
+        working-directory: fe
+        run: |
+          pnpm install --no-frozen-lockfile
+          pnpm --filter '@dimina/fe-container-sdk...' build
+      - name: Test SDK and verify the npm tarball in an external project
+        run: |
+          node --test scripts/tests/release.test.mjs
+          pnpm --dir fe --filter @dimina/fe-container-sdk typecheck
+          pnpm --dir fe --filter @dimina/fe-container-sdk test
+          node fe/packages/container-sdk/scripts/pack.mjs --tag "$RELEASE_TAG" --output .build/web-sdk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: fe-container-sdk-npm
+          path: .build/web-sdk/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+
+  web-sdk-publish:
+    name: Publish @dimina/fe-container-sdk to npm
+    needs: [web-sdk-package, changelog]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: web-sdk-npm-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release.mjs
+            fe/.nvmrc
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: fe/.nvmrc
+          package-manager-cache: false
+      - name: Install npm with OIDC support
+        run: npm install --global npm@12.2.2 --ignore-scripts --registry https://registry.npmjs.org
+      - uses: actions/download-artifact@v8
+        with:
+          name: fe-container-sdk-npm
+          path: .build/web-sdk
+      - name: Publish the verified tarball with provenance
+        env:
+          BOOTSTRAP_TAG: ${{ vars.FE_CONTAINER_SDK_BOOTSTRAP_TAG }}
+          NODE_AUTH_TOKEN: ${{ vars.FE_CONTAINER_SDK_BOOTSTRAP_TAG == env.RELEASE_TAG && secrets.FE_CONTAINER_SDK_NPM_BOOTSTRAP_TOKEN || '' }}
+        run: |
+          if [[ "$RELEASE_TAG" == "$BOOTSTRAP_TAG" ]]; then
+            test -n "$NODE_AUTH_TOKEN" || { echo '::error::Missing temporary FE_CONTAINER_SDK_NPM_BOOTSTRAP_TOKEN'; exit 1; }
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/web-sdk-bootstrap.npmrc"
+            printf '%s\n' '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}' > "$NPM_CONFIG_USERCONFIG"
+          fi
+          node scripts/release.mjs --package @dimina/fe-container-sdk --tag "$RELEASE_TAG" --directory .build/web-sdk
+
   changelog:
     name: Prepare GitHub Release
     needs: native-dependency-versions

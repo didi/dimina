@@ -6,6 +6,20 @@
 	},
 	"author": "doslin",
 	"description": "Web 端小程序容器运行时 SDK",
+	"license": "Apache-2.0",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/didi/dimina.git",
+		"directory": "fe/packages/container-sdk"
+	},
+	"homepage": "https://didi.github.io/dimina/docs.html?doc=web-sdk",
+	"bugs": {
+		"url": "https://github.com/didi/dimina/issues"
+	},
+	"publishConfig": {
+		"access": "public",
+		"registry": "https://registry.npmjs.org"
+	},
 	"type": "module",
 	"engines": {
 		"node": ">=22.22.3"
@@ -13,6 +27,7 @@
 	"types": "./dist/index.d.ts",
 	"files": [
 		"dist",
+		"types/style.d.ts",
 		"THIRD-PARTY-NOTICES.md"
 	],
 	"exports": {
@@ -20,15 +35,22 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
-		"./style.css": "./dist/index.css",
+		"./style.css": {
+			"types": "./types/style.d.ts",
+			"default": "./dist/index.css"
+		},
 		"./pageFrame": {
 			"types": "./dist/pages/pageFrame/pageFrame.d.ts",
 			"import": "./dist/pageFrame.js"
 		},
-		"./pageFrame.css": "./dist/pageFrame.css"
+		"./pageFrame.css": {
+			"types": "./types/style.d.ts",
+			"default": "./dist/pageFrame.css"
+		}
 	},
 	"scripts": {
 		"test": "vitest run",
+		"test:package": "node scripts/pack.mjs",
 		"test:dev": "vitest",
 		"coverage": "vitest run --coverage",
 		"typecheck": "tsc --noEmit",
@@ -37,9 +59,7 @@
 		"dev": "concurrently --kill-others-on-fail \"vite build --watch\" \"tsc -p tsconfig.build.json --watch\""
 	},
 	"dependencies": {
-		"brotli-compress": "2.2.2",
-		"mitt": "^3.0.1",
-		"vconsole": "^3.15.1"
+		"mitt": "^3.0.1"
 	},
 	"devDependencies": {
 		"@dimina/common": "workspace:^",
@@ -47,8 +67,10 @@
 		"@dimina/render": "workspace:^",
 		"@dimina/service": "workspace:^",
 		"@types/node": "^26.6.12",
+		"brotli-compress": "2.2.2",
 		"sass": "^1.109.0",
 		"typescript": "^5.9.3",
+		"vconsole": "^3.15.1",
 		"vite": "^8.4.4"
 	}
 }
