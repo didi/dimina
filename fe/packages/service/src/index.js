@@ -265,7 +265,7 @@ class Service {
 		})
 
 		this.message.on('pageShow', (msg) => {
-			if (msg.hostEnv) hostEnv.showPage(msg.bridgeId, msg.hostEnv)
+			hostEnv.showPage(msg.bridgeId, msg.hostEnv)
 			// 页面出现在前台时执行
 			runtime.pageShow(msg)
 		})

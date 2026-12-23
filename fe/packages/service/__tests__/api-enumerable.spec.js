@@ -58,6 +58,22 @@ afterAll(() => {
 })
 
 describe('globalApi enumerability contract', () => {
+	it('exposes only registered status bar methods under wx.miniapp', () => {
+		expect(globalApi.miniapp).toBeUndefined()
+		registerEnumerableApiNames(['miniapp.hideStatusBar'])
+		const options = { success: vi.fn(), fail: vi.fn(), complete: vi.fn() }
+		expect(globalApi.miniapp.hideStatusBar(options)).toBe('mocked-result')
+		expect(invokeAPI).toHaveBeenLastCalledWith('miniapp.hideStatusBar', options)
+		expect(globalApi.miniapp.showStatusBar).toBeUndefined()
+		registerEnumerableApiNames(['miniapp.showStatusBar'])
+		globalApi.miniapp.showStatusBar()
+		expect(invokeAPI).toHaveBeenLastCalledWith('miniapp.showStatusBar', undefined)
+		for (const method of ['hideStatusBar', 'showStatusBar']) {
+			expect(globalApi[method]).toBeUndefined()
+			expect(globalApi[`miniapp.${method}`]).toBeUndefined()
+		}
+	})
+
 	// -----------------------------------------------------------------------
 	// 1. Registered name appears in Object.keys / `in` / getOwnPropertyDescriptor
 	//    Bug caught: registration silently failed to define an own property,

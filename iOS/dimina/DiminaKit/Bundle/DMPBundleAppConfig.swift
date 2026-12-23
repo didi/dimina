@@ -18,6 +18,9 @@ public class DMPBundleAppConfig {
     var subPackages: [SubPackageConfig]
     var _entryPagePath: String
     let runtimeType: String
+    var initialStatusBarVisible: Bool {
+        runtimeType != "game" || (app["showStatusBar"] as? Bool == true)
+    }
     var moduleMaps: [String: ModuleConfig]
     
     init(data: [String: Any]) {

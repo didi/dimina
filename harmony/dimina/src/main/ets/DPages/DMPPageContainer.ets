@@ -38,7 +38,9 @@ export struct DMPPageContainer {
   @State selectedTabIndex: number = 0
   @State menuButtonLeft: number = this.getInitialMenuButtonRect().getNumber('left') ?? 0
   @State menuButtonTop: number = this.getInitialMenuButtonRect().getNumber('top') ?? 0
-  private readonly deviceMetricsChangeCallback = (_metrics: DMPMap): void => {
+  @State statusBarHeight: number = DMPDeviceUtil.getSafeAreaAndDisplayWHSync().getNumber('statusBarHeight') ?? 0
+  private readonly deviceMetricsChangeCallback = (metrics: DMPMap): void => {
+    this.statusBarHeight = metrics.getNumber('statusBarHeight') ?? 0
     this.updateMenuButtonPosition()
   }
 
@@ -125,7 +127,8 @@ export struct DMPPageContainer {
         Row() {
           Column() {
             if (this.pageRecord && !(this.getPageStyle()?.isHideTitleBar(this.webViewId))) {
-              DMPPageTitle({ pageRecord: this.pageRecord, appIndex: this.appIndex, webViewId: this.webViewId })
+              DMPPageTitle({ pageRecord: this.pageRecord, appIndex: this.appIndex,
+                webViewId: this.webViewId, statusBarHeight: this.statusBarHeight })
             }
             NodeContainer(this.pageRecord.webViewNodeController)
               .flexShrink(1)

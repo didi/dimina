@@ -1,7 +1,6 @@
 import { DMPLogger } from '../EventTrack/DMPLogger'
 import { DMPWindowUtil } from '../Utils/DMPWindowUtils'
 import { Tags } from '../EventTrack/Tags'
-import { DMPPageStyle } from './DMPPageStyle'
 import { DMPPageRecord } from '../Navigator/DMPPageRecord'
 import { DMPPageContainer } from './DMPPageContainer'
 import { DMPTabBarContainerView } from '../Container/DMPTabBarContainerView'
@@ -25,6 +24,7 @@ export struct DMPPage {
   @State
   private isLaunching: boolean = false
   private isTabBarContainer: boolean = false
+  private readonly statusBarOwner: Object = new Object()
 
   aboutToAppear(): void {
     DMPLogger.d(Tags.DMP_PAGE, `DMPPage aboutToAppear`)
@@ -49,6 +49,7 @@ export struct DMPPage {
   }
 
   aboutToDisappear(): void {
+    DMPWindowUtil.statusBar.hidePage(this.statusBarOwner)
     DMPLogger.d(Tags.DMP_PAGE, "DMPPage aboutToDisappear")
   }
 
@@ -73,11 +74,13 @@ export struct DMPPage {
     .hideTitleBar(true)
     .expandSafeArea([SafeAreaType.KEYBOARD])
     .onShown(() => {
-      DMPWindowUtil.setWindowBarDarkMode(getContext(this), this.getPageStyle()?.isStatusBarDarkMode() ?? false)
-
+      const active = this.isTabBarContainer ? this.app?.navigatorManager.getActivePageRecord() : this.pageRecord
+      if (!active) return
+      DMPWindowUtil.statusBar.showPage(this.statusBarOwner, DMPApp.getWindowStage(), active)
+      DMPWindowUtil.setWindowBarDarkMode(getContext(this), active.pageStyle?.isStatusBarDarkMode() ?? false)
     })
     .onHidden(() => {
-
+      DMPWindowUtil.statusBar.hidePage(this.statusBarOwner)
     })
     .onBackPressed(() => {
       // 如果页面还没有 onready 添加事件拦截
@@ -99,16 +102,6 @@ export struct DMPPage {
       return true;
     })
     .backgroundColor(Color.Black)
-
-  }
-
-  private getPageStyle(): DMPPageStyle | undefined {
-    const pageRecord =
-      DMPAppManager.sharedInstance().getApp(this.appIndex)?.navigatorManager.getPageRecordById(this.webViewId)
-    if (pageRecord) {
-      return pageRecord.pageStyle
-    }
-    return undefined;
   }
 }
 

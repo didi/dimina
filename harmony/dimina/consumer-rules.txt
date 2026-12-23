@@ -52,6 +52,7 @@ dispatchJsTask
 dispatchJsTaskAb
 dispatchJsTaskPath
 dispatchMessage
+dispatchStatusBar
 domReady
 downloadFile
 enableAlertBeforeUnload

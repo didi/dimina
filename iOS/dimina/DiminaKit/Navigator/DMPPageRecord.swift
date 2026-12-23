@@ -17,6 +17,7 @@ public class DMPPageRecord {
     var homeButtonForceHidden: Bool = false
     /// Set by `wx.showNavigationBarLoading()` / `wx.hideNavigationBarLoading()`.
     var navigationBarLoading: Bool = false
+    var statusBarVisible: Bool?
     /// Set by `wx.enableAlertBeforeUnload({ message })` / cleared by `wx.disableAlertBeforeUnload()`.
     var alertBeforeUnloadMessage: String? = nil
 //    var pageStyle: DMPPageStyle?

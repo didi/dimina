@@ -13,6 +13,7 @@ export class DMPPageRecord {
   params: DMPMap | undefined
   navStyle: DMPMap | undefined
   pageStyle: DMPPageStyle | undefined
+  statusBarVisible?: boolean
   componentParams: Map<string, DMPMap> = new Map()
   isShowLoading: boolean = false;
   showLoadingTitle: string = '';

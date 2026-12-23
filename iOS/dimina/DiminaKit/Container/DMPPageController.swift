@@ -64,6 +64,11 @@ public class DMPPageController: UIViewController {
         navigationStatusBarStyle
     }
 
+    public override var prefersStatusBarHidden: Bool {
+        let record = navigator?.pageRecord(webViewId: webview.getWebViewId())
+        return !(record?.statusBarVisible ?? app?.getBundleAppConfig()?.initialStatusBarVisible ?? true)
+    }
+
     /// Initialization method
     /// - Parameters:
     ///   - pagePath: Page path

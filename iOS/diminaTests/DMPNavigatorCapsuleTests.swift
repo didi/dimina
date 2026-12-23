@@ -116,6 +116,64 @@ final class DMPNavigatorCapsuleTests: XCTestCase {
         }
     }
 
+    func testStatusBarVisibilityFollowsCallingTabAndRestoresOnReturn() async throws {
+        _ = NavigationBarAPI()
+        let fixture = await makeRoutingFixture(name: "status-bar", bundleConfig: makeTabbedBundleConfig(),
+                                               registeredWithManager: true)
+        defer { fixture.app.destroy(); destroyRoutingFixture(fixture) }
+        let navigator = fixture.navigator
+        let launched = await navigator.launch(to: "pages/home/index", animated: false, showsLaunchLoading: false)
+        XCTAssertTrue(launched)
+        let tabs = try XCTUnwrap(fixture.navigationController.topViewController as? DMPTabBarContainerController)
+        let home = try XCTUnwrap(tabs.currentPageController)
+        let homeID = home.getWebView().getWebViewId()
+        func call(_ name: String, id: Int, fails: Bool = false) async throws {
+            let handler = try XCTUnwrap(DMPContainerApi.getHandler(for: name))
+            let done = expectation(description: name)
+            var types: [DMPBridgeCallbackType] = []
+            let env = DMPBridgeEnv(appIndex: fixture.app.getAppIndex(), appId: fixture.app.getAppId(), webViewId: id)
+            _ = handler(DMPBridgeParam(value: [:]), env) { result, type in
+                types.append(type)
+                XCTAssertEqual(result.get("errMsg") as? String, name + (fails ? ":fail page not found" : ":ok"))
+                if type == .complete { done.fulfill() }
+            }
+            await fulfillment(of: [done], timeout: 2)
+            XCTAssertEqual(types, [fails ? .fail : .success, .complete])
+        }
+        XCTAssertFalse(home.prefersStatusBarHidden)
+        try await call("miniapp.hideStatusBar", id: homeID)
+        XCTAssertTrue(home.prefersStatusBarHidden)
+        _ = await navigator.switchTab(to: "pages/settings/index", animated: false)
+        XCTAssertEqual(tabs.childForStatusBarHidden?.prefersStatusBarHidden, false)
+        try await call("miniapp.hideStatusBar", id: homeID)
+        XCTAssertEqual(tabs.childForStatusBarHidden?.prefersStatusBarHidden, false)
+        _ = await navigator.switchTab(to: "pages/home/index", animated: false)
+        XCTAssertTrue(tabs.childForStatusBarHidden === home)
+        XCTAssertTrue(home.prefersStatusBarHidden)
+        await navigator.navigateTo(to: "pages/detail/index", animated: false)
+        let detail = try XCTUnwrap(fixture.navigationController.topViewController as? DMPPageController)
+        XCTAssertFalse(detail.prefersStatusBarHidden)
+        let detailID = detail.getWebView().getWebViewId()
+        navigator.navigateBack(animated: false)
+        try await call("miniapp.showStatusBar", id: detailID, fails: true)
+        XCTAssertTrue(home.prefersStatusBarHidden)
+        try await call("miniapp.showStatusBar", id: homeID)
+        XCTAssertFalse(home.prefersStatusBarHidden)
+    }
+
+    func testGameStatusBarDefaultsToHidden() async throws {
+        for visible in [nil, false, true] as [Bool?] {
+            var app: [String: Any] = ["runtimeType": "game", "pages": ["game"]]
+            app["showStatusBar"] = visible
+            let config = DMPBundleAppConfig(data: ["app": app])
+            let fixture = await makeRoutingFixture(name: "game-status-bar", bundleConfig: config)
+            defer { destroyRoutingFixture(fixture) }
+            _ = await fixture.navigator.launch(to: "game", animated: false, showsLaunchLoading: false)
+            let page = try XCTUnwrap(fixture.navigationController.topViewController as? DMPPageController)
+            XCTAssertEqual(page.prefersStatusBarHidden, visible != true)
+        }
+    }
+
     func testPageForegroundUpdatesStatusBarAlongsideCapsule() async throws {
         let fixture = await makeRoutingFixture(name: "navigation-foreground")
         defer { destroyRoutingFixture(fixture) }

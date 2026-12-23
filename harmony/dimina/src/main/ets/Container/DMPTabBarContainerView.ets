@@ -1,4 +1,5 @@
 import { DMPMap } from '../Utils/DMPMap'
+import { DMPWindowUtil } from '../Utils/DMPWindowUtils'
 import { DMPRetainedTabState } from '../Navigator/DMPNavigatorManager'
 import { DMPTabBar } from '../Components/DMPTabBar'
 import { DMPTabBarConfig, DMPTabBarItem } from '../Bundle/Model/DMPBundleAppConfigNext'
@@ -416,6 +417,7 @@ export struct DMPTabBarContainerView {
       // 在触发 onHide/onShow 之前先更新 currentTabWebViewId，
       // 避免 lifecycle 内部再次访问 currentWebViewId 时拿到旧值
       this.app.navigatorManager.setCurrentTabWebViewId(currentPageRecord.webViewId)
+      DMPWindowUtil.statusBar.selectTab(previousWebViewId, currentPageRecord)
       const navigator = this.app.navigatorManager.getCurNavigator()
       if (navigator) {
         navigator.getNavigator().updateTabBarSelection(previousWebViewId, currentPageRecord.webViewId, wasPrevTabVisible)

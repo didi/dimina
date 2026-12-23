@@ -38,8 +38,9 @@ class HostEnv {
 	}
 
 	showPage(bridgeId, snapshot) {
+		// 原生端切换已加载的 tab 只派发 pageShow，不会重入页面栈或附带新快照。
 		this.shownPageId = bridgeId
-		this.setPage(bridgeId, snapshot)
+		if (snapshot) this.setPage(bridgeId, snapshot)
 	}
 
 	removePage(bridgeId) {

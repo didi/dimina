@@ -165,6 +165,7 @@ class DiminaActivity : ComponentActivity() {
 
     // UI state for navigation bar
     private val showNavigationBar = mutableStateOf(true)
+    private var statusBarVisible = true
     private val navigationBarTitle = mutableStateOf("")
     private val navigationBarLoadingForPage = mutableStateOf(false)
     private val navigationBarTextColor = mutableStateOf(Color.Black)
@@ -337,6 +338,7 @@ class DiminaActivity : ComponentActivity() {
         var bridgeStarted: Boolean = false,
         // wx.hideHomeButton 按页面（tab）实例记账：后台 tab 的迟到调用只影响自己
         val homeButtonHidden: MutableState<Boolean> = mutableStateOf(false),
+        var statusBarVisible: Boolean? = null,
         val navigationBarLoading: MutableState<Boolean> = mutableStateOf(false),
         val alertBeforeUnloadMessage: MutableState<String?> = mutableStateOf(null),
     )
@@ -656,6 +658,7 @@ class DiminaActivity : ComponentActivity() {
         alertBeforeUnloadForPage.value = null
         tabPageStates.values.forEach {
             it.homeButtonHidden.value = false
+            it.statusBarVisible = null
             it.navigationBarLoading.value = false
             it.alertBeforeUnloadMessage.value = null
         }
@@ -824,7 +827,8 @@ class DiminaActivity : ComponentActivity() {
     }
 
 
-    private fun setInitialStyle(config: MergedPageConfig) {
+    private fun setInitialStyle(config: MergedPageConfig, tabStatusBarVisible: Boolean? = null) {
+        applyStatusBarVisibility(tabStatusBarVisible ?: appConfig.app.initialStatusBarVisible)
         // Set navigation bar visibility based on navigationStyle
         showNavigationBar.value = config.navigationStyle != "custom"
 
@@ -1116,7 +1120,7 @@ class DiminaActivity : ComponentActivity() {
 
         selectedTabIndex.intValue = targetIndex
         currentPagePath.value = targetState.pathInfo.pagePath
-        setInitialStyle(targetState.configInfo)
+        setInitialStyle(targetState.configInfo, targetState.statusBarVisible)
         activateTabState(targetIndex)
 
         if (!wasUsingTabBarContainer || previousIndex != targetIndex) {
@@ -1366,6 +1370,29 @@ class DiminaActivity : ComponentActivity() {
 
     fun setNavigationBarTitle(title: String) {
         navigationBarTitle.value = title
+    }
+
+    // 在主线程重新核对页面身份。redirectTo 会复用 Bridge，但会更换 resourceLoadId。
+    internal fun setPageStatusBarVisible(caller: BridgeCallContext, visible: Boolean): Boolean {
+        if (isDestroyed || isFinishing || pageResourcesReleased ||
+            caller.resourceLoadId == null || caller.bridge.resourceLoadId != caller.resourceLoadId
+        ) return false
+        if (useTabBarContainer.value) {
+            val tab = tabPageStates.values.firstOrNull { it.bridge === caller.bridge } ?: return false
+            if (tab.index == selectedTabIndex.intValue) applyStatusBarVisibility(visible)
+            tab.statusBarVisible = visible
+        } else {
+            if (bridge !== caller.bridge) return false
+            applyStatusBarVisibility(visible)
+        }
+        return true
+    }
+
+    private fun applyStatusBarVisibility(visible: Boolean) {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        val statusBars = WindowInsetsCompat.Type.statusBars()
+        if (visible) controller.show(statusBars) else controller.hide(statusBars)
+        statusBarVisible = visible
     }
 
     fun setNavigationBarColor(frontColor:String, backgroundColor: String) {
@@ -1822,6 +1849,7 @@ class DiminaActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         if (destroyedByHost) return
+        if (::appConfig.isInitialized) applyStatusBarVisibility(statusBarVisible)
         if (suspendedForMiniProgramNavigation) {
             if (visibilityTracker.onActivityVisible(miniProgram.appId, this)) {
                 dispatchMiniProgramShow()
@@ -2797,6 +2825,7 @@ class DiminaActivity : ComponentActivity() {
                     state.bridgeStarted = false
                     // 页面身份被替换，清掉上一任页面的隐藏标记，否则会跨 redirectTo 泄漏到新页面
                     state.homeButtonHidden.value = false
+                    state.statusBarVisible = null
                 }
 
                 currentBridge.destroy(true)

@@ -5,6 +5,13 @@ import org.junit.Test
 
 class StatusBarInsetResolverTest {
     @Test
+    fun `hidden status bar preserves only the actual cutout`() {
+        for (cutout in listOf(0, 90)) {
+            assertEquals(cutout, StatusBarInsetResolver.resolveTopInsetPx(0, cutout, 96, 72, statusBarVisible = false))
+        }
+    }
+
+    @Test
     fun `keeps pixel cutout safe area instead of truncating it to legacy resource height`() {
         val topInset = StatusBarInsetResolver.resolveTopInsetPx(
             statusBarInsetPx = 96,

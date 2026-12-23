@@ -19,6 +19,8 @@ public class NavigationBarAPI: DMPContainerApi {
     private static let SHOW_NAVIGATION_BAR_LOADING = "showNavigationBarLoading"
     private static let HIDE_NAVIGATION_BAR_LOADING = "hideNavigationBarLoading"
     private static let HIDE_HOME_BUTTON = "hideHomeButton"
+    private static let HIDE_STATUS_BAR = "miniapp.hideStatusBar"
+    private static let SHOW_STATUS_BAR = "miniapp.showStatusBar"
     private static let ENABLE_ALERT_BEFORE_UNLOAD = "enableAlertBeforeUnload"
     private static let DISABLE_ALERT_BEFORE_UNLOAD = "disableAlertBeforeUnload"
     
@@ -161,6 +163,34 @@ public class NavigationBarAPI: DMPContainerApi {
         }
         
         return DMPAsyncResult()
+    }
+
+    @BridgeMethod(HIDE_STATUS_BAR)
+    var hideStatusBar: DMPBridgeMethodHandler = statusBarHandler(visible: false)
+
+    @BridgeMethod(SHOW_STATUS_BAR)
+    var showStatusBar: DMPBridgeMethodHandler = statusBarHandler(visible: true)
+
+    private static func statusBarHandler(visible: Bool) -> DMPBridgeMethodHandler {
+        let method = visible ? SHOW_STATUS_BAR : HIDE_STATUS_BAR
+        return { _, env, callback in
+            let app = DMPAppManager.sharedInstance().getApp(appIndex: env.appIndex)
+            DispatchQueue.main.async {
+                guard let app, let navigator = app.getNavigator(),
+                      let record = navigator.pageRecord(webViewId: env.webViewId) else {
+                    DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "\(method):fail page not found")
+                    return
+                }
+                record.statusBarVisible = visible
+                if navigator.isActiveNavigationOwner(),
+                   let page = topPageController(for: app), page.getWebView().getWebViewId() == env.webViewId {
+                    page.setNeedsStatusBarAppearanceUpdate()
+                    navigator.navigationController?.setNeedsStatusBarAppearanceUpdate()
+                }
+                DMPContainerApi.invokeSuccess(callback: callback, param: DMPMap(["errMsg": "\(method):ok"]))
+            }
+            return DMPAsyncResult()
+        }
     }
 
     // Hide the home button for the calling page (wx.hideHomeButton)

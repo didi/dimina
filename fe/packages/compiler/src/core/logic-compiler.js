@@ -369,7 +369,7 @@ async function buildJSByPath(packageName, module, compileRes, mainCompileRes, is
 				}
 			}
 
-			const wxMemberName = getWxMemberName(node)
+			const wxMemberName = getWxMemberName(node, parent)
 			if (wxMemberName) {
 				warnUnsupportedWxApi(
 					wxMemberName,

@@ -2,6 +2,7 @@ import { callback, cloneDeep, isFunction, isNil } from '@dimina/common'
 import hostEnv, { systemInfoFields } from '../../core/host-env'
 import message from '../../core/message'
 import router from '../../core/router'
+import { callbackBridgeId } from '../../core/safe-callback'
 
 function pick(obj, keys) {
     if (!obj) return obj;
@@ -83,7 +84,13 @@ function invokeMessage(name, params, target, isExtBridge) {
 	if (!isExtBridge && backgroundControlApis.has(name)) {
 		for (const key of ['success', 'fail', 'complete']) callback.allowInBackground(params?.[key])
 	}
-	const systemInfoPage = !isExtBridge && (name === 'getSystemInfo' || name === 'getSystemInfoAsync') ? hostEnv.getPageId() : undefined
+	let pageId
+	if (!isExtBridge && (name === 'getSystemInfo' || name === 'getSystemInfoAsync')) {
+		pageId = hostEnv.getPageId()
+	}
+	if (!isExtBridge && (name === 'miniapp.hideStatusBar' || name === 'miniapp.showStatusBar')) {
+		pageId = callbackBridgeId ?? hostEnv.getPageId()
+	}
 	const msg = {
 		type: 'invokeAPI',
 		target,
@@ -91,7 +98,7 @@ function invokeMessage(name, params, target, isExtBridge) {
 			name,
 			// Retained contexts and queries keep their owner after another page opens.
 			bridgeId: !isExtBridge && name === 'mapContext' ? params.mapBridgeId
-				: !isExtBridge && name === 'selectorQuery' ? params.selectorBridgeId : systemInfoPage ?? router.getPageInfo().id,
+				: !isExtBridge && name === 'selectorQuery' ? params.selectorBridgeId : pageId ?? router.getPageInfo().id,
 			params,
 		},
 	}

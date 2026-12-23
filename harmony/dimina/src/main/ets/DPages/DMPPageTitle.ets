@@ -1,6 +1,4 @@
-import { DMPApp } from '../DApp/DMPApp'
 import { DMPPageStyle } from './DMPPageStyle'
-import { DMPWindowUtil } from '../Utils/DMPWindowUtils'
 import { DMPPageRecord } from '../Navigator/DMPPageRecord'
 import { DMPAppManager } from '../DApp/DMPAppManager'
 import { DMPMenuButtonLayout } from '../Utils/DMPMenuButtonLayout'
@@ -16,6 +14,7 @@ export struct DMPPageTitle {
   appIndex: number
   @Prop
   webViewId: number
+  @Prop statusBarHeight: number
   private readonly titleHorizontalInset: number = DMPMenuButtonLayout.titleHorizontalInset
 
   aboutToAppear(): void {
@@ -25,7 +24,7 @@ export struct DMPPageTitle {
   build() {
     Column() {
       Blank()
-        .height(px2vp(DMPWindowUtil.getTopSafeArea(DMPApp.getWindowStage())))
+        .height(this.statusBarHeight)
       Stack() {
         Row() {
           if (this.getPageStyle(this.pageRecord)?.isNavigationBarLoading()) {

@@ -42,6 +42,10 @@ final class DMPTabBarContainerController: UIViewController {
         currentPageController
     }
 
+    override var childForStatusBarHidden: UIViewController? {
+        currentPageController
+    }
+
     init(
         initialPath: String,
         query: [String: Any]?,
@@ -319,6 +323,8 @@ final class DMPTabBarContainerController: UIViewController {
     }
 
     private func updateVisibleTab() {
+        setNeedsStatusBarAppearanceUpdate()
+        navigationController?.setNeedsStatusBarAppearanceUpdate()
         for (index, controller) in tabControllers {
             let isSelected = index == selectedIndex
             controller.view.isHidden = !isSelected

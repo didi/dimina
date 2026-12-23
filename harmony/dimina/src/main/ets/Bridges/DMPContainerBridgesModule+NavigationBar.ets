@@ -13,7 +13,23 @@ export class DMPContainerBridgesModuleNavigationBar extends DMPContainerBridgesM
   getExportMethods(): string[] {
     return ['setNavigationBarTitle', 'setNavigationBarColor', 'setNavigationTitleColor', 'showNavigationBar',
       'hideNavigationBar', 'showNavigationBarLoading', 'hideNavigationBarLoading', 'hideHomeButton',
+      'miniapp.showStatusBar', 'miniapp.hideStatusBar',
       'enableAlertBeforeUnload', 'disableAlertBeforeUnload'];
+  }
+
+  async dispatchStatusBar(method: string, callback: DMPBridgeCallback, webViewId: number): Promise<void> {
+    const page = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!page) {
+      this.invokeFailureCallback(callback, null, method + ':fail page not found')
+      return
+    }
+    try {
+      await DMPWindowUtil.statusBar.setVisible(page, method === 'miniapp.showStatusBar')
+    } catch (error) {
+      this.invokeFailureCallback(callback, null, method + ':fail ' + (error as Error).message)
+      return
+    }
+    this.invokeSuccessCallback(callback, new DMPMap({ errMsg: method + ':ok' }))
   }
 
   setNavigationBarTitle(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {

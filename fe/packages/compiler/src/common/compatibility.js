@@ -165,7 +165,7 @@ function isDividerCell(value = '') {
 	return /^:?-{3,}:?$/.test(value.trim())
 }
 
-function getWxMemberName(node) {
+function getWxMemberName(node, parent) {
 	if (node?.type !== 'MemberExpression') {
 		return null
 	}
@@ -174,6 +174,14 @@ function getWxMemberName(node) {
 		return null
 	}
 
+	const name = getStaticMemberName(node)
+	if (name !== 'miniapp') return name
+	// 多端框架按具体方法标注平台支持情况，不能把整个命名空间标为可用。
+	const method = parent?.type === 'MemberExpression' && parent.object === node && getStaticMemberName(parent)
+	return method ? `miniapp.${method}` : null
+}
+
+function getStaticMemberName(node) {
 	if (!node.computed && node.property?.type === 'Identifier') {
 		return node.property.name
 	}

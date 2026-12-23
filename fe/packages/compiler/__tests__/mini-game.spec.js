@@ -26,7 +26,7 @@ describe('mini game compiler entry', () => {
 
 	it('detects game.js/game.json, emits one logic entry, and skips page assets', async () => {
 		write('project.config.json', JSON.stringify({ appid: 'mini-game-app', compileType: 'game' }))
-		write('game.json', JSON.stringify({ deviceOrientation: 'landscape' }))
+		write('game.json', JSON.stringify({ deviceOrientation: 'landscape', showStatusBar: true }))
 		write('game.js', "const score = require('./score')\nglobalThis.result = score + 1\n")
 		write('score.js', 'module.exports = 41\n')
 
@@ -39,6 +39,7 @@ describe('mini game compiler entry', () => {
 			entryPagePath: 'game',
 			pages: ['game'],
 			deviceOrientation: 'landscape',
+			showStatusBar: true,
 			window: { navigationStyle: 'custom' },
 		})
 		expect(config.modules).toEqual({})

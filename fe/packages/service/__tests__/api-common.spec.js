@@ -21,6 +21,22 @@ async function loadCommonApi() {
 }
 
 describe('invokeAPI promise-like behavior', () => {
+	it('targets the shown native tab after switching back and respects the calling page during its lifecycle', async () => {
+		const { bridge, invokeAPI } = await loadCommonApi()
+		const { default: router } = await import('../src/core/router.js')
+		const { invokeSafely } = await import('../src/core/safe-callback.js')
+		await import('../src/index.js')
+		router.push({ id: 'first' })
+		router.push({ id: 'second' })
+		for (const bridgeId of ['first', 'second', 'first']) {
+			bridge.onMessage({ type: 'pageShow', body: { bridgeId } })
+		}
+		invokeAPI('miniapp.showStatusBar', { success() {} })
+		expect(bridge.invoke.mock.calls.at(-1)[0].body.bridgeId).toBe('first')
+		invokeSafely({ bridgeId: 'second' }, () => invokeAPI('miniapp.hideStatusBar', { success() {} }))
+		expect(bridge.invoke.mock.calls.at(-1)[0].body.bridgeId).toBe('second')
+	})
+
 	it('keeps the window resize listener for successive viewport changes', async () => {
 		const { bridge, callback } = await loadCommonApi()
 		const { onWindowResize } = await import('../src/api/core/ui/window/index.js')
@@ -209,6 +225,8 @@ describe('invokeAPI promise-like behavior', () => {
 	it.each([
 		'hideNavigationBarLoading',
 		'hideHomeButton',
+		'miniapp.hideStatusBar',
+		'miniapp.showStatusBar',
 		'disableAlertBeforeUnload',
 		'getSetting',
 		'getBatteryInfo',

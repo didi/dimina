@@ -3,6 +3,8 @@ package com.didi.dimina.api.ui
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
+import com.didi.dimina.api.NoneResult
+import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.ui.container.DiminaActivity
 import org.json.JSONObject
 
@@ -27,6 +29,8 @@ class NavigationBarApi : BaseApiHandler() {
         const val SHOW_NAVIGATION_BAR_LOADING = "showNavigationBarLoading"
         const val HIDE_NAVIGATION_BAR_LOADING = "hideNavigationBarLoading"
         const val HIDE_HOME_BUTTON = "hideHomeButton"
+        const val HIDE_STATUS_BAR = "miniapp.hideStatusBar"
+        const val SHOW_STATUS_BAR = "miniapp.showStatusBar"
         const val ENABLE_ALERT_BEFORE_UNLOAD = "enableAlertBeforeUnload"
         const val DISABLE_ALERT_BEFORE_UNLOAD = "disableAlertBeforeUnload"
     }
@@ -37,6 +41,8 @@ class NavigationBarApi : BaseApiHandler() {
         SHOW_NAVIGATION_BAR_LOADING,
         HIDE_NAVIGATION_BAR_LOADING,
         HIDE_HOME_BUTTON,
+        HIDE_STATUS_BAR,
+        SHOW_STATUS_BAR,
         ENABLE_ALERT_BEFORE_UNLOAD,
         DISABLE_ALERT_BEFORE_UNLOAD,
     )
@@ -49,6 +55,24 @@ class NavigationBarApi : BaseApiHandler() {
         responseCallback: (String) -> Unit,
     ): APIResult {
         return when (apiName) {
+            HIDE_STATUS_BAR, SHOW_STATUS_BAR -> {
+                val caller = activity.currentBridgeCallContext
+                activity.runOnUiThread {
+                    val error = try {
+                        if (caller != null && activity.setPageStatusBarVisible(caller, apiName == SHOW_STATUS_BAR)) {
+                            null
+                        } else "page not found"
+                    } catch (e: RuntimeException) {
+                        e.message ?: "window unavailable"
+                    }
+                    val result = JSONObject().put("errMsg", if (error == null) "$apiName:ok" else "$apiName:fail $error")
+                    if (error == null) ApiUtils.invokeSuccess(params, result, responseCallback)
+                    else ApiUtils.invokeFail(params, result, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, result)
+                }
+                NoneResult()
+            }
+
             SET_NAVIGATION_BAR_TITLE -> {
                 val title = params.optString("title")
                 if (title.isEmpty()) {

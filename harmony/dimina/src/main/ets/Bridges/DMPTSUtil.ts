@@ -17,7 +17,10 @@ export class DMPTSUtil {
     if (!params) {
       params = new Object();
     }
-    if (originMethod.startsWith('FileSystemManager.') && obj.dispatchFileSystemManager) {
+    if ((originMethod === 'miniapp.hideStatusBar' || originMethod === 'miniapp.showStatusBar') && obj.dispatchStatusBar) {
+      // The Worker RPC is synchronous. Only the callbacks cross threads, never the window Promise.
+      obj.dispatchStatusBar.call(obj, originMethod, callback, webViewId)
+    } else if (originMethod.startsWith('FileSystemManager.') && obj.dispatchFileSystemManager) {
       result = obj.dispatchFileSystemManager.call(obj, originMethod, params, callback)
     } else if (originMethod.startsWith('VideoDecoder.') && obj.dispatchVideoDecoder) {
       result = obj.dispatchVideoDecoder.call(obj, originMethod, params, callback)

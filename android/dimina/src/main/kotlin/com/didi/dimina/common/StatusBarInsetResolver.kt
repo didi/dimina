@@ -11,7 +11,9 @@ internal object StatusBarInsetResolver {
         displayCutoutInsetPx: Int,
         statusBarResourcePx: Int,
         defaultStatusBarResourcePx: Int,
+        statusBarVisible: Boolean = true,
     ): Int {
+        if (!statusBarVisible) return displayCutoutInsetPx
         val runtimeInsetPx = maxOf(statusBarInsetPx, displayCutoutInsetPx)
         if (runtimeInsetPx > 0) {
             return runtimeInsetPx

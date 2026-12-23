@@ -50,6 +50,19 @@ describe('dependency-directed compiler stages', () => {
 			.rejects.toThrow('Invalid compiler stages')
 	})
 
+	it('reports individual miniapp methods and keeps unknown methods unsupported', async () => {
+		writeFile(`${pagePath}.js`, 'Page({ onLoad() { wx.miniapp.hideStatusBar(); wx["miniapp"]["showStatusBar"](); wx.miniapp.unknown() } })')
+		await build(outputDir, tempDir, false, { compatibilityReport: true })
+		const report = JSON.parse(readOutput('dimina-compatibility-report.json'))
+		const platforms = { Android: 'supported', iOS: 'supported', Harmony: 'supported', Web: 'unavailable' }
+		expect(report.apis).toMatchObject([
+			{ name: 'miniapp.hideStatusBar', platforms },
+			{ name: 'miniapp.showStatusBar', platforms },
+			{ name: 'miniapp.unknown', platforms: null },
+		])
+		expect(report.warnings).toEqual([expect.stringContaining('wx.miniapp.unknown')])
+	})
+
 	it('writes a platform compatibility report from both workers only when requested', async () => {
 		const reportName = 'dimina-compatibility-report.json'
 		writeFile(`${pagePath}.js`, 'Page({ onLoad() { wx.openBluetoothAdapter(); wx["hostExample"]() } })\n')

@@ -141,6 +141,7 @@ export class DMPBundleAppConfigNext {
       pagePrivateConfig['backgroundColor'] || appWindowConfig['backgroundColor'] || '#fff');
     mergedConfig.set('navigationStyle',
       pagePrivateConfig['navigationStyle'] || appWindowConfig['navigationStyle'] || 'default');
+    mergedConfig.set('showStatusBar', this.runtimeType !== 'game' || this.app['showStatusBar'] === true);
     mergedConfig.set('homeButton',
       pagePrivateConfig['homeButton'] ?? appWindowConfig['homeButton'] ?? false);
     mergedConfig.set('usingComponents', pagePrivateConfig['usingComponents'] || {});

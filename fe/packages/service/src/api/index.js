@@ -31,6 +31,12 @@ for (const f of Object.values(apiInfo)) {
 // 撞 Object.prototype 成员（toString 等）或与已有实现重名的名字直接跳过。
 export function registerEnumerableApiNames(names) {
 	for (const name of names || []) {
+		// 微信多端框架的状态栏接口只在支持的宿主下挂到 wx.miniapp。
+		if (name === 'miniapp.hideStatusBar' || name === 'miniapp.showStatusBar') {
+			api.miniapp ??= {}
+			api.miniapp[name.slice('miniapp.'.length)] ??= opts => invokeAPI(name, opts)
+			continue
+		}
 		if (
 			typeof name !== 'string'
 			|| blockedPublicApiNames.has(name)

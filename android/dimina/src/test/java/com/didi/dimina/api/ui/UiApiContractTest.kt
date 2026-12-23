@@ -1,6 +1,8 @@
 package com.didi.dimina.api.ui
 
 import com.didi.dimina.api.ApiRegistry
+import com.didi.dimina.bean.App
+import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -9,6 +11,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class UiApiContractTest {
+    @Test
+    fun `only games default to hidden and only miniapp exposes status bar APIs`() {
+        val registry = ApiRegistry()
+        NavigationBarApi().registerWith(registry)
+        for (method in listOf("hideStatusBar", "showStatusBar")) {
+            assertTrue(registry.isApiAvailable("miniapp.$method"))
+            assertFalse(registry.isApiAvailable(method))
+        }
+        fun visible(fields: String) = Json.decodeFromString<App>("""{"pages":[],$fields}""").initialStatusBarVisible
+        assertTrue(visible(""""window":{"navigationStyle":"custom"}"""))
+        assertTrue(visible(""""showStatusBar":false"""))
+        assertFalse(visible(""""runtimeType":"game""""))
+        assertFalse(visible(""""runtimeType":"game","showStatusBar":false"""))
+        assertTrue(visible(""""runtimeType":"game","showStatusBar":true"""))
+    }
+
     @Test
     fun `setNavigationBarColor frontColor only accepts white and black`() {
         assertTrue(isValidNavigationBarFrontColor("#ffffff"))

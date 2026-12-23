@@ -29,8 +29,13 @@ data class App(
     val tabBar: TabBarConfig? = null,
     val subPackages: List<SubPackage>? = null,
     val networkTimeout: NetworkTimeout? = null,
-    val debug: Boolean? = null
-)
+    val debug: Boolean? = null,
+    val showStatusBar: Boolean? = null,
+) {
+    // 微信 game.json 默认隐藏。普通小程序的自定义导航栏不控制系统状态栏。
+    internal val initialStatusBarVisible: Boolean
+        get() = runtimeType != "game" || showStatusBar == true
+}
 
 @Serializable
 data class WindowConfig(

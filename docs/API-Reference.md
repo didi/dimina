@@ -339,6 +339,8 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | hideNavigationBarLoading         | ✓       | ✓   | ✓       | ✓   |
 |               | enableAlertBeforeUnload          | ✓       | ✓   | ✓       | ✓   |
 |               | disableAlertBeforeUnload         | ✓       | ✓   | ✓       | ✓   |
+| 界面 - 状态栏 | miniapp.hideStatusBar            | ✓       | ✓   | ✓       | ✗   |
+|               | miniapp.showStatusBar            | ✓       | ✓   | ✓       | ✗   |
 | 界面 - 窗口   | onWindowResize                   | ✗       | ✗   | ✗       | ✓   |
 |               | offWindowResize                  | ✗       | ✗   | ✗       | ✓   |
 | 界面 - 滚动   | pageScrollTo                     | ✓       | ✓   | ✓       | ✓   |
@@ -511,6 +513,22 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 - `openDocument` 支持 `doc`、`docx`、`xls`、`xlsx`、`ppt`、`pptx` 和 `pdf`。Android 调用已安装的系统文档应用，iOS 使用 Quick Look，HarmonyOS 使用 PreviewKit；系统没有可用预览器或文件不可读时会走 `fail`。iOS 会按 `showMenu` 尽量隐藏或显示 Quick Look 操作入口；Android 与 HarmonyOS 的菜单由系统预览器决定，无法保证与微信客户端完全一致。
 - `uploadFile` 在 Android、iOS 和 HarmonyOS 上同步返回 `UploadTask`，支持 `abort`、上传进度和响应头监听；Web 暂不支持。基础上传参数 `url`、`filePath`、`name`、`header`、`formData`、`timeout` 已对齐。`enableHttp2`、`enableQuic`、`enableProfile` 的平台加速或性能信息暂不保证。
 - HarmonyOS 系统 socket 的绑定接口本身是异步的；`UDPSocket.bind()` 未指定端口时会先选定并同步返回一个临时端口，最终绑定成功以 `onListening` 为准，端口冲突等失败通过 `onError` 返回。Android 与 iOS 会直接返回内核实际绑定的端口。
+
+## 系统状态栏
+
+Dimina 使用微信多端框架的 [wx.miniapp.hideStatusBar](https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/miniapp/api/miniapp/hideStatusBar.html) 和 [wx.miniapp.showStatusBar](https://developers.weixin.qq.com/miniprogram/dev/platform-capabilities/miniapp/api/miniapp/showStatusBar.html) 控制顶部时间、电量等系统图标。微信文档标注 iOS 1.5.8 起可用，Dimina 同时支持 Android 和 HarmonyOS。跨环境运行时先检查能力。
+
+```js
+if (wx.canIUse('miniapp.hideStatusBar')) {
+  wx.miniapp.hideStatusBar({ fail: console.error })
+}
+// 同一页面需要恢复显示时调用 wx.miniapp.showStatusBar()
+```
+
+- 普通小程序默认显示。设置随页面实例保留，切换 Tab、打开新页或返回时使用目标页的状态。退出小程序后恢复宿主状态。两个接口都接受 `success`、`fail` 和 `complete`，省略回调时返回 Promise。
+- [小游戏](https://developers.weixin.qq.com/minigame/dev/reference/configuration/app.html) 读取 `game.json` 顶层布尔值 `showStatusBar`，默认 `false`。普通小程序的 `app.json` 和页面 JSON 没有这个配置项。
+- `navigationStyle: "custom"` 只影响小程序导航栏。隐藏系统状态栏会保留胶囊、底部系统导航和屏幕开孔所需的安全区。iOS 宿主需使用控制器管理状态栏，定制容器应将 `childForStatusBarHidden` 转交当前页面。
+- 需同时更新三端原生 SDK 与共享 JSSDK。旧宿主和 Web 不注册上述方法。
 
 ## 第三方扩展 Bridge
 

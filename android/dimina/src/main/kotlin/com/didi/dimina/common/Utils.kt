@@ -165,6 +165,7 @@ object Utils {
     fun getStatusBarHeight(currentActivity: Activity): Int {
         val windowInsets = ViewCompat.getRootWindowInsets(currentActivity.window.decorView)
         val statusBarHeightPx = StatusBarInsetResolver.resolveTopInsetPx(
+            statusBarVisible = windowInsets?.isVisible(WindowInsetsCompat.Type.statusBars()) != false,
             statusBarInsetPx = windowInsets
                 ?.getInsets(WindowInsetsCompat.Type.statusBars())
                 ?.top

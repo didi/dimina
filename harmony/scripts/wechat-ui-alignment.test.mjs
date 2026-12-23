@@ -220,6 +220,85 @@ test('Popup showModal editable forwards placeholderText and returns edited conte
   })
 })
 
+test('miniapp status bar follows tabs and pages, serializes writes, and restores the host window', async () => {
+  const logger = { DMPLogger: { d() {}, e() {} } }
+  const utils = load('Utils/DMPWindowUtils.ets', {
+    '@ohos.window': { AvoidAreaType: { TYPE_SYSTEM: 0 } },
+    '../EventTrack/DMPLogger': logger,
+  })
+  const { DMPBundleAppConfigNext: Config } = load('Bundle/Model/DMPBundleAppConfigNext.ets', {
+    '../../Utils/DMPMap': map,
+  })
+  const { DMPTSUtil } = load('Bridges/DMPTSUtil.ts', { '../Utils/DMPMap': map, '@kit.ArkTS': {} })
+  const { DMPContainerBridgesModuleNavigationBar: Navigation } = load('Bridges/DMPContainerBridgesModule+NavigationBar.ets', {
+    '../DPages/DMPPageStyle': {},
+    '../EventTrack/DMPLogger': logger,
+    '../EventTrack/Tags': {},
+    '../Utils/DMPMap': map,
+    './DMPContainerBridgesModule': base,
+    '../DApp/DMPAppManager': {},
+    '../DApp/DMPApp': {},
+    '../Utils/DMPWindowUtils': utils,
+  })
+  const page = (webViewId, app = {}) => ({
+    appIndex: 1, webViewId,
+    pageStyle: { navStyle: new Config({ app, modules: {} }).getPageConfigNext('index') },
+  })
+  const home = page(1, { window: { navigationStyle: 'custom' } })
+  const tab = page(2)
+  const game = page(3, { runtimeType: 'game' })
+  const records = [home, tab, game]
+  const nav = new Navigation({ navigatorManager: { getPageRecordById: id => records[id - 1] } })
+  function invoke(name, id) {
+    assert.ok(nav.getExportMethods().includes(name))
+    const events = []
+    return new Promise(resolve => {
+      const result = DMPTSUtil.invokeNativeMethod(nav, name, {}, id, (value, type) => {
+        events.push([type, value.get('errMsg')])
+        if (type === 'complete') resolve(events)
+      })
+      assert.equal(result?.then, undefined)
+    })
+  }
+  const bar = utils.DMPWindowUtil.statusBar
+  const changes = []
+  let failNext = false
+  let busy = false
+  const mainWindow = {
+    getWindowAvoidArea: () => ({ topRect: { height: 0 } }),
+    async setSpecificSystemBarEnabled(name, enabled) {
+      assert.equal(name, 'status')
+      assert.equal(busy, false)
+      if (failNext) { failNext = false; throw new Error('unavailable') }
+      busy = true
+      await Promise.resolve()
+      changes.push(enabled)
+      busy = false
+    },
+  }
+  const stage = { getMainWindowSync: () => mainWindow }
+  const root = {}, detail = {}
+  await bar.showPage(root, stage, home)
+  const hide = 'miniapp.hideStatusBar', show = 'miniapp.showStatusBar'
+  assert.deepEqual(await invoke(hide, 1), [['success', hide + ':ok'], ['complete', hide + ':ok']])
+  await bar.selectTab(1, tab)
+  await invoke(hide, 1)
+  await bar.selectTab(2, home)
+  assert.deepEqual(changes, [true, false, true, false])
+  await Promise.all([invoke(show, 1), invoke(hide, 1), invoke(show, 1)])
+  assert.deepEqual(changes.slice(-3), [true, false, true])
+  failNext = true
+  assert.deepEqual(await invoke(hide, 1), [['fail', hide + ':fail unavailable'], ['complete', hide + ':fail unavailable']])
+  assert.equal(home.statusBarVisible, true)
+  assert.deepEqual(await invoke(show, 99), [['fail', show + ':fail page not found'], ['complete', show + ':fail page not found']])
+  await bar.showPage(detail, stage, game)
+  await bar.hidePage(root)
+  await invoke(show, 3)
+  await bar.hidePage(detail)
+  assert.deepEqual(changes.slice(-3), [false, true, false])
+  assert.equal(page(4, { runtimeType: 'game', showStatusBar: true }).pageStyle.navStyle.get('showStatusBar'), true)
+})
+
 test('NavigationBar exports and handles showNavigationBarLoading, hideNavigationBarLoading, and alertBeforeUnload', () => {
   class FakePageStyle {
     constructor(navStyle) {
