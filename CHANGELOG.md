@@ -1,5 +1,24 @@
 # Changelog
 
+## [v1.9.5-beta.1] 2026-12-26
+
+### 新增
+
+- Android、iOS 和 HarmonyOS 支持 `wx.miniapp.hideStatusBar()` 和 `wx.miniapp.showStatusBar()`。状态栏显隐随页面保留，小游戏可在 `game.json` 中设置 `showStatusBar`。
+
+### 修复
+
+- 修复网络状态和宿主扩展事件取消订阅后仍触发回调的问题。重新订阅时，旧消息不会投递给新监听器。
+- HarmonyOS 优先使用目标页配置的背景色。目标页和全局窗口均未配置时，`wx.navigateTo` 尝试沿用来源页的全屏纯色背景，跳过透明或被裁剪的图层，减少切页闪色（#463）。
+- DMCC 跟踪 Sass 的 `@use` 和 `@forward` 依赖。共享样式变更会触发增量编译，模块报错可定位到原文件。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.5-beta.1`。HarmonyOS 高德地图扩展精确依赖同版本核心 SDK。
+- 移动端内置 JSSDK 更新到 `1.1.6`（`versionCode 125`）。使用状态栏接口时，请同时更新原生 SDK 和 JSSDK。
+- iOS 最低系统版本升至 15.0。Android 和 iOS 的 MMKV 更新到 `2.5.0`。
+- DMCC 升级到 Dart Sass 2。旧项目请将编译时除法迁移到 `math.div()`，将 `lighten()` 和 `darken()` 迁移到 `color.adjust()`，详见[迁移示例](./fe/packages/compiler/docs/typescript-less-scss-support.md#scss-和-sass)。
+
 ## [v1.9.4] 2026-12-21
 
 ### 新增
