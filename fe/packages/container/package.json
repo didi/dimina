@@ -20,7 +20,7 @@
 		"@dimina/container-ui": "workspace:^",
 		"@dimina/fe-container-sdk": "workspace:^",
 		"@dimina/generator": "workspace:^",
-		"mermaid": "^12.4.1",
+		"mermaid": "^13.0.0",
 		"prismjs": "1.30.0"
 	},
 	"devDependencies": {
