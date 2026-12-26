@@ -65,6 +65,18 @@ describe('style error contract', () => {
 		expect(fs.existsSync(path.join(outputDir, 'main/pages_index_index.css'))).toBe(false)
 	})
 
+	it('reports the source file and line of an error in a Sass module', async () => {
+		const { outputDir, workDir } = createProject('scss', '@use "./theme";')
+		fs.writeFileSync(path.join(workDir, 'pages/index/_theme.scss'), '.card {\n  color: $missing;\n}')
+
+		await expect(build(outputDir, workDir, false)).rejects.toMatchObject({
+			name: 'StyleCompileError',
+			file: '/pages/index/_theme.scss',
+			stage: 'preprocess',
+			line: 2,
+		})
+	})
+
 	it('returns a non-zero CLI status with the original style location', () => {
 		const { outputDir, workDir } = createProject('wxss', '.page {\n  color: red;\n')
 		const result = spawnSync(process.execPath, [

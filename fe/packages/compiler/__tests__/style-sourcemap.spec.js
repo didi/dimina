@@ -109,6 +109,7 @@ describe('style sourcemap', () => {
 	it.each([
 		['less', '@space: 75rpx;\n.page {\n  padding: @space;\n}\n'],
 		['scss', '$space: 75rpx;\n.page {\n  padding: $space;\n}\n'],
+		['sass', '@use "sass:math"\n.page\n  padding: math.div(150rpx, 2)\n'],
 	])('preserves original %s source locations through preprocessing', async (extension, source) => {
 		const workDir = path.join(tempDir, 'app')
 		const outputDir = path.join(tempDir, 'out')

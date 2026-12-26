@@ -30,7 +30,8 @@ async function buildPageFrame(configFile: string) {
 		}, {
 			name: 'page-frame-build-fixtures', enforce: 'pre',
 			resolveId(id) {
-				if (id.startsWith('@dimina/') || /\.(scss|css)$/.test(id)) return `\0fixture:${id}`
+				// Use the real pageFrame.scss. Sass 2 cannot resolve imports from a NUL-prefixed virtual path.
+				if (id.startsWith('@dimina/')) return `\0fixture:${id}`
 			},
 			load(id) {
 				if (!id.startsWith('\0fixture:')) return

@@ -140,13 +140,13 @@ describe('style compiler regressions', () => {
 		fs.writeFileSync(fullPath, content)
 	}
 
-	function prepareBaseProject(extraPageJson = {}) {
+	function prepareBaseProject(extraPageJson = {}, styleExt = 'wxss') {
 		writeProjectFile('app.json', JSON.stringify({
 			pages: ['pages/home/index'],
 		}))
 		writeProjectFile('project.config.json', JSON.stringify({ appid: 'test-app-id' }))
 		writeProjectFile('pages/home/index.wxml', '<view>home</view>')
-		writeProjectFile('pages/home/index.wxss', '')
+		writeProjectFile(`pages/home/index.${styleExt}`, '')
 		writeProjectFile('pages/home/index.json', JSON.stringify(extraPageJson))
 	}
 
@@ -205,6 +205,31 @@ describe('style compiler regressions', () => {
 		expect(images.map(edge => edge.file)).toEqual([filePath])
 		expect(createWatchBuildPlan({ event: 'change', filePath, dependencyGraph, publishedPath: outputDir }))
 			.toMatchObject({ skip: false, options: { affectedEntries: ['pages/home/index'] } })
+	})
+
+	it.each([false, true])('tracks Sass modules and their forwarded partials (sourcemap=%s)', async (sourcemap) => {
+		prepareBaseProject({}, 'scss')
+		writeProjectFile('styles/_sizes.scss', '$space: 150rpx;')
+		writeProjectFile('pages/home/_theme.scss', '@forward "styles/sizes";')
+		writeProjectFile('pages/home/index.scss', [
+			'@use "sass:math";',
+			'@use "sass:color";',
+			'@use "./theme";',
+			'.card { padding: math.div(theme.$space, 2); color: color.adjust(black, $lightness: 20%); }',
+		].join('\n'))
+
+		storeInfo(tempDir)
+		await compileSS(getPages().mainPages, null, { completedTasks: 0 }, { sourcemap })
+
+		const css = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf8')
+		expect(css).toContain(`padding:${rpxReference(75)}`)
+		expect(css).toContain('color:#333')
+		const dependencyGraph = getDependencyGraph()
+		for (const partial of ['pages/home/_theme.scss', 'styles/_sizes.scss']) {
+			const filePath = path.join(tempDir, partial)
+			expect(createWatchBuildPlan({ event: 'change', filePath, dependencyGraph, publishedPath: outputDir }))
+				.toMatchObject({ skip: false, options: { affectedEntries: ['pages/home/index'], stages: ['style'] } })
+		}
 	})
 
 	it('resolves a shared stylesheet from both main and nested subpackage output directories', async () => {

@@ -168,7 +168,7 @@ DIMINA_COMPILER_WORKER_MEMORY_MB=1024 dmcc build
 
 - `.ts` 文件由 esbuild 转换为 CommonJS；DMCC 不执行类型检查，也不读取 `tsconfig.json`
 - ES module import 支持相对路径、npm 包路径和以 `/` 开头的小程序绝对路径
-- `.less` 文件由 Less 编译，`.scss` 和 `.sass` 文件由 Dart Sass 编译
+- `.less` 文件由 Less 编译，`.scss` 和 `.sass` 文件由 Dart Sass 2 编译。旧项目请检查除法和颜色函数，参见[迁移示例](https://didi.github.io/dimina/docs.html?doc=compiler-ts-styles#scss-和-sass)
 - 样式预处理或 PostCSS 转换失败时构建会报错，不会静默使用原始样式
 
 #### 支持的文件类型

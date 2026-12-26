@@ -632,10 +632,14 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 			const result = sass.compileString(processedCSS, {
 				loadPaths: [path.dirname(absolutePath), getWorkPath()],
 				syntax: ext === '.sass' ? 'indented' : 'scss',
-				url: childOptions.sourcemap ? pathToFileURL(absolutePath) : undefined,
+				url: pathToFileURL(absolutePath),
 				sourceMap: !!childOptions.sourcemap,
 				sourceMapIncludeSources: !!childOptions.sourcemap,
 			})
+			// Sass resolves @use and @forward before PostCSS sees the stylesheet.
+			for (const url of result.loadedUrls) {
+				if (url.protocol === 'file:') childOptions.collectedFiles.add(fileURLToPath(url))
+			}
 			processedCSS = result.css
 			if (childOptions.sourcemap) {
 				processedMap = normalizePreprocessorMap(result.sourceMap, absolutePath, inputCSS)
@@ -643,7 +647,8 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 		}
 	}
 	catch (error) {
-		throw createStyleCompileError('preprocess', absolutePath, error)
+		const source = error.span?.url
+		throw createStyleCompileError('preprocess', source?.protocol === 'file:' ? fileURLToPath(source) : absolutePath, error)
 	}
 
 	const fixedCSS = ensureImportSemicolons(processedCSS)

@@ -677,7 +677,7 @@
 	align-items: center;
 	justify-content: space-around;
 	box-sizing: border-box;
-	height: calc($deviceWidth / 750 * 122px);
+	height: logic(122px);
 	margin-bottom: env(safe-area-inset-bottom);
 	border-top: 1px solid #e0e0e0;
 }
@@ -689,7 +689,7 @@
 	flex-direction: column;
 	align-items: center;
 	justify-content: center;
-	gap: calc($deviceWidth / 750 * 8px);
+	gap: logic(8px);
 	cursor: pointer;
 	user-select: none;
 	transition: all 0.2s ease;
@@ -700,8 +700,8 @@
 }
 
 .dimina-tabbar-icon {
-	width: calc($deviceWidth / 750 * 42px);
-	height: calc($deviceWidth / 750 * 42px);
+	width: logic(42px);
+	height: logic(42px);
 
 	object-fit: contain;
 }
@@ -715,7 +715,7 @@
 }
 
 .dimina-tabbar-text {
-	font-size: calc($deviceWidth / 750 * 16px);
+	font-size: logic(16px);
 	line-height: 1.2;
 	text-align: center;
 	transition: color 0.2s ease;
@@ -723,33 +723,33 @@
 
 .dimina-tabbar-badge {
 	position: absolute;
-	top: calc($deviceWidth / 750 * 14px);
+	top: logic(14px);
 	left: 50%;
-	min-width: calc($deviceWidth / 750 * 28px);
-	max-width: calc($deviceWidth / 750 * 96px);
+	min-width: logic(28px);
+	max-width: logic(96px);
 	box-sizing: border-box;
-	padding: calc($deviceWidth / 750 * 2px) calc($deviceWidth / 750 * 8px);
-	border-radius: calc($deviceWidth / 750 * 14px);
+	padding: logic(2px) logic(8px);
+	border-radius: logic(14px);
 	background: #fa5151;
 	color: #fff;
-	font-size: calc($deviceWidth / 750 * 16px);
+	font-size: logic(16px);
 	line-height: 1;
 	text-align: center;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	transform: translateX(calc($deviceWidth / 750 * 14px));
+	transform: translateX(logic(14px));
 	pointer-events: none;
 }
 
 .dimina-tabbar-red-dot {
 	position: absolute;
-	top: calc($deviceWidth / 750 * 16px);
+	top: logic(16px);
 	left: 50%;
-	width: calc($deviceWidth / 750 * 12px);
-	height: calc($deviceWidth / 750 * 12px);
+	width: logic(12px);
+	height: logic(12px);
 	border-radius: 50%;
 	background: #fa5151;
-	transform: translateX(calc($deviceWidth / 750 * 20px));
+	transform: translateX(logic(20px));
 	pointer-events: none;
 }

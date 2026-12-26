@@ -68,7 +68,7 @@
 		"@dimina/service": "workspace:^",
 		"@types/node": "^26.6.12",
 		"brotli-compress": "2.2.2",
-		"sass": "^1.109.0",
+		"sass": "^2.3.0",
 		"typescript": "^5.9.3",
 		"vconsole": "^3.15.1",
 		"vite": "^8.4.4"

@@ -71,14 +71,22 @@ DMCC 只移除类型语法并转换模块，不执行 TypeScript 类型检查，
 
 ## SCSS 和 Sass
 
-`.scss` 使用 SCSS 语法，`.sass` 使用缩进语法。两者都由 Dart Sass 编译，并支持 Sass 模块、变量、mixin 和嵌套。
+`.scss` 使用 SCSS 语法，`.sass` 使用缩进语法。两者都由 Dart Sass 2 编译。
+
+从 Sass 1.x 升级时，请检查旧样式的编译结果。Sass 2 会把 `$space / 2` 当作斜杠分隔的列表，旧的 `lighten()` 和 `darken()` 也可能直接出现在 CSS 中。DMCC 不会自动改写这些表达式。
+
+- 在编译时做除法，用 `math.div($space, 2)`。CSS 的 `calc(100% / 3)` 和 `font: 16px/1.5 sans-serif` 可以保留。
+- 调整颜色亮度，用 `color.adjust()` 的 `$lightness` 参数。正值调亮，负值调暗。
 
 ```scss
 @use 'sass:color';
+@use 'sass:math';
 
 $primary-color: #ff6b35;
+$space: 32rpx;
 
 .button {
+  padding: math.div($space, 2);
   background: $primary-color;
 
   &:hover {
@@ -87,7 +95,7 @@ $primary-color: #ff6b35;
 }
 ```
 
-预处理器的加载路径包含当前文件目录和小程序工程根目录。样式中的 `@import` 会进入 DMCC 的依赖图，以便 watch 和增量编译判断受影响文件。
+加载路径包含当前文件目录和小程序工程根目录。DMCC 会记录 Sass 通过 `@use`、`@forward` 和 `@import` 实际加载的文件。修改共享模块后，watch 模式会重新编译依赖它的页面样式。
 
 ## 样式后处理
 

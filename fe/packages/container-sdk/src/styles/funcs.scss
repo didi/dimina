@@ -1,12 +1,13 @@
-// 官方屏幕比例数据为 71.5:147.5
+@use 'sass:math';
 
+// 官方屏幕比例数据为 71.5:147.5
 $deviceWidth: 429;
 $deviceHeight: 885;
 $mobileFullscreenBreakpoint: 480px;
 
+// $size 是以 750 为基准的设计尺寸。
 @function logic($size) {
-// $size是750基准设计尺寸
-  @return $size * calc($deviceWidth / 750);
+  @return $size * math.div($deviceWidth, 750);
 }
 
 @mixin mobile-fullscreen-device {

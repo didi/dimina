@@ -71,29 +71,42 @@ let mermaidLoader = null
 let mermaidRenderSeq = 0
 
 async function loadMermaid() {
-	if (!mermaidLoader) {
-		mermaidLoader = import('mermaid').then(mod => mod.default || mod)
-	}
-	return mermaidLoader
+	const [{ createMermaid }, { htmlLabels }] = await Promise.all([
+		import('mermaid'),
+		import('@mermaid-js/plugin-html-labels'),
+	])
+	const mermaid = createMermaid()
+	await mermaid.registerPlugins([htmlLabels])
+	mermaid.initialize({
+		startOnLoad: false,
+		securityLevel: 'strict',
+		theme: 'base',
+		html: { labels: true },
+		flowchart: { useMaxWidth: true },
+		sequence: { useMaxWidth: true },
+	})
+	return mermaid
 }
 
 async function renderMermaidDiagrams(container, isStale) {
 	const figures = [...container.querySelectorAll('.docs-mermaid[data-mermaid-source]')]
 	if (!figures.length) return
 
-	const mermaid = await loadMermaid()
+	let mermaid
+	try {
+		mermaidLoader ??= loadMermaid()
+		mermaid = await mermaidLoader
+	}
+	catch (error) {
+		mermaidLoader = null
+		if (isStale()) return
+		console.error('[docs] mermaid load failed:', error)
+		for (const figure of figures) figure.dataset.state = 'error'
+		return
+	}
 	if (isStale()) return
 
-	const theme = getCurrentTheme()
-	mermaid.initialize({
-		startOnLoad: false,
-		securityLevel: 'strict',
-		theme: 'base',
-		themeVariables: MERMAID_THEMES[theme] || MERMAID_THEMES.light,
-		flowchart: { htmlLabels: true, useMaxWidth: true },
-		sequence: { useMaxWidth: true },
-	})
-
+	const config = { themeVariables: MERMAID_THEMES[getCurrentTheme()] }
 	for (const figure of figures) {
 		if (isStale()) return
 		const source = figure.dataset.mermaidSource
@@ -101,13 +114,14 @@ async function renderMermaidDiagrams(container, isStale) {
 		if (!source || !canvas) continue
 		try {
 			const id = `dimina-mermaid-${++mermaidRenderSeq}`
-			const { svg, bindFunctions } = await mermaid.render(id, source)
+			const { svg, bindFunctions } = await mermaid.render(id, source, { config })
 			if (isStale()) return
 			canvas.innerHTML = svg
-			figure.dataset.state = 'rendered'
 			bindFunctions?.(canvas)
+			figure.dataset.state = 'rendered'
 		}
 		catch (error) {
+			if (isStale()) return
 			console.error('[docs] mermaid render failed:', error)
 			figure.dataset.state = 'error'
 		}
@@ -294,6 +308,13 @@ function initDocsPage() {
 		}
 	}
 
+	let diagramRevision = 0
+	const renderDiagrams = () => {
+		const rev = ++diagramRevision
+		const docRev = loadRevision
+		void renderMermaidDiagrams(article, () => rev !== diagramRevision || docRev !== loadRevision)
+	}
+
 	async function openDoc(slug, { pushState = false, hash = '' } = {}) {
 		const doc = getDocBySlug(slug)
 		const rev = ++loadRevision
@@ -332,7 +353,7 @@ function initDocsPage() {
 			tocLinks = [...tocEl.querySelectorAll('a[href^="#"]')]
 			pagerSlot.innerHTML = renderPager(doc.slug)
 
-			void renderMermaidDiagrams(article, () => rev !== loadRevision)
+			renderDiagrams()
 
 			if (hash) {
 				let targetId = hash.slice(1)
@@ -422,12 +443,7 @@ function initDocsPage() {
 		}, { passive: true })
 	}
 
-	let mermaidThemeRevision = 0
-	const themeObserver = new MutationObserver(() => {
-		const themeRev = ++mermaidThemeRevision
-		const docRev = loadRevision
-		void renderMermaidDiagrams(article, () => themeRev !== mermaidThemeRevision || docRev !== loadRevision)
-	})
+	const themeObserver = new MutationObserver(renderDiagrams)
 	themeObserver.observe(document.documentElement, {
 		attributes: true,
 		attributeFilter: ['data-theme'],
