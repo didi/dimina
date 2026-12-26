@@ -1,0 +1,41 @@
+harmony/dimina/src/main/ets/HybridContainer/DMPWebComponent.ets
+  7ec01e8ca909246e 92-95
+harmony/dimina/src/main/ets/Navigator/DMPPageRecord.ets
+  7ec01e8ca909246e 28
+harmony/dimina/src/main/ets/Service/DMPChannelProxyNext.ets
+  7ec01e8ca909246e 87,111-113
+harmony/scripts/navigation-back.test.mjs
+  7ec01e8ca909246e 16,26-31,149-153,159,162,171-172,208-209,215-231,234-301,306,308,313
+harmony/dimina/src/main/ets/HybridContainer/DMPWebViewController.ets
+  7ec01e8ca909246e 17-32,53,132,138-179
+harmony/dimina/src/main/ets/Navigator/DMPNavigator.ets
+  7ec01e8ca909246e 82-86,95-103,544
+harmony/dimina/README.md
+  7ec01e8ca909246e 56-63
+harmony/dimina/src/main/ets/Container/DMPContainer.ets
+  7ec01e8ca909246e 19
+harmony/dimina/src/main/ets/DPages/DMPPageContainer.ets
+  7ec01e8ca909246e 141
+harmony/dimina/src/main/ets/Bundle/Model/DMPBundleAppConfigNext.ets
+  7ec01e8ca909246e 129-133,145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "4274a1065fb165ee97f8cc1351d213c5929fc626",
+  "prompts": {
+    "7ec01e8ca909246e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ac31-984d-75c0-933c-1623a99b2be7",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 637,
+      "total_deletions": 27,
+      "accepted_lines": 625,
+      "overriden_lines": 0
+    }
+  }
+}
