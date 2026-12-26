@@ -232,6 +232,38 @@ describe('style compiler regressions', () => {
 		}
 	})
 
+	it('preserves CSS slashes and user-defined Sass functions while migrating legacy arithmetic', async () => {
+		prepareBaseProject({}, 'scss')
+		writeProjectFile('pages/home/index.scss', [
+			'@use "sass:math";',
+			'@use "sass:color";',
+			'@function lighten($color, $amount) { @return color.adjust($color, $lightness: $amount); }',
+			'$space: 40rpx;',
+			'.card {',
+			'  width: math.div($space, 2);',
+			'  height: calc(100% / var(--columns));',
+			'  color: lighten(black, 20%);',
+			'  font: 16px/1.5 sans-serif;',
+			'  aspect-ratio: 16 / 9;',
+			'  grid-column: 1 / 3;',
+			'  border-radius: 10px / 12px;',
+			'  background: center / cover no-repeat;',
+			'  --ratio: 3 / 2;',
+			'  content: "darken(white, 20%)";',
+			'}',
+		].join('\n'))
+		storeInfo(tempDir)
+		await compileSS(getPages().mainPages, null, { completedTasks: 0 })
+
+		const css = fs.readFileSync(path.join(outputDir, 'main/pages_home_index.css'), 'utf8')
+		expect(css).toContain(`width:${rpxReference(20)}`)
+		expect(css).toContain('color:#333')
+		expect(css).toMatch(/height:calc\(100%\s*\/\s*var\(--columns\)\)/)
+		expect(css).toMatch(/font:16px\s*\/\s*1\.5/)
+		expect(css).toContain('darken(white, 20%)')
+		expect(fs.existsSync(path.join(outputDir, 'main/pages_home_index.css.map'))).toBe(false)
+	})
+
 	it('resolves a shared stylesheet from both main and nested subpackage output directories', async () => {
 		prepareBaseProject()
 		writeProjectFile('images/dot.png', 'image')

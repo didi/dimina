@@ -215,20 +215,43 @@ function resourceNavigationFixture() {
   return { navigator, app, open, send, posted, config }
 }
 
-function renderPage(app, webViewId, backgroundColor) {
+function renderPage(app, webViewId, backgroundColor, overlaysAt = () => []) {
   const controller = new DMPWebViewController(webViewId, app, 'test')
   controller.isControllerAttached = true
   const viewport = { left: 0, top: 0, right: 400, bottom: 700 }
+  const layers = [
+    { getBoundingClientRect: () => ({ ...viewport, left: 100 }), backgroundColor: 'rgb(0, 0, 255)' },
+    { getBoundingClientRect: () => viewport, backgroundColor: 'rgba(0, 0, 0, 0)' },
+    { getBoundingClientRect: () => viewport, backgroundColor },
+  ]
   controller.runJavaScript = async script => String(vm.runInNewContext(script, {
     window: { innerWidth: 400, innerHeight: 700 },
-    document: { elementsFromPoint: () => [
-      { getBoundingClientRect: () => ({ ...viewport, left: 100 }), backgroundColor: 'rgb(0, 0, 255)' },
-      { getBoundingClientRect: () => viewport, backgroundColor: 'rgba(0, 0, 0, 0)' },
-      { getBoundingClientRect: () => viewport, backgroundColor },
-    ] },
+    document: { elementsFromPoint: (x, y) => [...overlaysAt(x, y), ...layers] },
     getComputedStyle: node => node,
   }))
   return controller
+}
+
+for (const [scenario, opacity, clipped, expected] of [
+  ['hidden ancestor', '0', false, '#202020'],
+  ['translucent ancestor', '0.5', false, '#202020'],
+  ['clipped to the center strip', '1', true, '#202020'],
+  ['visible full-screen layer', '1', false, '#ab1000'],
+]) {
+  test('navigateTo samples a full-screen child with ' + scenario, async () => {
+    const { app, navigator, open } = resourceNavigationFixture()
+    const child = {
+      backgroundColor: 'rgb(171, 16, 0)', opacity: '1',
+      parentElement: { opacity: '1', parentElement: { opacity } },
+      // Clipping affects hit testing but leaves the child's own bounds unchanged.
+      getBoundingClientRect: () => ({ left: 0, top: 0, right: 400, bottom: 700 }),
+    }
+    const source = renderPage(app, 1, 'rgb(32, 32, 32)', (_, y) =>
+      clipped && Math.abs(y - 350) > 25 ? [] : [child])
+    app.render.getController = () => source
+    await open()
+    assert.equal(navigator.stacks.peek().transitionBackgroundColor, expected)
+  })
 }
 
 test('navigateTo keeps the visible tab background through resource load and DOM mount, then restores the page default', async () => {

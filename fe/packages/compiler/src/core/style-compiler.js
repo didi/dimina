@@ -7,6 +7,7 @@ import autoprefixer from 'autoprefixer'
 import { transform } from 'esbuild'
 import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
+import { SourceMapConsumer } from 'source-map-js'
 import { getRpxReferenceValues, replaceRpxLengths, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference } from '../../../common/src/core/rpx.js'
 import { collectAssets, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList } from '../common/utils.js'
 import { getAppId, getComponent, getContentByPath, getDependencyGraph, getStyleExts, getTargetPath, getWorkPath, resetStoreInfo } from '../env.js'
@@ -56,6 +57,43 @@ function loadLess() {
 function loadSass() {
 	sassLoader ||= import('sass')
 	return sassLoader
+}
+
+// Sass 2 passes unknown functions through as CSS. Let Sass resolve user-defined
+// functions first and report the original call site, including imported modules.
+const sassMigrationFunctions = {
+	'lighten($args...)'() {
+		throw new Error('Sass 2 已移除 lighten()。请使用 @use "sass:color" 和 color.adjust($color, $lightness: $amount) 调亮颜色。')
+	},
+	'darken($args...)'() {
+		throw new Error('Sass 2 已移除 darken()。请使用 @use "sass:color" 和 color.adjust($color, $lightness: -$amount) 调暗颜色。')
+	},
+}
+
+// Check the evaluated declaration, where Sass 2 has turned division into a
+// slash-separated list. Only check properties that cannot accept such lists.
+const dimensionProperties = new Set([
+	'width', 'height', 'min-width', 'min-height', 'max-width', 'max-height',
+	'inline-size', 'block-size', 'min-inline-size', 'min-block-size', 'max-inline-size', 'max-block-size',
+	'top', 'right', 'bottom', 'left', 'gap', 'row-gap', 'column-gap', 'flex-basis',
+	'font-size', 'line-height', 'letter-spacing', 'word-spacing', 'text-indent',
+])
+
+function checkSassDivision(declaration, sourceMap, absolutePath) {
+	const { prop, value } = declaration
+	if (!value.includes('/')) return
+	if (!dimensionProperties.has(prop.toLowerCase()) && !/^(?:margin|padding|inset)(?:-|$)/i.test(prop)) return
+	// PostCSS ignores separators inside functions, quoted strings and comments.
+	if (postcss.list.split(value, ['/'], false).length < 2) return
+
+	const { line, column } = declaration.source.start
+	const origin = new SourceMapConsumer(sourceMap).originalPositionFor({ line, column: column - 1 })
+	const file = origin.source?.startsWith('file:') ? fileURLToPath(origin.source) : absolutePath
+	throw createStyleCompileError('preprocess', file, {
+		line: origin.line ?? line,
+		column: origin.column == null ? column : origin.column + 1,
+		message: `Sass 2 将 ${prop} 中的 / 解释为列表分隔符。编译时除法请使用 @use "sass:math" 和 math.div($a, $b)，CSS 计算请使用 calc()。`,
+	})
 }
 
 if (!isMainThread) {
@@ -430,10 +468,15 @@ function isPureNonTagSelector(selector, scopeToken) {
 	return !expectCompound
 }
 
-function createStyleTransformPlugin(module, absolutePath, importResults, options) {
+function createStyleTransformPlugin(module, absolutePath, importResults, options, sassSourceMap) {
 	const processedNodes = new WeakSet()
 	return {
 		postcssPlugin: 'dimina-style-transform',
+		Once(root) {
+			if (sassSourceMap) {
+				root.walkDecls(declaration => checkSassDivision(declaration, sassSourceMap, absolutePath))
+			}
+		},
 		AtRule(node) {
 			if (node.name !== 'import') {
 				return
@@ -608,6 +651,7 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 	let processedMap = childOptions.sourcemap
 		? createLineSourcemap(processedCSS, getStyleSourcePath(absolutePath), inputCSS)
 		: null
+	let sassSourceMap
 
 	try {
 		if (ext === '.less') {
@@ -633,7 +677,9 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 				loadPaths: [path.dirname(absolutePath), getWorkPath()],
 				syntax: ext === '.sass' ? 'indented' : 'scss',
 				url: pathToFileURL(absolutePath),
-				sourceMap: !!childOptions.sourcemap,
+				functions: sassMigrationFunctions,
+				// Diagnostics need the original declaration even when no map is published.
+				sourceMap: true,
 				sourceMapIncludeSources: !!childOptions.sourcemap,
 			})
 			// Sass resolves @use and @forward before PostCSS sees the stylesheet.
@@ -641,6 +687,7 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 				if (url.protocol === 'file:') childOptions.collectedFiles.add(fileURLToPath(url))
 			}
 			processedCSS = result.css
+			if (processedCSS.includes('/')) sassSourceMap = result.sourceMap
 			if (childOptions.sourcemap) {
 				processedMap = normalizePreprocessorMap(result.sourceMap, absolutePath, inputCSS)
 			}
@@ -669,7 +716,7 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 			scoped: !!moduleId,
 			inMap: childOptions.sourcemap ? processedMap : undefined,
 			postcssPlugins: [
-				createStyleTransformPlugin(module, absolutePath, importResults, childOptions),
+				createStyleTransformPlugin(module, absolutePath, importResults, childOptions, sassSourceMap),
 			],
 		})
 		if (scopedResult.errors.length > 0) {

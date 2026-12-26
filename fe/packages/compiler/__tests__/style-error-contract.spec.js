@@ -77,8 +77,48 @@ describe('style error contract', () => {
 		})
 	})
 
-	it('returns a non-zero CLI status with the original style location', () => {
-		const { outputDir, workDir } = createProject('wxss', '.page {\n  color: red;\n')
+	it.each([
+		['scss', 'math.div', '$space: 40rpx;\n.card {\n  width: $space / 2;\n}'],
+		['sass', 'math.div', '$space: 40rpx\n.card\n  padding: 0 $space / 2'],
+		['scss', 'color.adjust', '.card {\n  display: block;\n  color: lighten(black, 20%);\n}'],
+		['sass', 'color.adjust', '.card\n  display: block\n  background: darken(white, 20%)'],
+	])('rejects legacy %s expressions with a migration hint for %s', async (extension, replacement, source) => {
+		const { outputDir, workDir } = createProject(extension, source)
+		await expect(build(outputDir, workDir, false)).rejects.toMatchObject({
+			name: 'StyleCompileError',
+			file: `/pages/index/index.${extension}`,
+			stage: 'preprocess',
+			line: 3,
+			message: expect.stringContaining(replacement),
+		})
+		expect(fs.existsSync(path.join(outputDir, 'main/pages_index_index.css'))).toBe(false)
+	})
+
+	it.each([false, true])('locates slash division in a Sass partial (sourcemap=%s)', async (sourcemap) => {
+		const { outputDir, workDir } = createProject('scss', '@use "./theme";')
+		fs.writeFileSync(path.join(workDir, 'pages/index/_theme.scss'), [
+			'$space: 40rpx;',
+			'',
+			'.card {',
+			'  margin-left: $space / 2;',
+			'}',
+		].join('\n'))
+
+		await expect(build(outputDir, workDir, false, { sourcemap })).rejects.toMatchObject({
+			name: 'StyleCompileError',
+			file: '/pages/index/_theme.scss',
+			stage: 'preprocess',
+			line: 4,
+			column: 3,
+			message: expect.stringContaining('math.div'),
+		})
+	})
+
+	it.each([
+		['wxss', '.page {\n  color: red;\n', 'transform', '1:1', 'Unclosed block'],
+		['scss', '$space: 40rpx;\n.card { width: $space / 2; }', 'preprocess', '2:9', 'math.div'],
+	])('returns a non-zero CLI status with the original %s location', (extension, source, stage, location, hint) => {
+		const { outputDir, workDir } = createProject(extension, source)
 		const result = spawnSync(process.execPath, [
 			cliPath,
 			'build',
@@ -97,7 +137,7 @@ describe('style error contract', () => {
 
 		expect(result.status).toBe(1)
 		expect(result.stderr).toContain(`${workDir} 编译出错`)
-		expect(result.stderr).toContain('[style:transform] /pages/index/index.wxss:1:1')
-		expect(result.stderr).toContain('Unclosed block')
+		expect(result.stderr).toContain(`[style:${stage}] /pages/index/index.${extension}:${location}`)
+		expect(result.stderr).toContain(hint)
 	})
 })

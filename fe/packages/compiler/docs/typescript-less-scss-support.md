@@ -73,9 +73,9 @@ DMCC 只移除类型语法并转换模块，不执行 TypeScript 类型检查，
 
 `.scss` 使用 SCSS 语法，`.sass` 使用缩进语法。两者都由 Dart Sass 2 编译。
 
-从 Sass 1.x 升级时，请检查旧样式的编译结果。Sass 2 会把 `$space / 2` 当作斜杠分隔的列表，旧的 `lighten()` 和 `darken()` 也可能直接出现在 CSS 中。DMCC 不会自动改写这些表达式。
+从 Sass 1.x 升级时，请先检查除法和颜色函数。Sass 2 会把 `$space / 2` 当作斜杠分隔的列表。DMCC 在宽高、内外边距、定位和字号等属性中发现这类无效值，或遇到未定义的旧函数 `lighten()`、`darken()` 时，会停止编译并报告源文件、行列和迁移建议。即使关闭 sourcemap，也能定位到引入的 Sass 模块。
 
-- 在编译时做除法，用 `math.div($space, 2)`。CSS 的 `calc(100% / 3)` 和 `font: 16px/1.5 sans-serif` 可以保留。
+- 在编译时做除法，用 `math.div($space, 2)`。CSS 的 `calc(100% / 3)`、`font: 16px/1.5 sans-serif` 和 `aspect-ratio: 16 / 9` 可以保留。
 - 调整颜色亮度，用 `color.adjust()` 的 `$lightness` 参数。正值调亮，负值调暗。
 
 ```scss

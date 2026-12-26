@@ -19,13 +19,29 @@ const DMP_DEFAULT_PAGE_FRAME: string = 'pageFrame.html'
 const PAGE_BACKGROUND_SCRIPT: string = `(() => {
   const { innerWidth: w, innerHeight: h } = window;
   if (!w || !h) return -2;
+  // Opacity applies to a whole subtree but isn't inherited by its children.
+  const opaque = node => {
+    for (let layer = node; layer; layer = layer.parentElement) {
+      if (Number(getComputedStyle(layer).opacity) < 1) return false;
+    }
+    return true;
+  };
+  // Hit testing accounts for ancestor clipping that the child's rect omits.
+  // Reuse the four stacks if the first candidate is only partially visible.
+  let corners;
   for (const node of document.elementsFromPoint(w / 2, h / 2)) {
     const box = node.getBoundingClientRect();
     if (box.left > 1 || box.top > 1 || box.right < w - 1 || box.bottom < h - 1) continue;
     const style = getComputedStyle(node);
-    if (Number(style.opacity) < 1) continue;
     const match = /^rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)\\)$/.exec(style.backgroundColor);
-    if (match) return (match[1] << 16) | (match[2] << 8) | Number(match[3]);
+    if (!match || !opaque(node)) continue;
+    if (!corners) {
+      corners = [[1, 1], [w - 1, 1], [1, h - 1], [w - 1, h - 1]]
+        .map(([x, y]) => document.elementsFromPoint(x, y));
+    }
+    if (corners.every(stack => stack.includes(node))) {
+      return (match[1] << 16) | (match[2] << 8) | Number(match[3]);
+    }
   }
   return -1;
 })()`
