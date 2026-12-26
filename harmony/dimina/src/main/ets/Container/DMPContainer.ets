@@ -16,6 +16,7 @@ export enum ResourceLoadType {
 // The owner is bound before loading resources, which can reply synchronously.
 export interface DMPPendingNavigation {
   webViewId?: number
+  transitionBackgroundColor?: string
 }
 
 export class DMPContainer {

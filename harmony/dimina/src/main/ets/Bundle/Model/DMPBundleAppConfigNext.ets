@@ -126,6 +126,11 @@ export class DMPBundleAppConfigNext {
     this._entryPagePath = path
   }
 
+  // Keep an explicit white distinguishable from the default while navigating.
+  getPageBackgroundColor(pagePath: string): string | undefined {
+    return this.modules[pagePath]?.['backgroundColor'] || this.app['window']?.['backgroundColor']
+  }
+
   getPageConfigNext(pagePath: string): DMPMap {
     const pagePrivateConfig: object = this.modules[pagePath] ?? new Object();
     const appWindowConfig: object = this.app['window'] ?? new Object();
@@ -137,8 +142,7 @@ export class DMPBundleAppConfigNext {
       pagePrivateConfig['navigationBarBackgroundColor'] || appWindowConfig['navigationBarBackgroundColor'] || '#FFFFFF');
     mergedConfig.set('navigationBarTextStyle',
       pagePrivateConfig['navigationBarTextStyle'] || appWindowConfig['navigationBarTextStyle']|| 'black');
-    mergedConfig.set('backgroundColor',
-      pagePrivateConfig['backgroundColor'] || appWindowConfig['backgroundColor'] || '#fff');
+    mergedConfig.set('backgroundColor', this.getPageBackgroundColor(pagePath) || '#fff');
     mergedConfig.set('navigationStyle',
       pagePrivateConfig['navigationStyle'] || appWindowConfig['navigationStyle'] || 'default');
     mergedConfig.set('showStatusBar', this.runtimeType !== 'game' || this.app['showStatusBar'] === true);

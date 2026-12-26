@@ -13,7 +13,7 @@ function load(path, dependencies) {
     loader: 'ts', format: 'cjs', target: 'es2022',
   })
   const module = { exports: {} }
-  vm.runInNewContext(code, { module, exports: module.exports, require: name => {
+  vm.runInNewContext(code, { module, exports: module.exports, Observed: type => type, setTimeout, clearTimeout, require: name => {
     assert.ok(name in dependencies, 'Unexpected dependency: ' + name)
     return dependencies[name]
   } })
@@ -23,6 +23,12 @@ const { DMPMap } = load('Utils/DMPMap.ts', { '@kit.ArkTS': { ArrayList: class {}
 const dataTransformer = load('Utils/DataTransformer.ets', { './DMPMap': { DMPMap } })
 const { DMPBundleAppConfigNext } = load('Bundle/Model/DMPBundleAppConfigNext.ets', { '../../Utils/DMPMap': { DMPMap } })
 const log = { DMPLogger: { d() {}, i() {}, e() {} } }
+const { DMPWebViewController } = load('HybridContainer/DMPWebViewController.ets', {
+  '@ohos.web.webview': { WebviewController: class {} }, '@kit.ArkTS': {}, '@kit.IMEKit': {},
+  '../DApp/config/DMPAppConfig': {}, '../DApp/DMPAppManager': {}, '../Utils/DMPContextUtils': {},
+  './DMPWebViewLifeCycle': { WebViewLifeCycle: class {} }, './DMPWebViewProxy': { DMPWebViewProxy: class {} },
+  './DMPKeyboardFocus': {}, '../EventTrack/DMPLogger': log, '../EventTrack/Tags': { Tags: {} },
+})
 const base = load('Bridges/DMPContainerBridgesModule.ets', {
   '../Utils/DMPMap': { DMPMap }, '../Service/DMPSendableObjects': { AppData: class {} },
   './DMPTSUtil': { isMainThread: () => true, DMPBridgeCallbackType: { Success: 'success', Fail: 'fail', Complete: 'complete' } },
@@ -140,20 +146,20 @@ test('navigateTo dispatches a declared subpackage page and keeps the channel out
 
 function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
   const { DMPStack } = load('Utils/DMPStack.ets', {})
-  class PageRecord {
-    constructor(webViewId, fromWebViewId, pagePath) { Object.assign(this, { webViewId, fromWebViewId, pagePath }) }
-    static shouldPopRouter(value) { return value !== false }
-    static computeOwnsRouterEntry(custom) { return !custom }
-  }
+  const records = load('Navigator/DMPPageRecord.ets', {})
+  const styles = load('DPages/DMPPageStyle.ets', {
+    '../DApp/DMPAppManager': { DMPAppManager: { sharedInstance: () => ({ getApp() {} }) } },
+    '../EventTrack/DMPLogger': log,
+  })
   const router = {
     build() { return this }, putExtra() { return this }, setNavMode() { return this }, start() {},
     pop() { if (routerFailure) throw new Error('router unavailable') },
   }
   const { DMPNavigator } = load('Navigator/DMPNavigator.ets', {
-    './DMPPageRecord': { DMPPageRecord: PageRecord },
+    './DMPPageRecord': records,
     '../DApp/config/DMPLaunchConfig': { DMPOpenType: {} },
     '../EventTrack/DMPLogger': log, '../EventTrack/Tags': { Tags: {} },
-    '../DPages/DMPPageStyle': { DMPPageStyle: class {} }, '../Utils/DMPMap': { DMPMap },
+    '../DPages/DMPPageStyle': styles, '../Utils/DMPMap': { DMPMap },
     '../DPages/DMPPageLifecycle': { DMPPageLifecycle: class { onUnload() {} onShow() {} onHide() {} } },
     '../Bridges/DMPTSUtil': { DMPBridgeCallbackType: { Success: 'success', Fail: 'fail', Complete: 'complete' }, DMPTSUtil: {} },
     '@kit.ArkUI': { promptAction: {} }, '../Utils/DMPStack': { DMPStack },
@@ -162,7 +168,8 @@ function nativeNavigatorFixture({ busy = false, routerFailure = false } = {}) {
   })
   const app = {
     currentWebViewId: 2, container: { isNavigating: busy }, appConfig: { isKeepAlive: true },
-    bundleManager: { getJsAppModuleConfig: () => ({ getTabBarPagePaths: () => new Set() }) },
+    render: { getController() {} },
+    bundleManager: { getJsAppModuleConfig: () => new DMPBundleAppConfigNext({ app: {}, modules: {} }) },
     navigatorManager: {
       isRetainedInBackground: false, popGlobalPageRecord() {}, popNavigator() {},
       notifyPopListener() {}, getActivePageRecord: () => ({ webViewId: 1 }),
@@ -198,24 +205,112 @@ function resourceNavigationFixture() {
   app.navigatorManager.getPageRecordById = id => navigator.stacks.data.find(page => page.webViewId === id)
   app.navigatorManager.findNavigatorByWebViewId = () => undefined
   app.navigatorManager.pushGlobalPageRecord = () => {}
-  app.bundleManager.getJsAppModuleConfig = () => ({ getPageConfigNext() {}, getTabBarPagePaths: () => new Set() })
+  const config = new DMPBundleAppConfigNext({ app: { window: {} }, modules: { 'pages/broken': { navigationStyle: 'custom' } } })
+  app.bundleManager.getJsAppModuleConfig = () => config
   app.webViewCachePool = { getWebViewNodeController: () => ({ webViewId: ++id, loadResource() {} }) }
   navigator.loadSubPackage = (_, callback) => callback(new DMPMap(), 'success')
   const open = () => navigator.navigateTo(1, new DMPMap({ pagePath: 'pages/broken', eventChannelId: 'channel' }))
   const send = (type, bridgeId = id) => DMPChannelProxyNext.messageHandlerNext(
     type, new DMPMap({ bridgeId }), type === 'domReady' ? 'container' : 'service', app)
-  return { navigator, app, open, send, posted }
+  return { navigator, app, open, send, posted, config }
 }
+
+function renderPage(app, webViewId, backgroundColor) {
+  const controller = new DMPWebViewController(webViewId, app, 'test')
+  controller.isControllerAttached = true
+  const viewport = { left: 0, top: 0, right: 400, bottom: 700 }
+  controller.runJavaScript = async script => String(vm.runInNewContext(script, {
+    window: { innerWidth: 400, innerHeight: 700 },
+    document: { elementsFromPoint: () => [
+      { getBoundingClientRect: () => ({ ...viewport, left: 100 }), backgroundColor: 'rgb(0, 0, 255)' },
+      { getBoundingClientRect: () => viewport, backgroundColor: 'rgba(0, 0, 0, 0)' },
+      { getBoundingClientRect: () => viewport, backgroundColor },
+    ] },
+    getComputedStyle: node => node,
+  }))
+  return controller
+}
+
+test('navigateTo keeps the visible tab background through resource load and DOM mount, then restores the page default', async () => {
+  const { navigator, app, open, send } = resourceNavigationFixture()
+  for (const [css, theme] of [['rgb(32, 32, 32)', '#202020'], ['rgb(244, 244, 244)', '#f4f4f4']]) {
+    const source = renderPage(app, 1, css)
+    let target
+    app.render.getController = id => id === 1 ? source : target
+    await open()
+    const page = navigator.stacks.peek()
+    target = renderPage(app, page.webViewId, css)
+    target.finishPageTransition() // A paint from the preloaded shell is too early.
+    assert.equal(page.transitionBackgroundColor, theme)
+    send('renderResourceLoaded')
+    send('serviceResourceLoaded')
+    assert.equal(app.container.isNavigating, false)
+    send('domReady')
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(page.transitionBackgroundColor, theme)
+    target.finishPageTransition()
+    assert.equal(page.transitionBackgroundColor, undefined)
+    assert.equal(page.pageStyle.getBackGroundColor(), '#fff')
+    await navigator.navigateBack(1)
+  }
+})
+
+test('transparent content gets its default backing immediately after DOM mount, even without a paint callback', async () => {
+  const { navigator, app, open, send } = resourceNavigationFixture()
+  const source = renderPage(app, 1, 'rgb(0, 0, 0)')
+  const target = renderPage(app, 3, 'rgba(0, 0, 0, 0)')
+  app.render.getController = id => id === 1 ? source : target
+  await open()
+  assert.equal(navigator.stacks.peek().transitionBackgroundColor, '#000000')
+  send('domReady')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(navigator.stacks.peek().transitionBackgroundColor, undefined)
+})
+
+test('a stale source color cannot push a page or unlock a newer navigateTo', async () => {
+  const { app, open, navigator } = resourceNavigationFixture()
+  let answer
+  const slow = new Promise(resolve => { answer = resolve })
+  app.render.getController = () => ({ readPageBackgroundColor: () => slow })
+  const first = open()
+  app.render.getController = () => renderPage(app, 1, 'rgb(0, 8, 255)')
+  await open()
+  answer('#202020')
+  await assert.rejects(first, /superseded/)
+  assert.equal(navigator.pageCount(), 3)
+  assert.equal(navigator.stacks.peek().transitionBackgroundColor, '#0008ff')
+  assert.equal(app.container.isNavigating, true)
+})
+
+test('an explicit page or window background wins, including explicit white', async () => {
+  const { navigator, app, open, send, config } = resourceNavigationFixture()
+  config.app.window.backgroundColor = '#123456'
+  let reads = 0
+  app.render.getController = () => { reads++; return undefined }
+  for (const color of ['#fff', undefined]) {
+    config.modules['pages/broken'].backgroundColor = color
+    await open()
+    const page = navigator.stacks.peek()
+    assert.equal(page.pageStyle.getBackGroundColor(), color ?? '#123456')
+    assert.equal(page.transitionBackgroundColor, undefined)
+    send('domReady')
+    await navigator.navigateBack(1)
+  }
+  assert.equal(reads, 0)
+})
 
 for (const failure of ['serviceResourceLoadFailed', 'renderResourceLoadFailed']) {
   for (const first of [false, true]) {
     test(failure + ' releases only its own navigation and permits back, failure first=' + first, async () => {
       const { navigator, app, open, send, posted } = resourceNavigationFixture()
+      app.render.getController = id => renderPage(app, id, 'rgb(32, 32, 32)')
       await open()
+      assert.equal(navigator.stacks.peek().transitionBackgroundColor, '#202020')
       const other = failure === 'serviceResourceLoadFailed' ? 'renderResourceLoaded' : 'serviceResourceLoaded'
       for (const type of first ? [failure, other] : [other, failure]) send(type)
       assert.equal(app.container.isNavigating, false)
       assert.equal(navigator.stacks.peek().resourceLoadFailed, true)
+      assert.equal(navigator.stacks.peek().transitionBackgroundColor, undefined)
       send(failure)
       send('domReady')
       assert.equal(posted.length, 1)

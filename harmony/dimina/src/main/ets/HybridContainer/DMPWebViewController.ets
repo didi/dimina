@@ -14,6 +14,22 @@ import { keyboardFocusCheck } from './DMPKeyboardFocus'
 
 const DMP_DEFAULT_PAGE_FRAME: string = 'pageFrame.html'
 
+// A custom page can paint its theme on a full-screen view inside a transparent
+// body. Ignore smaller elements (in particular the button opening the page).
+const PAGE_BACKGROUND_SCRIPT: string = `(() => {
+  const { innerWidth: w, innerHeight: h } = window;
+  if (!w || !h) return -2;
+  for (const node of document.elementsFromPoint(w / 2, h / 2)) {
+    const box = node.getBoundingClientRect();
+    if (box.left > 1 || box.top > 1 || box.right < w - 1 || box.bottom < h - 1) continue;
+    const style = getComputedStyle(node);
+    if (Number(style.opacity) < 1) continue;
+    const match = /^rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)\\)$/.exec(style.backgroundColor);
+    if (match) return (match[1] << 16) | (match[2] << 8) | Number(match[3]);
+  }
+  return -1;
+})()`
+
 interface DMPJavaScriptProxy {
   object: object;
   name: string;
@@ -34,6 +50,7 @@ export class DMPWebViewController extends web_webview.WebviewController {
   isControllerAttached: boolean = false;
   private keyboardGeneration: number = 0
   private pendingKeyboardRevision: number | undefined
+  private paintFallback?: number
 
   constructor(webViewId: number, app: DMPApp, nativeWebTag: string = 'dimina-' + util.generateRandomUUID()) {
     super(nativeWebTag)
@@ -112,9 +129,54 @@ export class DMPWebViewController extends web_webview.WebviewController {
   }
 
   notifyControllerDetached() {
+    this.finishPageTransition()
     this.app.render.invalidateCanvasUi(this.webViewId, this)
     this.cancelFocusedKeyboard()
     this.isControllerAttached = false;
+  }
+
+  // null means no solid viewport background. An unavailable renderer returns
+  // undefined, which must not be mistaken for a transparent destination.
+  async readPageBackgroundColor(): Promise<string | null | undefined> {
+    if (!this.isControllerAttached) return undefined
+    // Never let an unresponsive source renderer hold up the native route.
+    let timer: number | undefined
+    try {
+      const deadline = new Promise<string>((resolve) => {
+        timer = setTimeout(() => resolve(''), 80)
+      })
+      const result = await Promise.race([this.runJavaScript(PAGE_BACKGROUND_SCRIPT), deadline])
+      if (result === '-1') return null
+      const rgb = Number(result)
+      if (/^\d+$/.test(result) && rgb <= 0xffffff) {
+        return '#' + rgb.toString(16).padStart(6, '0')
+      }
+    } catch (_) {
+      // A detached page may no longer accept scripts.
+    } finally {
+      if (timer !== undefined) clearTimeout(timer)
+    }
+    return undefined
+  }
+
+  notifyPageDomReady(): void {
+    if (this.paintFallback !== undefined) return
+    // domReady can precede both native mounting and ArkWeb's first paint.
+    // Only the backing color is temporary. A CSS-only page may never report FCP.
+    this.paintFallback = setTimeout(() => this.finishPageTransition(), 500)
+    this.readPageBackgroundColor().then((color) => {
+      // A transparent destination needs its own default behind its first text.
+      if (color === null) this.finishPageTransition()
+    })
+  }
+
+  finishPageTransition(): void {
+    // Ignore paints from the preloaded pageFrame before the mini program mounts.
+    if (this.paintFallback === undefined) return
+    clearTimeout(this.paintFallback)
+    this.paintFallback = undefined
+    const page = this.app.navigatorManager.getPageRecordById(this.webViewId)
+    if (page) page.transitionBackgroundColor = undefined
   }
 
   private canShowKeyboard(): boolean {

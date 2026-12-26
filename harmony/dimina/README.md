@@ -53,6 +53,14 @@ DMPApp.init(dmpConfig, { virtualFilePrefix: 'host-file://' });
   }
 ```
 
+#### `wx.navigateTo` 的过渡背景
+
+新页加载时，ArkWeb 透出页面容器的底色。页面 JSON 的 `backgroundColor` 优先于 `app.json` 的 `window.backgroundColor`，显式配置的白色也会保留。建议固定主题的页面把这个值设成与首屏 WXSS 相同的颜色。
+
+两处都未配置时，SDK 会尝试沿用来源页当前覆盖整个视口的纯色背景，适用于通过 WXSS 切换深浅色的页面。读取不到纯色时回退到来源页的原生底色。图片、渐变或局部色块无法可靠推断目标页主题。过渡底色不会改写目标页样式，也不要求小程序预加载页面。
+
+推荐用上面的 `DMPPage` 接入。自定义 `NavDestination` 时，应直接挂载 `DMPPageContainer` 并让它覆盖页面区域，避免宿主的白色遮罩盖住容器。`domReady` 表示页面 DOM 已挂载，ArkWeb 可能仍在绘制首帧。
+
 ### 步骤 4：引入小程序业务代码
 
 先按[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `entry/src/main/resources/rawfile/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。

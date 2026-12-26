@@ -79,6 +79,11 @@ export class DMPNavigator {
     const navigation: DMPPendingNavigation = {}
     this.app.container.pendingNavigation = navigation
     try {
+      const source = this.app.navigatorManager.getActivePageRecord()
+      const useSourceBackground = source && !appConfig?.getPageBackgroundColor(pagePath)
+      const background = useSourceBackground
+        ? this.app.render.getController(source.webViewId)?.readPageBackgroundColor()
+        : undefined
       await new Promise<void>((resolve, reject) => {
         this.loadSubPackage(pagePath, (result: DMPMap, cbType: DMPBridgeCallbackType) => {
           if (cbType === DMPBridgeCallbackType.Success) resolve()
@@ -87,6 +92,15 @@ export class DMPNavigator {
           }
         })
       })
+      if (useSourceBackground) {
+        const color = await background ?? source.pageStyle?.getBackGroundColor()
+        if (color && !/^#(fff|ffffff)$/i.test(color)) navigation.transitionBackgroundColor = color
+      }
+      if (this.app.container.pendingNavigation !== navigation ||
+        this.app.navigatorManager.isRetainedInBackground ||
+        this.app.navigatorManager.getActivePageRecord()?.webViewId !== source?.webViewId) {
+        throw new Error('navigateTo:fail navigation superseded')
+      }
       if (!this.openPage(stackId, pagePath, params, DMPOpenType.NavigateTo, undefined, navigation)) {
         throw new Error(`navigateTo:fail unable to open page ${pagePath}`)
       }
@@ -527,6 +541,7 @@ export class DMPNavigator {
     pageRecord.params = params
     const navStyle = this.app.bundleManager.getJsAppModuleConfig()!.getPageConfigNext(pagePath)
     pageRecord.pageStyle = new DMPPageStyle(navStyle ?? new DMPMap(), this.app.appIndex)
+    pageRecord.transitionBackgroundColor = navigation?.transitionBackgroundColor
     this.pushPageRecordStack(pageRecord)
     if (navigation) navigation.webViewId = newWebViewId
     webViewNodeController.loadResource(pagePath)

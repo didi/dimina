@@ -138,7 +138,7 @@ export struct DMPPageContainer {
           .alignItems(HorizontalAlign.Center)
           .justifyContent(FlexAlign.Start)
         }
-        .backgroundColor(this.getPageStyle()?.getBackGroundColor() ?? '#ffffff')
+        .backgroundColor(this.pageRecord.transitionBackgroundColor ?? this.getPageStyle()?.getBackGroundColor() ?? '#ffffff')
         .layoutWeight(1)
 
         .translate({

@@ -84,6 +84,7 @@ export class DMPChannelProxyNext {
       }
       if (loadFailed && pageRecord) {
         pageRecord.resourceLoadFailed = true
+        pageRecord.transitionBackgroundColor = undefined
         app.container.finishNavigation(webViewId)
         transMsg.set('type', 'resourceLoadFailed')
         DMPRuntimeDiagnostics.launch('launch-failed', app.appConfig.appId, pageRecord?.pagePath, String(webViewId),
@@ -107,6 +108,9 @@ export class DMPChannelProxyNext {
         if (!pageRecord || pageRecord.resourceLoadFailed) return new DMPMap()
         DMPRuntimeDiagnostics.launch('dom-ready', app.appConfig.appId, pageRecord?.pagePath, String(webViewId))
         app.container.finishNavigation(webViewId)
+        if (pageRecord.transitionBackgroundColor) {
+          app.render.getController(webViewId)?.notifyPageDomReady()
+        }
         app.notifyDomReady(webViewId)
         DMPLogger.i(Tags.LAUNCH, "domReady")
       }

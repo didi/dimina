@@ -89,6 +89,10 @@ export struct DMPWebComponent {
         src: this.controller.loadPath(),
         controller: this.controller
       })
+        .backgroundColor(Color.Transparent)
+        .onFirstContentfulPaint(() => {
+          this.controller.finishPageTransition()
+        })
         .onConsole((msg) => {
           this.printLog(msg.message)
           return false
