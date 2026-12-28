@@ -553,4 +553,20 @@ describe('WeChat WXML compiler parity', () => {
 		expect(typeof wxsDir[1][0].handler).toBe('function')
 		expect(wxsDir[1][0].handler(1, 0)).toEqual([1, 0])
 	})
+
+	it('keeps placeholders and backticks in attribute values as plain text', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': [
+				'<view',
+				`\tcode="id is \`video-\${asset-id}\`"`,
+				`\tprice="\${price}"`,
+				`\tnested="{{'\${price}: ' + price}}"`,
+				'/>',
+			].join('\n'),
+		})
+		const { props } = modules.get('pages/home').render({ price: 5 }, {})
+		expect(props.code).toBe(`id is \`video-\${asset-id}\``)
+		expect(props.price).toBe(`\${price}`)
+		expect(props.nested).toBe(`\${price}: 5`)
+	})
 })
