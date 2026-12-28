@@ -50,6 +50,18 @@ describe('dependency-directed compiler stages', () => {
 			.rejects.toThrow('Invalid compiler stages')
 	})
 
+	it('reports wx.switchTab as supported without a compatibility warning (#472)', async () => {
+		writeFile(`${pagePath}.js`, "Page({ onLoad() { wx.switchTab({ url: '/pages/other/other' }) } })")
+		await build(outputDir, tempDir, false, { compatibilityReport: true })
+		const report = JSON.parse(readOutput('dimina-compatibility-report.json'))
+		expect(report.apis).toEqual([{
+			name: 'switchTab',
+			platforms: { Android: 'supported', iOS: 'supported', Harmony: 'supported', Web: 'supported' },
+			references: [{ file: `/${pagePath}.js`, line: 1 }],
+		}])
+		expect(report.warnings).toEqual([])
+	})
+
 	it('reports individual miniapp methods and keeps unknown methods unsupported', async () => {
 		writeFile(`${pagePath}.js`, 'Page({ onLoad() { wx.miniapp.hideStatusBar(); wx["miniapp"]["showStatusBar"](); wx.miniapp.unknown() } })')
 		await build(outputDir, tempDir, false, { compatibilityReport: true })

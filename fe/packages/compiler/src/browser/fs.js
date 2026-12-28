@@ -16,7 +16,12 @@ function writeFileSync(filename, content) {
 }
 function readFileSync(filename) {
 	filename = normalize(filename)
-	if (!files.has(filename)) throw new Error(`File not found: ${filename}`)
+	if (!files.has(filename)) {
+		if (directories.has(filename)) {
+			throw Object.assign(new Error(`Is a directory: ${filename}`), { code: 'EISDIR', path: filename })
+		}
+		throw Object.assign(new Error(`File not found: ${filename}`), { code: 'ENOENT', path: filename })
+	}
 	return files.get(filename)
 }
 function statSync(filename) {

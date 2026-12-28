@@ -141,6 +141,12 @@ game.js, game.json    ->  main/logic.js + main/app-config.json（小游戏入口
 miniprogram_npm/      ->  组件与依赖编译（npm 组件支持）
 ```
 
+### WXML 模板
+
+当 `<import src="./card.wxml" />` 指向的文件不存在时，DMCC 会指出引用文件、行号和缺失路径，跳过该处导入并继续编译。请检查路径并补齐模板。缺失的 `<include>` 或读取文件时的权限错误仍会中断编译。
+
+普通属性值中的反引号和 `${name}` 按原文保留。需要读取页面数据时，请使用 `{{name}}`。例如 `title="${name} {{name}}"` 在 `name` 为 `Ada` 时得到 `${name} Ada`。
+
 ### CPU 与内存调优
 
 DMCC 默认最多并发两个编译阶段，在编译速度、CPU 峰值和 Worker 内存之间取平衡；

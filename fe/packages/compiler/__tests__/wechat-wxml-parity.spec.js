@@ -172,6 +172,38 @@ describe('WeChat WXML compiler parity', () => {
 		expect(text(template(page, 'card')({}, {}))).toBe('relative-template')
 	})
 
+	it('warns for missing imports without losing sibling templates or other pages (#472)', async () => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const [home, other] = await compile({
+			'pages/home.wxml': '<view>hello</view>\n<import src="./not-exist.wxml"/><import src="../templates/card"/>',
+			'templates/card.wxml': '<import src="./missing"/><template name="card"><view>card</view></template>',
+			'pages/other.wxml': '<import src="../templates/card"/><view>other</view>',
+		}, ['pages/home', 'pages/other'])
+
+		const page = home.get('pages/home')
+		expect(text(page.render({}, {}))).toBe('hello')
+		expect(text(template(page, 'card')({}, {}))).toBe('card')
+		expect(text(other.get('pages/other').render({}, {}))).toBe('other')
+		expect(warn).toHaveBeenCalledTimes(2)
+		expect(warn).toHaveBeenCalledWith(expect.stringMatching(/home\.wxml:2.*import.*\.\/not-exist\.wxml/))
+		expect(warn).toHaveBeenCalledWith(expect.stringMatching(/card\.wxml:1.*import.*\.\/missing/))
+
+		warn.mockClear()
+		const [rebuilt] = await compile({
+			'pages/not-exist.wxml': '<template name="restored"><view>restored</view></template>',
+			'templates/missing.wxml': '',
+		})
+		expect(warn).not.toHaveBeenCalled()
+		expect(text(template(rebuilt.get('pages/home'), 'restored')({}, {}))).toBe('restored')
+	})
+
+	it('still fails when an imported file contains a missing include', async () => {
+		await expect(compile({
+			'pages/home.wxml': '<import src="./card.wxml"/>',
+			'pages/card.wxml': '<include src="./not-exist.wxml"/>',
+		})).rejects.toMatchObject({ code: 'ENOENT', path: path.join(tempDir, 'pages/not-exist.wxml') })
+	})
+
 	it('stops cyclic include edges without dropping surrounding content', async () => {
 		const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
 		const [modules] = await compile({
@@ -241,6 +273,27 @@ describe('WeChat WXML compiler parity', () => {
 		const next = render({ index: 2 }, {})
 		expect(next.props.class).toBe('demo-text-3')
 		expect(next.dirs).toContainEqual(['c-style', 'width:198px'])
+	})
+
+	it('preserves backticks and dollar placeholders as literal attribute text (#472)', async () => {
+		const intro = `id为\`video-\${asset-id}\``
+		const placeholder = `\${name}`
+		const [modules] = await compile({
+			'pages/home.wxml': `<view intro="${intro}" title="${placeholder}" />`,
+		})
+		const tree = modules.get('pages/home').render({ name: 'ignored' }, {})
+		expect(tree.props.intro).toBe(intro)
+		expect(tree.props.title).toBe(placeholder)
+	})
+
+	it('only evaluates WXML bindings in mixed attribute values', async () => {
+		const placeholder = `\${name}`
+		const [modules] = await compile({
+			'pages/home.wxml': `<view title="&quot;${placeholder}&quot; \`{{name}}\`" data-label="${placeholder}-{{index+1}}"/>`,
+		})
+		const tree = modules.get('pages/home').render({ name: 'Ada', index: 2 }, {})
+		expect(tree.props.title).toBe(`"${placeholder}" \`Ada\``)
+		expect(tree.props['data-label']).toBe(`${placeholder}-3`)
 	})
 
 	it('compiles multi-line class, single braces, and double-quoted strings containing apostrophes', async () => {

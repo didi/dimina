@@ -323,6 +323,7 @@ DMPApp.init(context, { virtualFilePrefix: 'host-file://' })
 |               | redirectTo                       | ✓       | ✓   | ✓       | ✓   |
 |               | navigateTo                       | ✓       | ✓   | ✓       | ✓   |
 |               | navigateBack                     | ✓       | ✓   | ✓       | ✓   |
+|               | switchTab                        | ✓       | ✓   | ✓       | ✓   |
 |               | navigateToMiniProgram            | ✓       | ✓   | ✓       | ✓   |
 |               | navigateBackMiniProgram          | ✓       | ✓   | ✓       | ✓   |
 |               | exitMiniProgram                  | ✓       | ✓   | ✓       | ✓   |

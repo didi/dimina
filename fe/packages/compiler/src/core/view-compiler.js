@@ -18,7 +18,6 @@ import { createWxsRuntime, createWxsScopeTracker, decodeWxsString, transformWxs,
 
 const tagWhiteListSet = new Set(tagWhiteList)
 const EVENT_BINDING_ATTR_PATTERN = /^(?:capture-)?(?:mut-)?(?:bind|catch)(?::)?.+/
-const TEMPLATE_LITERAL_INTERPOLATION_PATTERN = /\$\{[^}]*\}/
 const SLOT_PROP_PATTERN = /^:?slot(?:=|$)/
 const MAX_VIEW_MINIFY_CONCURRENCY = 16
 
@@ -221,6 +220,7 @@ const wxsFilePathMap = new Map()
 // 视图源码和路径查找缓存（单次构建内有效）
 const viewContentCache = new Map()
 const viewPathCache = new Map()
+const warnedMissingImports = new Set()
 const wxsDependencyCache = new Map()
 
 let enableSourcemap = false
@@ -233,6 +233,7 @@ function clearViewCaches() {
 	optionalChainingCache.clear()
 	viewContentCache.clear()
 	viewPathCache.clear()
+	warnedMissingImports.clear()
 	wxsDependencyCache.clear()
 }
 
@@ -981,11 +982,19 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 	const templateExtStripRegex = getTemplateExtStripRegex()
 	const viewScriptTagSet = getViewScriptTagSet()
 	const viewScriptSelector = getViewScriptTags().join(',')
-	const loadFile = (filePath) => {
+	const loadFile = (filePath, isImport = false) => {
 		if (records.has(filePath)) return records.get(filePath)
-		const sourcePath = toMiniProgramModuleId(filePath, workPath).replace(templateExtStripRegex, '')
-		const content = readViewContent(filePath)
-		const diagnosticSource = filePath.startsWith(workPath) ? filePath.slice(workPath.length) : sourcePath
+		let content
+		try {
+			content = readViewContent(filePath)
+		}
+		catch (error) {
+			// Only the import itself is optional. Errors in its dependencies must propagate.
+			if (isImport && error.code === 'ENOENT') return null
+			throw error
+		}
+		const diagnosticSource = toMiniProgramModuleId(filePath, workPath)
+		const sourcePath = diagnosticSource.replace(templateExtStripRegex, '')
 		getDependencyGraph().addFile(modulePath, filePath, 'view')
 		const dom = cheerio.load(content, parserOptions)
 		const rootNode = dom.root()[0]
@@ -1011,8 +1020,19 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 		for (const node of stats.importIncludeNodes) {
 			const src = node.attribs?.src
 			if (!src) continue
-			const target = loadFile(resolveTemplateDependencyPath(workPath, sourcePath, src))
-			record.edges.push({ type: node.tagName, target })
+			const targetPath = resolveTemplateDependencyPath(workPath, sourcePath, src)
+			const target = loadFile(targetPath, node.tagName === 'import')
+			if (target) {
+				record.edges.push({ type: node.tagName, target })
+			}
+			else {
+				// Shared templates are visited once per page. Report each source location once per build.
+				const location = `${filePath}:${node.startIndex}`
+				if (warnedMissingImports.has(location)) continue
+				warnedMissingImports.add(location)
+				const line = getSourceLine(record, node.startIndex)
+				console.warn(`[view] ${diagnosticSource}:${line} 跳过 <import src="${src}">，文件不存在`)
+			}
 		}
 		return record
 	}
@@ -1093,7 +1113,6 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 				record.sourcePath, scriptModule, components, processedPaths)
 		}
 		if (record.stats.hasNamedTemplate) {
-			const newlineOffsets = collectNewlineOffsets(record.content)
 			for (const node of record.stats.namedTemplates) {
 				const name = node.attribs.name
 				const root = materialize(record, record.dom(node))
@@ -1103,7 +1122,7 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 				templateModule.push({
 					path: record.templates.get(name), templatePath: record.sourcePath, tpl: output.join(''),
 					sourceInfo: { path: record.diagnosticSource, content: record.content,
-						startLine: getSourceLine(newlineOffsets, node.children?.[0]?.startIndex ?? node.startIndex) },
+						startLine: getSourceLine(record, node.children?.[0]?.startIndex ?? node.startIndex) },
 				})
 			}
 		}
@@ -1134,10 +1153,9 @@ function collectNewlineOffsets(content) {
 	return offsets
 }
 
-function getSourceLine(newlineOffsets, index = 0) {
-	if (!newlineOffsets) {
-		return 1
-	}
+function getSourceLine(record, index = 0) {
+	record.newlineOffsets ??= collectNewlineOffsets(record.content)
+	const { newlineOffsets } = record
 	const target = Math.max(0, index)
 	let lo = 0
 	let hi = newlineOffsets.length
@@ -1760,12 +1778,8 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 		if (value === '') {
 			propsRes.push(`${name}`)
 		}
-		else if (TEMPLATE_LITERAL_INTERPOLATION_PATTERN.test(value)) {
-			// 内容中含有 ${...} 为模板字符串
-			propsRes.push(`:${name}="\`${value}\`"`)
-		}
 		else {
-			// 统一转义属性值，避免生成的 Vue 模板被值中的引号截断。
+			// {{...}} bindings were handled above. Literal ${...} must stay plain text.
 			propsRes.push(`${name}="${escapeQuotes(value)}"`)
 		}
 	})
