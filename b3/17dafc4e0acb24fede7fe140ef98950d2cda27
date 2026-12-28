@@ -1,0 +1,63 @@
+fe/packages/compiler/__tests__/compile-cli-cache.spec.js
+  a9a78477142d53c1 58-78
+fe/packages/compiler/__tests__/wechat-wxml-parity.spec.js
+  a9a78477142d53c1 200-224,314-369
+fe/packages/e2e/test/fixtures/smoke/app.wxss
+  a9a78477142d53c1 3
+shared/jssdk/config.json
+  a9a78477142d53c1 2-3,6
+fe/packages/components/__tests__/button-style-specificity.spec.js
+  a9a78477142d53c1 3,5,61-69
+fe/packages/e2e/test/wxml-imports.test.js
+  a9a78477142d53c1 1-52
+fe/packages/compiler/src/browser/fs.js
+  a9a78477142d53c1 23-27
+android/dimina/src/androidTest/java/com/didi/dimina/ui/container/EntryQueryResumeTest.kt
+  a9a78477142d53c1 8-10,31,84,89-92,437-455,462-487,495-499,508,513,517,531,534-551,555,561,570-576,580-582,584
+fe/packages/e2e/test/smoke.test.js
+  a9a78477142d53c1 368,373-383
+android/dimina/src/main/kotlin/com/didi/dimina/core/MiniApp.kt
+  a9a78477142d53c1 179-180
+fe/packages/container-sdk/src/pages/pageFrame/pageFrame.scss
+  a9a78477142d53c1 63,70-80
+fe/packages/compiler/__tests__/style-compiler.spec.js
+  a9a78477142d53c1 129,365-366,369,385-390,397-409,411-413,416-417,421,625
+docs/MiniProgram-Retention.md
+  a9a78477142d53c1 187-191
+android/dimina/src/test/java/com/didi/dimina/ui/container/DiminaActivityBackgroundHookTest.kt
+  a9a78477142d53c1 99,108
+fe/packages/compiler/__tests__/browser-fs.spec.js
+  a9a78477142d53c1 1-17
+fe/packages/e2e/test/fixtures/smoke/pages/home/index.wxss
+  a9a78477142d53c1 3
+fe/packages/compiler/src/core/view-compiler.js
+  a9a78477142d53c1 97,105,125,129-133,136,141,152,163,644-645,685,993-994,1030,1351,1801-1803,1806-1810,1822-1843,1847-1848,2074,2076,2078-2082,2364,2617,2619-2620,2632,2663-2666
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  a9a78477142d53c1 1849-1851,1862-1866,2937,2956-2958,3008-3011,3021-3024
+fe/packages/components/vite.config.mjs
+  a9a78477142d53c1 8-25,44-46
+fe/packages/components/src/component/view/View.vue
+  a9a78477142d53c1 63-65
+fe/packages/compiler/src/core/style-compiler.js
+  a9a78477142d53c1 266-276,292,312-324,326,334-339,343-346,353,355-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b317dafc4e0acb24fede7fe140ef98950d2cda27",
+  "prompts": {
+    "a9a78477142d53c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba88-44c0-7ff1-8d77-f8bd79d449ef",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 4370,
+      "total_deletions": 181,
+      "accepted_lines": 5639,
+      "overriden_lines": 10
+    }
+  }
+}
