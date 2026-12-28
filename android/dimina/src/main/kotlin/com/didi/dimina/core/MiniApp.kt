@@ -176,6 +176,9 @@ class MiniApp private constructor() {
     }
 
     @Synchronized
+    internal fun hasPendingAppShowOptions(appId: String): Boolean = pendingAppShowOptions.containsKey(appId)
+
+    @Synchronized
     fun consumePendingAppShowOptions(appId: String): JSONObject? {
         return pendingAppShowOptions.remove(appId)
     }

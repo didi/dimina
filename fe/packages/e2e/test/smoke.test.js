@@ -365,12 +365,22 @@ test('scroll-view only passes flex layout to children when enable-flex is set (#
 	})
 })
 
-test('WXSS preserves view.counter > .counter > view across app and page styles (#452)', async () => {
+test('WXSS keeps tag resets below built-in and authored classes across app and page styles (#452)', async () => {
 	await withMiniProgram({
 		projectRoot,
 		browserLaunchOptions: { executablePath: process.env.DIMINA_CHROME_PATH },
 	}, async ({ currentPage }) => {
-		const styles = await currentPage().locator('.counter').evaluate((element) => {
+		const frame = currentPage()
+		const button = await frame.locator('.counter .dd-button').first().evaluate((element) => {
+			const { display, fontSize, lineHeight, flexDirection } = getComputedStyle(element)
+			return { display, fontSize, lineHeight: Number.parseFloat(lineHeight), flexDirection, height: element.offsetHeight }
+		})
+		assert.equal(button.display, 'block')
+		assert.equal(button.fontSize, '18px')
+		assert.ok(Math.abs(button.lineHeight - 46) < 0.01)
+		assert.equal(button.height, 46)
+		assert.equal(button.flexDirection, 'column')
+		const styles = await frame.locator('.counter').evaluate((element) => {
 			const { display, flexDirection, alignItems, justifyContent } = getComputedStyle(element)
 			return { display, flexDirection, alignItems, justifyContent }
 		})

@@ -197,6 +197,31 @@ describe('WeChat WXML compiler parity', () => {
 		expect(text(template(rebuilt.get('pages/home'), 'restored')({}, {}))).toBe('restored')
 	})
 
+	it.each([
+		'<import src="./missing.wxml"/>',
+		'<import src="./missing.wxml"/>\n',
+		'<!-- empty --><import src="./missing.wxml"/>',
+		'<include src="./partial"/>',
+	])('registers an empty page after skipping a missing import in %s (#472)', async (source) => {
+		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+		const [modules] = await compile({
+			'pages/home.wxml': source,
+			'pages/partial.wxml': '<import src="./missing.wxml"/>',
+		})
+		expect(warn).toHaveBeenCalledTimes(1)
+		expect(text(modules.get('pages/home').render({}, {}))).toBe('')
+	})
+
+	it('keeps template declarations available on an import-only page', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': '<import src="./card"/>',
+			'pages/card.wxml': '<template name="card"><view>content</view></template>',
+		})
+		const page = modules.get('pages/home')
+		expect(text(page.render({}, {}))).toBe('')
+		expect(text(template(page, 'card')({}, {}))).toBe('content')
+	})
+
 	it('still fails when an imported file contains a missing include', async () => {
 		await expect(compile({
 			'pages/home.wxml': '<import src="./card.wxml"/>',
@@ -284,6 +309,62 @@ describe('WeChat WXML compiler parity', () => {
 		const tree = modules.get('pages/home').render({ name: 'ignored' }, {})
 		expect(tree.props.intro).toBe(intro)
 		expect(tree.props.title).toBe(placeholder)
+	})
+
+	it('preserves literal this references alongside WXML bindings (#472)', async () => {
+		const placeholder = `\${this.name}`
+		const [modules] = await compile({
+			'pages/home.wxml': `<view intro="${placeholder}" mixed="${placeholder} - {{title}}" data-label="{{'this.name'}}">${placeholder} {{title}}</view>`,
+		})
+		const tree = modules.get('pages/home').render({ title: 'Title', name: 'ignored' }, {})
+		expect(tree.props.intro).toBe(placeholder)
+		expect(tree.props.mixed).toBe(`${placeholder} - Title`)
+		expect(tree.props['data-label']).toBe('this.name')
+		expect(text(tree)).toBe(`${placeholder} Title`)
+	})
+
+	it('resolves this in bindings without rewriting a property called this', async () => {
+		const [modules] = await compile({
+			'pages/home.wxml': '<view title="{{this.name}}">{{this.name}} / {{item.this.name}}</view>',
+		})
+		const tree = modules.get('pages/home').render({ name: 'Page', item: { this: { name: 'Item' } } }, {})
+		expect(tree.props.title).toBe('Page')
+		expect(text(tree)).toBe('Page / Item')
+	})
+
+	it('tracks this bindings against page data in component and template metadata', async () => {
+		const [modules] = await compile({
+			'pages/home.json': JSON.stringify({ usingComponents: { 'info-card': '/components/card' } }),
+			'pages/home.wxml': `<view>
+				<info-card title="{{this.name}}" subtitle="{{this.user.name}}" />
+				<template is="info" data="{{title: this.name}}" />
+			</view>`,
+			'components/card.json': JSON.stringify({ component: true }),
+			'components/card.wxml': '<view>{{title}}</view>',
+		})
+		const page = modules.get('pages/home')
+		const [card, call] = page.render({ name: 'Page', user: { name: 'User' } }, {}).children.default()
+		expect(card.props).toMatchObject({ title: 'Page', subtitle: 'User' })
+		const bindings = card.dirs.find(([name]) => name === 'c-prop-bindings')[1]
+		expect(bindings.title.dependencyPaths).toEqual([['name']])
+		expect(bindings.subtitle.dependencyPaths).toEqual([['user', 'name']])
+		expect(call.props['dimina-template-paths']).toEqual({ title: ['name'] })
+	})
+
+	it('keeps page data separate from a loop variable with the same name', async () => {
+		const [modules] = await compile({
+			'pages/home.json': JSON.stringify({ usingComponents: { 'info-card': '/components/card' } }),
+			'pages/home.wxml': `<info-card wx:for="{{this.items}}" wx:for-item="name"
+				title="{{this.name}}" item="{{name}}" dynamic="{{this[key]}}" />`,
+			'components/card.json': JSON.stringify({ component: true }),
+			'components/card.wxml': '<view>{{title}}</view>',
+		})
+		const tree = modules.get('pages/home').render({ name: 'Page', key: 'name', items: ['Item'] }, {})
+		const [card] = tree.children
+		expect(card.props).toMatchObject({ title: 'Page', item: 'Item', dynamic: 'Page' })
+		const bindings = card.dirs.find(([name]) => name === 'c-prop-bindings')[1]
+		expect(Object.keys(bindings)).toEqual(['item'])
+		expect(bindings.item.scopes[0].source).toEqual(['items'])
 	})
 
 	it('only evaluates WXML bindings in mixed attribute values', async () => {

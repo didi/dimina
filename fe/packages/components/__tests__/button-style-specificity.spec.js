@@ -1,6 +1,8 @@
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
+import { preprocessCSS, resolveConfig } from 'vite'
 import { describe, expect, it } from 'vitest'
+import viteConfig from '../vite.config.mjs'
 
 const BUTTON_FILE = fileURLToPath(new URL('../src/component/button/Button.vue', import.meta.url))
 
@@ -54,6 +56,17 @@ describe('Button built-in style specificity', () => {
 
 	it('does not rely on :where() for Android WebView compatibility', () => {
 		expect(style).not.toContain(':where(')
+	})
+
+	it('keeps legacy tag resets below button defaults without boosting combined states (#452)', async () => {
+		const { css } = viteConfig({ mode: 'production' })
+		const config = await resolveConfig({ configFile: false, css }, 'build')
+		const { code } = await preprocessCSS(style, `${BUTTON_FILE}.scss`, config)
+		const [standard, legacy] = code.split('@supports selector(:-webkit-any(*)) and (not selector(:where(*):is(*)))')
+		expect(standard).not.toContain('html .dd-button')
+		expect(legacy).toContain('html .dd-button {')
+		expect(legacy).toContain('html .dd-button--mini {')
+		expect(legacy).not.toContain('html .dd-button--disabled.dd-button--primary')
 	})
 
 	it('exposes class modifiers for styled button states', () => {

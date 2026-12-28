@@ -20,6 +20,11 @@ function readFileSync(filename) {
 		if (directories.has(filename)) {
 			throw Object.assign(new Error(`Is a directory: ${filename}`), { code: 'EISDIR', path: filename })
 		}
+		for (let parent = path.dirname(filename); parent !== '/'; parent = path.dirname(parent)) {
+			if (files.has(parent)) {
+				throw Object.assign(new Error(`Not a directory: ${filename}`), { code: 'ENOTDIR', path: filename })
+			}
+		}
 		throw Object.assign(new Error(`File not found: ${filename}`), { code: 'ENOENT', path: filename })
 	}
 	return files.get(filename)

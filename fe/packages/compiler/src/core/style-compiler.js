@@ -263,6 +263,17 @@ function boostSimpleSelector(selector, scopeToken, externalToken) {
 	return boostedParts.length > 0 ? `${selector},${boostedParts.join(',')}` : selector
 }
 
+function tagResetScope(tag, scopeAttribute) {
+	const scope = tag.next()
+	if (scope?.type !== 'attribute' || scope.attribute !== scopeAttribute || scope.operator) return
+	// Keep the usual scope weight on mixed selectors so .group button still beats .item.
+	const tagOnly = tag.parent.nodes.every(node =>
+		node === scope || node.type === 'tag' || node.type === 'combinator'
+		|| node.type === 'universal' || selectorParser.isPseudoElement(node),
+	)
+	if (tagOnly) return scope
+}
+
 function transformScopedSelector(selector, scopeAttribute) {
 	// Vue must scope the original tags first. Scoping :where() instead can
 	// put [data-v-*] inside it or on an ancestor instead of the target.
@@ -278,7 +289,7 @@ function transformScopedSelector(selector, scopeAttribute) {
 		const bareTag = target?.type === 'tag' && builtInTagNames.has(target.value)
 		part.walkTags((tag) => {
 			if (!builtInTagNames.has(tag.value)) return
-			tags.push([tag, tag.value])
+			tags.push({ tag, name: tag.value, scope: tagResetScope(tag, scopeAttribute) })
 			tag.value = `.dd-${tag.value}`
 		})
 		// A tag reset must not outrank a component class on an external-class root.
@@ -298,11 +309,21 @@ function transformScopedSelector(selector, scopeAttribute) {
 
 	// Older WebViews discard a whole selector list containing :where() or :is().
 	const fallback = tags.length ? serialize() : undefined
-	for (const [tag, name] of tags) {
-		// Match the runtime class at zero weight and add one type selector's weight.
-		tag.value = `:where(.dd-${name}):is(*,${name})`
+	// WebView 83 counts :-webkit-any() as one class regardless of its arguments.
+	// Keep the original fallback for engines that don't implement the prefixed selector.
+	let hasReset = false
+	for (const { tag, scope } of tags) {
+		if (!scope) continue
+		tag.value = `:-webkit-any(${tag.value}${scope})`
+		scope.remove()
+		hasReset = true
 	}
-	return { selector: serialize(), fallback }
+	const webkit = hasReset ? serialize() : undefined
+	for (const { tag, name, scope } of tags) {
+		// Match the scoped tag at zero weight and add one type selector's weight.
+		tag.value = `:where(.dd-${name}${scope || ''}):is(*,${name})`
+	}
+	return { selector: serialize(), fallback, webkit }
 }
 
 function createExternalClassPlugin(moduleId) {
@@ -310,22 +331,35 @@ function createExternalClassPlugin(moduleId) {
 	const scopeToken = `[${scopeAttribute}]`
 	const externalToken = moduleId ? createExternalScopeAttribute(scopeAttribute).toString() : ''
 	const processedRules = new WeakSet()
+	function fallbackRule(rule, selector) {
+		const copy = rule.clone({ selector })
+		processedRules.add(copy)
+		return copy
+	}
+	const supports = params => postcss.atRule({ name: 'supports', params })
 	return {
 		postcssPlugin: 'dimina-external-class',
 		Rule(rule) {
-			if (processedRules.has(rule)) return
-			processedRules.add(rule)
+			// PostCSS visits clones through a proxy. Track the underlying node so the
+			// legacy .dd-* fallback never gets boosted a second time as a user class.
+			if (processedRules.has(rule.proxyOf)) return
+			processedRules.add(rule.proxyOf)
 			if (isPureNonTagSelector(rule.selector, scopeToken)) {
 				if (moduleId && rule.selector.includes(scopeToken)) {
 					rule.selector = boostSimpleSelector(rule.selector, scopeToken, externalToken)
 				}
 				return
 			}
-			const { selector, fallback } = transformScopedSelector(rule.selector, scopeAttribute)
+			const { selector, fallback, webkit } = transformScopedSelector(rule.selector, scopeAttribute)
 			if (fallback) {
-				const legacy = rule.clone({ selector: fallback })
-				processedRules.add(legacy)
-				rule.before(postcss.atRule({ name: 'supports', params: 'not selector(:where(*):is(*))' }).append(legacy))
+				const legacy = fallbackRule(rule, fallback)
+				const block = supports('not selector(:where(*):is(*))')
+				if (webkit) {
+					block.append(supports('selector(:-webkit-any(*))').append(fallbackRule(rule, webkit)))
+					block.append(supports('not selector(:-webkit-any(*))').append(legacy))
+				}
+				else block.append(legacy)
+				rule.before(block)
 			}
 			rule.selector = selector
 		},

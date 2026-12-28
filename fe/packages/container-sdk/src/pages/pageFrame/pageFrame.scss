@@ -60,12 +60,24 @@ a:visited {
     text-decoration: none;
 }
 
-body,
-.dd-root-portal-page {
+@mixin page-typography {
     font-family: "HarmonyOSHans-Light", "Roboto", "Helvetica Neue", Arial, sans-serif;
     line-height: normal;
     user-select: none;
     font-size: 16px;
+}
+
+// The portal mirrors body. Its defaults must also yield to a WXSS page selector.
+body,
+:where(.dd-root-portal-page) {
+    @include page-typography;
+}
+
+@supports not selector(:where(*)) {
+    body,
+    .dd-root-portal-page {
+        @include page-typography;
+    }
 }
 
 body {

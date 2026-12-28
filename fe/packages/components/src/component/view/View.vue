@@ -60,11 +60,8 @@ const { isHover, onHoverCancel, onHoverEnd, onHoverMove, onHoverStart } = useHov
 </template>
 
 <style lang="scss">
-.dd-view {
-	display: block;
-
-	&[hidden] {
-		display: none;
-	}
+// The root div is block by default. A class-level display would override WXSS view rules.
+.dd-view[hidden] {
+	display: none;
 }
 </style>

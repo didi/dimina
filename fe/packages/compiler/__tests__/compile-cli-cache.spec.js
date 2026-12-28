@@ -55,6 +55,27 @@ describe('compile CLI persistent dependency cache', () => {
 		})
 	}
 
+	it.each([
+		['./card.wxml', 'card.wxml'],
+		['./card', 'card.ddml'],
+		['./card', 'card.wxml', 'card.ddml'],
+	])('rebuilds import %s when a symlink adds %s (#472)', (src, filename, fallback) => {
+		writeAppFile('pages/index/index.wxml', `<import src="${src}"/><template is="card"/>`)
+		writeAppFile('shared/card.wxml', '<template name="card"><view>restored card</view></template>')
+		if (fallback) writeAppFile(`pages/index/${fallback}`, '<template name="card"><view>fallback card</view></template>')
+		const readView = () => fs.readFileSync(path.join(publicPath, 'compile-cache-app/main/pages_index_index.js'), 'utf8')
+		const first = runCompile()
+		expect(first.status, first.stderr).toBe(0)
+		expect(readView()).not.toContain('restored card')
+		if (fallback) expect(readView()).toContain('fallback card')
+
+		fs.symlinkSync('../../shared/card.wxml', path.join(appPath, 'pages/index', filename))
+		const restored = runCompile()
+		expect(restored.status, restored.stderr).toBe(0)
+		expect(readView()).toContain('restored card')
+		expect(readView()).not.toContain('fallback card')
+	})
+
 	it('skips unchanged apps and incrementally runs only the changed dependency stage', () => {
 		const first = runCompile()
 		expect(first.status, first.stderr).toBe(0)

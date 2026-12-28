@@ -96,7 +96,7 @@ class DiminaActivityBackgroundHookTest {
     }
 
     @Test
-    fun `onPause does not change app visibility and onResume only repairs a failed cross app launch`() {
+    fun `onPause preserves app visibility and onResume handles navigation and pending entries`() {
         val onPause = bodyOf("onPause")
         assertFalse(onPause.contains("setBackgrounded"))
         assertFalse(onPause.contains("visibilityTracker"))
@@ -105,6 +105,7 @@ class DiminaActivityBackgroundHookTest {
         assertFalse(onResume.contains("setBackgrounded"))
         assertTrue(onResume.contains("suspendedForMiniProgramNavigation"))
         assertTrue(onResume.contains("visibilityTracker.onActivityVisible"))
+        assertTrue(onResume.contains("hasPendingAppShowOptions"))
     }
 
     @Test

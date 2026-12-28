@@ -126,6 +126,7 @@ describe('external class selector specificity', () => {
 
 		expect(output).toContain('.loading[data-v-parent]')
 		expect(output).toContain('.loading[data-v-parent][data-dd-external-class-scope~=data-v-parent]')
+		expect(output).not.toContain('@supports')
 	})
 })
 
@@ -361,10 +362,11 @@ describe('style compiler regressions', () => {
 
 	it.each([false, true])('preserves WXSS tag specificity across scoped imports (sourcemap=%s, #452)', async (sourcemap) => {
 		prepareBaseProject()
-		writeProjectFile('app.wxss', '.demo { align-items: center; }')
-		writeProjectFile('common/reset.wxss', '.reset\\,alt, view, .reset { align-items: stretch; }')
+		writeProjectFile('app.wxss', '.demo { align-items: center; } button { font-size: 16px; line-height: 1.2; }')
+		writeProjectFile('common/reset.wxss', '.reset\\,alt, view, button, .reset { align-items: stretch; }')
 		writeProjectFile('pages/home/index.wxss', [
 			'@import "../../common/reset.wxss";',
+			'view > button::after { content: "B"; }',
 			'view.demo > text::before { content: "A"; }',
 			'.dd-view { color: red; }',
 		].join('\n'))
@@ -380,24 +382,43 @@ describe('style compiler regressions', () => {
 		const external = `[data-dd-external-class-scope~=data-v-${page.id}]`
 		const view = ':where(.dd-view):is(*,view)'
 		expect(appCss).toContain(`.demo[data-v-${appScopeId}]`)
-		expect(pageCss).toContain(`${view}${scope}`)
-		expect(pageCss).not.toContain(`${view}${scope}${external}`)
+		expect(appCss).toContain(`:where(.dd-button[data-v-${appScopeId}]):is(*,button)`)
+		expect(pageCss).toContain(`:where(.dd-view${scope}):is(*,view)`)
+		expect(pageCss).toContain(`:where(.dd-button${scope}):is(*,button)`)
+		expect(pageCss).toContain(`${view}>:where(.dd-button${scope}):is(*,button):after`)
+		expect(pageCss).not.toContain(`:is(*,button)${scope}`)
+		expect(pageCss).not.toContain(`${view}${scope}`)
 		expect(pageCss).toContain(`.reset\\,alt${scope}${external}`)
 		expect(pageCss).toContain(`.reset${scope}${external}`)
 		expect(pageCss).toContain(`${view}.demo>:where(.dd-text):is(*,text)${scope}:before`)
 		expect(pageCss).toContain(`.dd-view${scope}`)
 		// Chrome 83 drops the entire selector list if even one entry uses :where().
-		expect(appCss).not.toContain('@supports')
 		const fallbacks = []
-		postcss.parse(pageCss).walkAtRules('supports', (rule) => {
-			expect(rule.params).toBe('not selector(:where(*):is(*))')
-			rule.walkRules(child => { fallbacks.push(child.selector) })
+		const prefixed = []
+		postcss.parse(pageCss).walkRules((rule) => {
+			const parent = rule.parent
+			if (parent.type === 'root') return
+			const nested = parent.parent.type === 'atrule'
+			expect((nested ? parent.parent : parent).params).toBe('not selector(:where(*):is(*))')
+			if (parent.params === 'selector(:-webkit-any(*))') {
+				prefixed.push(rule.selector)
+			}
+			else {
+				if (nested) expect(parent.params).toBe('not selector(:-webkit-any(*))')
+				fallbacks.push(rule.selector)
+			}
 		})
+		expect(prefixed.join(',')).toContain(`:-webkit-any(.dd-button${scope})`)
+		expect(prefixed.join(',')).toContain(`:-webkit-any(.dd-view${scope})`)
+		expect(prefixed.join(',')).toContain(`.reset${scope}${external}`)
 		const legacy = fallbacks.join(',')
 		expect(legacy).toContain(`.dd-view${scope}`)
+		expect(legacy).toContain(`.dd-button${scope}`)
+		expect(legacy).not.toContain(`.dd-button${scope}${external}`)
 		expect(legacy).toContain(`.reset\\,alt${scope}${external}`)
 		expect(legacy).toContain(`.dd-view.demo>.dd-text${scope}:before`)
 		expect(legacy).not.toContain(':where(')
+		expect(legacy).not.toContain(':-webkit-any(')
 	})
 
 	it('preserves caller-before-child style order while emitting external-class override selectors', async () => {
@@ -601,7 +622,7 @@ describe('style compiler regressions', () => {
 		await compileSS([{ path: 'app', id: appStyleScopeId }], null, { completedTasks: 0 })
 
 		const outputCss = fs.readFileSync(path.join(outputDir, 'main/app.css'), 'utf-8')
-		expect(outputCss).toContain(`:where(.dd-page):is(*,page)[data-v-${appStyleScopeId}]`)
+		expect(outputCss).toContain(`:where(.dd-page[data-v-${appStyleScopeId}]):is(*,page)`)
 		expect(outputCss).toContain('position:fixed')
 		expect(outputCss).toContain('overflow:hidden')
 		expect(outputCss).toContain('linear-gradient')

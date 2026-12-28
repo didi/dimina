@@ -1846,6 +1846,9 @@ class DiminaActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private val isPageResumed: Boolean
+        get() = lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
+
     override fun onResume() {
         super.onResume()
         if (destroyedByHost) return
@@ -1855,6 +1858,11 @@ class DiminaActivity : ComponentActivity() {
                 dispatchMiniProgramShow()
             }
             suspendedForMiniProgramNavigation = false
+        }
+        // A fast return can skip onStop/onStart. Deliver the queued entry before Page.onShow
+        // without turning ordinary pauses (e.g. a permission dialog) into app transitions.
+        if (isMiniProgramForeground() && miniApp.hasPendingAppShowOptions(miniProgram.appId)) {
+            dispatchMiniProgramShow()
         }
         receivesKeyboardInsets = true
         getActiveBridge()?.let {
@@ -2926,9 +2934,7 @@ class DiminaActivity : ComponentActivity() {
             val activity = findLiveActivity(appId)
             // Moving an already visible failure dialog to the front can put the launcher
             // behind it on Android 9. Keep the original path back to the host.
-            if (activity?.pageLoadFailed?.value == true &&
-                activity.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
-            ) return true
+            if (activity?.pageLoadFailed?.value == true && activity.isPageResumed) return true
             if (!Dimina.getInstance().isMultiTaskEnabled()) {
                 // A shared host task cannot be selected by moving the whole task forward.
                 return context === activity
@@ -2947,7 +2953,9 @@ class DiminaActivity : ComponentActivity() {
             ) ?: return false
             // A Recents switch backgrounds the app without setting retainedByHost. On some
             // devices moveToFront() then returns normally but leaves the host in front (#471).
-            if (activity != null && !visibilityTracker.isForeground(appId)) {
+            // The host may already be in onResume while the previous page is paused but
+            // still counted as visible until onStop.
+            if (activity != null && (!activity.isPageResumed || !visibilityTracker.isForeground(appId))) {
                 try {
                     val info = task.taskInfo
                     val root = info.baseIntent
@@ -2997,8 +3005,10 @@ class DiminaActivity : ComponentActivity() {
             )
             if (resumeRetainedMiniProgram(context, program.appId)) {
                 RuntimeDiagnostics.launch("launch-resumed", program.appId, program.path)
-                // A new entry while already visible has no onStart transition to deliver it.
-                if (visibilityTracker.isForeground(program.appId)) existing?.dispatchMiniProgramShow()
+                // Only a resumed page has no upcoming onStart or onResume to deliver the entry.
+                if (visibilityTracker.isForeground(program.appId) && existing?.isPageResumed == true) {
+                    existing.dispatchMiniProgramShow()
+                }
                 return
             }
             MiniApp.getInstance().consumePendingAppShowOptions(program.appId)
@@ -3008,7 +3018,10 @@ class DiminaActivity : ComponentActivity() {
                 // Excluded tasks are trimmed by Android when another task becomes active.
                 // Keep a normal task so switching mini programs does not destroy its pages.
                 launch(context, program, if (Dimina.getInstance().isMultiTaskEnabled()) {
-                    Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                    val flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                    // Before Android 12, switching to the host can evict a same-affinity task
+                    // from getAppTasks(). Use the root's appId URI as its document identity.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) flags or Intent.FLAG_ACTIVITY_NEW_DOCUMENT else flags
                 } else null)
             } catch (error: Exception) {
                 pendingLaunches.remove(program.appId)

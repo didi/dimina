@@ -5,6 +5,9 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,6 +28,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
@@ -77,12 +81,15 @@ class EntryQueryResumeTest {
             "main/app-config.json" to """{"app":{"pages":["pages/index/index"],"window":{"navigationBarTitleText":"$title"}},"modules":{"pages/index/index":{}}}""",
             "main/logic.js" to """
                 modDefine("app",function(){App({
-                  onLaunch(){globalThis.__entryProbe={launches:1,loads:0,hides:0,shows:[]}},
+                  onLaunch(){globalThis.__entryProbe={launches:1,loads:0,hides:0,shows:[],pageShows:[]}},
                   onShow(o){__entryProbe.shows.push(JSON.parse(JSON.stringify(o))); $onShow},
                   onHide(){__entryProbe.hides++}
                 })});
                 modDefine("pages/index/index",function(){ $pageStartup
-                  globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};Page({onLoad(){__entryProbe.loads++}})});
+                  globalThis.__extraInfo={path:"pages/index/index",usingComponents:{}};Page({
+                    onLoad(){__entryProbe.loads++},
+                    onShow(){__entryProbe.pageShows.push(this.options.id + ":" + wx.getEnterOptionsSync().query.id)}
+                  })});
             """.trimIndent(),
             "main/pages_index_index.js" to """modDefine("pages/index/index",function(){ $renderStartup Module({path:"pages/index/index",id:"entry-test",usingComponents:{},render:()=>_createBlock(_resolveComponent("dd-view"),{},{default:_withCtx(()=>[_createTextVNode("$title")]),_:1})})});""",
             "main/app.css" to "", "main/pages_index_index.css" to "",
@@ -427,13 +434,57 @@ class EntryQueryResumeTest {
         }
     }
 
+    @Test fun reentryWhileResumedDeliversOnlyANewAppShow() {
+        withEntryProgram { activity, core ->
+            await("Initial page not shown") { state()?.optJSONArray("pageShows")?.length() == 1 }
+            onMain {
+                assertEquals(Lifecycle.State.RESUMED, activity.lifecycle.currentState)
+                val entry = activity.getMiniProgram().copy(path = "pages/index/index?id=B")
+                Dimina.getInstance().startMiniProgram(activity, entry)
+            }
+            assertTrue("Service did not process the new entry", core.flushService())
+            val snapshot = state()!!
+            val shows = snapshot.getJSONArray("shows")
+            assertEquals(2, shows.length())
+            assertEquals("B", shows.getJSONObject(1).getJSONObject("query").getString("id"))
+            assertEquals("""["A:A"]""", snapshot.getJSONArray("pageShows").toString())
+            assertEquals(1, snapshot.getInt("loads"))
+            assertEquals(0, snapshot.getInt("hides"))
+        }
+    }
+
     @Test fun hostReentryAfterTaskSwitchResumesTheExistingChildPage() =
         verifyTaskReentry(rejectStart = false)
 
     @Test fun rejectedTaskStartFallsBackToMovingTheSameTaskToFront() =
         verifyTaskReentry(rejectStart = true)
 
-    private fun verifyTaskReentry(rejectStart: Boolean) {
+    @Test fun hostReentryDuringResumeRestoresChildBeforeItStops() =
+        verifyTaskReentry(rejectStart = false, reenterOnResume = true)
+
+    @Test fun rejectedTaskStartDuringHostResumeStillDeliversOneEntry() =
+        verifyTaskReentry(rejectStart = true, reenterOnResume = true)
+
+    private fun duringHostResume(
+        scenario: ActivityScenario<LoadingTestActivity>,
+        hostTask: ActivityManager.AppTask,
+        action: (LoadingTestActivity) -> Unit,
+    ) {
+        // Run inside the real resume callback and report any assertion failure on the test thread.
+        val result = CompletableFuture<Result<Unit>>()
+        scenario.onActivity { host ->
+            host.lifecycle.addObserver(object : DefaultLifecycleObserver {
+                override fun onResume(owner: LifecycleOwner) {
+                    owner.lifecycle.removeObserver(this)
+                    result.complete(runCatching { action(host) })
+                }
+            })
+        }
+        hostTask.moveToFront()
+        result.get(10, TimeUnit.SECONDS).getOrThrow()
+    }
+
+    private fun verifyTaskReentry(rejectStart: Boolean, reenterOnResume: Boolean = false) {
         val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().setEnableMultiTask(true).build())
         installProgram(sdk)
         val entry = MiniProgram(appId, name = title, path = "pages/index/index?id=A")
@@ -441,6 +492,11 @@ class EntryQueryResumeTest {
         fun task() = manager.appTasks.map { it.taskInfo }.single { it.baseIntent.data?.lastPathSegment == appId }
         fun current() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
             .filterIsInstance<DiminaActivity>().single { it.getMiniProgram().appId == appId }
+        fun focused(activity: DiminaActivity): Boolean {
+            var focused = false
+            onMain { focused = activity.hasWindowFocus() }
+            return focused
+        }
 
         ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
             try {
@@ -449,24 +505,17 @@ class EntryQueryResumeTest {
                     hostTask = manager.appTasks.single { it.taskInfo.taskIdCompat == host.taskId }
                     sdk.startMiniProgram(host, entry)
                 }
-                await("Initial page missing") { state()?.optInt("loads") == 1 }
+                await("Initial page missing") { state()?.optJSONArray("pageShows")?.length() == 1 }
                 val core = requireNotNull(MiniApp.getInstance().peekJsCore(appId))
                 lateinit var root: DiminaActivity
                 onMain { root = current() }
                 core.evaluate("wx.navigateTo({url:'/pages/index/index?id=child'})")
-                await("Child page missing") { state()?.optInt("loads") == 2 }
+                await("Child page missing") { state()?.optJSONArray("pageShows")?.length() == 2 }
                 lateinit var child: DiminaActivity
                 onMain { child = current() }
                 assertFalse(child.getMiniProgram().root)
+                await("Child page is not interactive") { focused(child) && scenario.state == Lifecycle.State.CREATED }
                 val original = task()
-
-                // Reproduce the Recents switch without relying on the launcher's card labels.
-                // Only Android backgrounds the mini program; hideMiniProgram is never called (#471).
-                hostTask.moveToFront()
-                await("Host did not replace the mini program") {
-                    scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED && state()?.optInt("hides") == 1
-                }
-                assertFalse(child.isMiniProgramForeground())
 
                 // moveToFront alone can silently do nothing on some devices, even when it works here.
                 val requests = mutableListOf<Intent>()
@@ -479,19 +528,37 @@ class EntryQueryResumeTest {
                         return null
                     }
                 }
+                val nextEntry = entry.copy(path = "pages/index/index?id=B", scene = 1007)
                 instrumentation.addMonitor(monitor)
                 try {
-                    scenario.onActivity { sdk.startMiniProgram(it, entry.copy(path = "pages/index/index?id=B")) }
+                    // Only Android backgrounds the mini program, without calling hideMiniProgram (#471).
+                    if (reenterOnResume) {
+                        duringHostResume(scenario, hostTask) { host ->
+                            assertEquals(Lifecycle.State.STARTED, child.lifecycle.currentState)
+                            assertTrue("Host must resume before the child stops", child.isMiniProgramForeground())
+                            sdk.startMiniProgram(host, nextEntry)
+                            // Drain the JS queue while the child cannot have resumed yet.
+                            assertTrue("Service did not drain", core.flushService())
+                            assertEquals("Entry B arrived too early (resume requests: ${requests.size})", 1, showCount())
+                        }
+                    } else {
+                        hostTask.moveToFront()
+                        await("Host did not replace the mini program") {
+                            scenario.state == Lifecycle.State.RESUMED && state()?.optInt("hides") == 1
+                        }
+                        assertFalse(child.isMiniProgramForeground())
+                        scenario.onActivity { sdk.startMiniProgram(it, nextEntry) }
+                    }
                 } finally {
                     instrumentation.removeMonitor(monitor)
                 }
-                assertEquals("A live background task needs an explicit resume request", 1, requests.size)
+                assertEquals("A paused or stopped task needs an explicit resume request", 1, requests.size)
                 val request = requests.single()
                 assertTrue(original.baseIntent.filterEquals(request))
                 assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION, request.flags)
                 assertFalse(request.hasExtra(DiminaActivity.MINI_PROGRAM_KEY))
                 await("Retained page did not return to the foreground") {
-                    child.hasWindowFocus() && child.isMiniProgramForeground() && showCount() == 2
+                    focused(child) && child.isMiniProgramForeground() && state()?.optJSONArray("pageShows")?.length() == 3
                 }
                 onMain { assertSame(child, current()) }
                 val resumed = task()
@@ -500,11 +567,21 @@ class EntryQueryResumeTest {
                 assertSame(core, MiniApp.getInstance().peekJsCore(appId))
                 val snapshot = state()!!
                 assertEquals(2, snapshot.getInt("loads"))
+                val shows = snapshot.getJSONArray("shows")
+                assertEquals(2, shows.length())
+                val secondShow = shows.getJSONObject(1)
+                assertEquals("pages/index/index", secondShow.getString("path"))
+                assertEquals("B", secondShow.getJSONObject("query").getString("id"))
+                assertEquals(nextEntry.scene, secondShow.getInt("scene"))
+                assertEquals("""["A:A","child:A","child:B"]""", snapshot.getJSONArray("pageShows").toString())
                 assertEquals("B", snapshot.getJSONObject("enter").getJSONObject("query").getString("id"))
                 assertEquals("A", snapshot.getJSONObject("launch").getJSONObject("query").getString("id"))
                 core.evaluate("wx.navigateBack({})")
-                await("Back did not reveal the original root") { root.hasWindowFocus() }
+                await("Back did not reveal the original root") {
+                    focused(root) && state()?.optJSONArray("pageShows")?.length() == 4
+                }
                 onMain { assertSame(root, current()) }
+                assertEquals("""["A:A","child:A","child:B","A:B"]""", state()!!.getJSONArray("pageShows").toString())
                 assertEquals(2, showCount())
             } finally {
                 onMain { sdk.destroyAllMiniPrograms() }

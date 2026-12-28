@@ -184,7 +184,11 @@ Harmony 的 `customLaunchPageCallBack` 自定义挂载页面没有框架路由�
 
 **如何确认回到前台**　`startMiniProgram` 返回或出现 `launch-resumed` 诊断记录时，系统可能仍在切换任务。宿主可在 [Application.ActivityLifecycleCallbacks.onActivityResumed](https://developer.android.com/reference/android/app/Application.ActivityLifecycleCallbacks#onActivityResumed(android.app.Activity)) 中确认当前 Activity 是 `DiminaActivity`，且 `getMiniProgram().appId` 与目标一致。若调用时页面已在前台，系统可能不会再次触发该回调。
 
-`DiminaActivity.isMiniProgramForeground()` 表示该小程序有可见页面，权限弹窗覆盖页面时也可能为 `true`。小程序端可通过 `App.onShow` 和当前页的 `Page.onShow` 观察恢复，已保留的页面不会重新触发 `onLoad`。
+`DiminaActivity.isMiniProgramForeground()` 表示该小程序有可见页面，权限弹窗覆盖页面时也可能为 `true`。宿主在 `onResume` 中立即重开小程序时，原页面可能已暂停但尚未执行 `onStop`。此时 SDK 也会请求恢复原任务，等小程序恢复时先向 `App.onShow` 交付新入口，再触发当前页的 `Page.onShow`。已保留的页面不会重新触发 `onLoad`。
+
+若当前页已处于 `RESUMED` 状态，重复打开会直接向 `App.onShow` 交付新入口，不会额外触发 `Page.onShow`。
+
+Android 11 及以下版本切回宿主时，系统可能从 `getAppTasks()` 中移除与宿主具有相同 `taskAffinity` 的任务。多任务模式下，SDK 在这些版本上为新建的小程序根任务添加 `FLAG_ACTIVITY_NEW_DOCUMENT`，使用根 Intent 的 data URI 区分各个小程序。页面跳转和已有任务的恢复不添加此标记。
 
 - **任务查找顺序**：多任务模式下，宿主入口按 `appId` 查找已有任务，业务 `path` / `query` 不参与实例标识。优先选择仍有效的页面 Activity（最后登记的页面正在结束时继续查找同 `appId` 的有效页面）；内存登记丢失时再查询 Android 保留的系统任务，找到后将原任务移到前台并交付本次入口参数，避免直接以 `MULTIPLE_TASK` 创建新任务。
 - **身份标识设计**：任务根 Intent 的 data URI 保存 `appId` 及销毁代次标记，不含业务路径与 query。[Android 12 的 `Task.fillTaskInfo`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android12-release/services/core/java/com/android/server/wm/Task.java) 剥离 extras 时使用 `cloneFilter()`，不能仅依赖 Parcelable extras 识别任务。只有组件属于 Dimina 且身份匹配的任务才作为查找候选，同一进程主动销毁前的任务标记失效；旧任务缺失标识且 extras 已丢失时不按名称或页面地址猜测匹配。

@@ -94,7 +94,7 @@ function applyCodeReplacements(source, replacements) {
 }
 
 /**
- * 为模板表达式中的成员访问补充空值保护，避免生成的 render 函数直接访问 null/undefined 属性
+ * 处理模板表达式中的 this 引用，并为成员访问补充空值保护。
  * 例如: stickyProps.zIndex -> stickyProps?.zIndex
  * @param {string} expression
  * @returns {string} 添加了可选链操作符的表达式字符串
@@ -102,6 +102,7 @@ function applyCodeReplacements(source, replacements) {
 // addOptionalChaining 是纯函数（输出只由表达式字符串决定），共享模板（如 Taro 的 base.wxml）
 // 被每个页面各 import 一次时，同一批表达式会被重复解析/重写，用字符串 key 缓存结果去重。
 const optionalChainingCache = new Map()
+const TEMPLATE_CONTEXT_ALIAS = '__dimina_reserved_this'
 
 function addOptionalChaining(expression) {
 	if (!expression || typeof expression !== 'string') {
@@ -121,18 +122,23 @@ function addOptionalChaining(expression) {
 	try {
 		const code = `(${expression})`
 		const ast = parseJs(code)
-		const insertions = []
+		const replacements = []
 
 		walk(ast, {
 			enter(node) {
-				if (node.type !== 'MemberExpression' || node.optional) {
+				if (node.type !== 'MemberExpression') return
+				// Vue can mark this?.name and this['name'] as constant. Use an identifier
+				// until Vue has generated update flags, leaving strings and property keys intact.
+				if (node.object.type === 'ThisExpression') {
+					replacements.push({ start: node.object.start, end: node.object.end, value: TEMPLATE_CONTEXT_ALIAS })
 					return
 				}
+				if (node.optional) return
 
 				if (node.computed) {
 					const bracketIndex = code.lastIndexOf('[', node.property.start)
 					if (bracketIndex >= 0) {
-						insertions.push({
+						replacements.push({
 							type: 'insert',
 							start: bracketIndex,
 							end: bracketIndex,
@@ -143,7 +149,7 @@ function addOptionalChaining(expression) {
 				else {
 					const dotIndex = code.lastIndexOf('.', node.property.start)
 					if (dotIndex >= 0) {
-						insertions.push({
+						replacements.push({
 							type: 'insert',
 							start: dotIndex,
 							end: dotIndex,
@@ -154,7 +160,7 @@ function addOptionalChaining(expression) {
 			}
 		})
 
-		const result = applyCodeReplacements(code, insertions).slice(1, -1)
+		const result = applyCodeReplacements(code, replacements).slice(1, -1)
 		optionalChainingCache.set(expression, result)
 		return result
 	} catch (error) {
@@ -635,7 +641,8 @@ function compileModule(module, isComponent, scriptRes, sourceMapRes) {
 			module.virtualHost === true,
 			module.componentGenerics || {},
 		)
-		if (!template.tpl) return null
+		// A file containing only imports or declarations still needs a render module.
+		if (template.tpl === undefined) return null
 		const compiled = compileViewModule(module, isComponent, template, template.scriptModule)
 		cached = { template, compiled }
 		compileResCache.set(module.path, cached)
@@ -675,8 +682,7 @@ function compileViewModule(module, isComponent, template, scriptModule) {
 			if (value !== undefined) pageConfig[key] = value
 		}
 	}
-	const processedTpl = tpl.replace(/\bthis\./g, '_ctx.')
-	const { scopeDeclarations, render } = compileRender(processedTpl, module.path, module.id,
+	const { scopeDeclarations, render } = compileRender(tpl, module.path, module.id,
 		sourceInfo, getLocalWxsModules(scriptModule, module.path), templateScopes)
 
 	const dependencies = [...templateScopes.values()]
@@ -984,6 +990,8 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 	const viewScriptSelector = getViewScriptTags().join(',')
 	const loadFile = (filePath, isImport = false) => {
 		if (records.has(filePath)) return records.get(filePath)
+		// Missing imports also need a fingerprint so restoring a symlink invalidates the cache.
+		getDependencyGraph().addFile(modulePath, filePath, 'view')
 		let content
 		try {
 			content = readViewContent(filePath)
@@ -995,7 +1003,6 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 		}
 		const diagnosticSource = toMiniProgramModuleId(filePath, workPath)
 		const sourcePath = diagnosticSource.replace(templateExtStripRegex, '')
-		getDependencyGraph().addFile(modulePath, filePath, 'view')
 		const dom = cheerio.load(content, parserOptions)
 		const rootNode = dom.root()[0]
 		checkTemplateDomCompatibility(rootNode, content, diagnosticSource, knownComponents)
@@ -1020,7 +1027,7 @@ function toCompileTemplate(isComponent, modulePath, components, componentPlaceho
 		for (const node of stats.importIncludeNodes) {
 			const src = node.attribs?.src
 			if (!src) continue
-			const targetPath = resolveTemplateDependencyPath(workPath, sourcePath, src)
+			const targetPath = resolveTemplateDependencyPath(workPath, sourcePath, src, modulePath)
 			const target = loadFile(targetPath, node.tagName === 'import')
 			if (target) {
 				record.edges.push({ type: node.tagName, target })
@@ -1341,7 +1348,7 @@ function transHtmlTag(html, res, components, componentPlaceholder, templateId, c
 	const parser = new htmlparser2.Parser(
 		{
 			onopentag(tag, attrs) {
-				const scope = getBindingLoopScope(attrs)
+				const scope = getBindingLoopScope(attrs, scopes)
 				tagStack.push({ attrs, scope })
 				if (scope) {
 					scope.id = loopId++
@@ -1791,19 +1798,16 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 			// 过滤掉无效值，确保所有值都是可序列化的字符串
 			const validBindings = {}
 			for (const [key, value] of Object.entries(propBindings)) {
-				if (value !== undefined && value !== null && typeof value === 'string') {
-					validBindings[key] = value
-				}
+				if (typeof value !== 'string') continue
+				const source = dataBindingExpression(value, scopes)
+				if (source) validBindings[key] = source
 			}
 
-		if (Object.keys(validBindings).length > 0) {
-			// 解析表达式，生成包含依赖信息的绑定对象
-			const parsedBindings = parseBindings(validBindings)
-			// 使用动态绑定 + HTML 实体转义，Vue 会自动解码并解析为对象
-			const bindingsJson = serializePropertyBindings(parsedBindings, scopes)
-			const escapedJson = bindingsJson.replace(/"/g, '&quot;')
-			propsRes.push(`v-c-prop-bindings="${escapedJson}"`)
-		}
+			if (Object.keys(validBindings).length > 0) {
+				const parsedBindings = parseBindings(validBindings)
+				const bindingsJson = serializePropertyBindings(parsedBindings, scopes)
+				propsRes.push(`v-c-prop-bindings="${escapeQuotes(bindingsJson)}"`)
+			}
 		} catch (error) {
 			console.warn('[compiler] 序列化 propBindings 失败:', error.message, '标签:', tag, '绑定数据:', propBindings)
 		}
@@ -1815,11 +1819,33 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 const FOR_DIRECTIVE_SET = new Set(['for', 'for-items'])
 const KEY_DIRECTIVE_SET = new Set(['key'])
 
-function getBindingLoopScope(attrs) {
+// The render alias is not a data key. Track static this.field references against
+// the owner, leaving computed keys and shadowed names to Vue's normal updates.
+function dataBindingExpression(expression, scopes = []) {
+	if (!expression.includes(TEMPLATE_CONTEXT_ALIAS)) return expression
+	const code = `(${expression})`
+	const replacements = []
+	let supported = true
+	walk(parseJs(code), {
+		enter(node) {
+			if (node.type !== 'MemberExpression' || node.object.name !== TEMPLATE_CONTEXT_ALIAS) return
+			const key = node.computed ? node.property.value : node.property.name
+			if (!isAssignableIdentifier(key) || scopes.some(scope => scope.item === key || scope.index === key)) {
+				supported = false
+				return
+			}
+			replacements.push({ start: node.start, end: node.end, value: key })
+		},
+	})
+	return supported ? applyCodeReplacements(code, replacements).slice(1, -1) : ''
+}
+
+function getBindingLoopScope(attrs, scopes) {
 	const prefixSet = getTemplateDirectivePrefixSet()
 	const forAttr = getDirectiveAttributeNames(attrs, FOR_DIRECTIVE_SET, prefixSet)[0]
 	if (!forAttr) return
-	const source = parseSafeBraceExp(attrs[forAttr]).trim().replace(/\?\.(?=\[)/g, '').replace(/\?\./g, '.')
+	const source = dataBindingExpression(parseSafeBraceExp(attrs[forAttr]), scopes)
+		.trim().replace(/\?\.(?=\[)/g, '').replace(/\?\./g, '.')
 	const keyAttr = getDirectiveAttributeNames(attrs, KEY_DIRECTIVE_SET, prefixSet)[0]
 	const key = attrs[keyAttr]
 	return {
@@ -2045,23 +2071,16 @@ function getViewPath(workPath, src) {
  * 解析 import/include 的模板文件路径。
  * 微信允许省略 .wxml；显式扩展名保持原样，无扩展名时按当前模板类型优先级补全。
  */
-function resolveTemplateDependencyPath(workPath, ownerPath, src) {
+function resolveTemplateDependencyPath(workPath, ownerPath, src, graphOwnerPath) {
 	const resolvedPath = getAbsolutePath(workPath, ownerPath, src)
-	if (fs.existsSync(resolvedPath) && fs.statSync(resolvedPath).isFile()) {
-		return resolvedPath
-	}
+	if (path.extname(resolvedPath)) return resolvedPath
 
-	if (path.extname(resolvedPath)) {
-		return resolvedPath
+	for (const ext of ['', ...getTemplateExts()]) {
+		const candidate = resolvedPath + ext
+		if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate
+		// A missing candidate may later take precedence over the selected fallback.
+		if (graphOwnerPath) getDependencyGraph().addFile(graphOwnerPath, candidate, 'view')
 	}
-
-	for (const ext of getTemplateExts()) {
-		const candidate = `${resolvedPath}${ext}`
-		if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-			return candidate
-		}
-	}
-
 	return resolvedPath
 }
 
@@ -2342,7 +2361,7 @@ function templateDataPaths(expression, scopes) {
 			continue
 		}
 		const key = property.key.name ?? property.key.value
-		const value = getSource(source, property.value).replaceAll('?.', '.')
+		const value = dataBindingExpression(getSource(source, property.value), scopes).replaceAll('?.', '.')
 		const path = value.split('.')
 		if (isAssignableTarget(value) && !scopes.some(scope => scope.item === path[0] || scope.index === path[0])) paths[key] = path
 		else delete paths[key]
@@ -2595,14 +2614,10 @@ function getLocalWxsModules(scriptModule, templatePath) {
 }
 
 function transformRender(code, localModules, filename, inputMap) {
+	const needsContextRewrite = localModules.length > 0 || code.includes('__dimina_reserved_')
 	// Vue compileTemplate({ mode: 'function', inline: true }) emits a single arrow
-	// function expression. When no local WXS bindings or reserved context aliases
-	// need rewriting, skip oxc-parser completely.
-	if (
-		localModules.length === 0
-		&& !code.includes('__dimina_reserved_class')
-		&& !code.includes('__diminaTemplateScope')
-	) {
+	// function expression. Skip oxc-parser when no bindings need rewriting.
+	if (!needsContextRewrite && !code.includes('__diminaTemplateScope')) {
 		const trimmed = code.trim()
 		if (trimmed.startsWith('(_ctx, _cache) => {') && trimmed.endsWith('}')) {
 			return { code: trimmed, map: inputMap }
@@ -2614,7 +2629,7 @@ function transformRender(code, localModules, filename, inputMap) {
 	const isSingleExpression = ast.body?.length === 1 && statement?.type === 'ExpressionStatement'
 	const renderExpression = isSingleExpression ? statement.expression : null
 
-	if (localModules.length === 0 && !code.includes('__dimina_reserved_class')) {
+	if (!needsContextRewrite) {
 		return { code: getProgramCode(code, ast), map: inputMap }
 	}
 
@@ -2645,6 +2660,10 @@ function transformRender(code, localModules, filename, inputMap) {
 				&& !node.computed
 				&& node.property?.type === 'Identifier'
 			) {
+				if (node.property.name === TEMPLATE_CONTEXT_ALIAS) {
+					codeReplacements.push({ start: node.start, end: node.end, value: '_ctx' })
+					return
+				}
 				const reservedName = RESERVED_TEMPLATE_CONTEXT_NAMES.get(node.property.name)
 				if (reservedName) {
 					codeReplacements.push({

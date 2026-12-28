@@ -1,2 +1,3 @@
 view { display: flex; align-items: stretch; justify-content: flex-start; }
 .counter { flex-direction: row; }
+button { display: flex; flex-direction: column; align-items: stretch; }
