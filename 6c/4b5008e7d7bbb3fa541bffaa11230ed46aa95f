@@ -1,0 +1,25 @@
+docs/MiniProgram-Retention.md
+  a9a78477142d53c1 155,183-187
+android/dimina/src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt
+  a9a78477142d53c1 2198,2210,2924,2948-2968
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "6c4b5008e7d7bbb3fa541bffaa11230ed46aa95f",
+  "prompts": {
+    "a9a78477142d53c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba88-44c0-7ff1-8d77-f8bd79d449ef",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 728,
+      "total_deletions": 19,
+      "accepted_lines": 681,
+      "overriden_lines": 0
+    }
+  }
+}
