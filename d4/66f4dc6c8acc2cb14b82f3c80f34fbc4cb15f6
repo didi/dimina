@@ -1,0 +1,31 @@
+fe/packages/compiler/src/core/view-compiler.js
+  a9a78477142d53c1 223,236,985,987-997,1023-1035,1125,1156-1158,1782
+fe/packages/compiler/src/browser/fs.js
+  a9a78477142d53c1 19-24
+fe/packages/compiler/__tests__/build-stages.spec.js
+  a9a78477142d53c1 53-64
+fe/packages/compiler/src/common/compatibility-reference.js
+  a9a78477142d53c1 121,503
+fe/packages/compiler/__tests__/wechat-wxml-parity.spec.js
+  a9a78477142d53c1 175-206,278-296
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "d466f4dc6c8acc2cb14b82f3c80f34fbc4cb15f6",
+  "prompts": {
+    "a9a78477142d53c1": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ba88-44c0-7ff1-8d77-f8bd79d449ef",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 912,
+      "total_deletions": 34,
+      "accepted_lines": 1461,
+      "overriden_lines": 0
+    }
+  }
+}
