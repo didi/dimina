@@ -18,7 +18,6 @@ import { createWxsRuntime, createWxsScopeTracker, decodeWxsString, transformWxs,
 
 const tagWhiteListSet = new Set(tagWhiteList)
 const EVENT_BINDING_ATTR_PATTERN = /^(?:capture-)?(?:mut-)?(?:bind|catch)(?::)?.+/
-const TEMPLATE_LITERAL_INTERPOLATION_PATTERN = /\$\{[^}]*\}/
 const SLOT_PROP_PATTERN = /^:?slot(?:=|$)/
 const MAX_VIEW_MINIFY_CONCURRENCY = 16
 
@@ -1759,10 +1758,6 @@ function getProps(attrs, tag, components, scopes, scope, componentGenerics = {})
 		const { name, value } = attr
 		if (value === '') {
 			propsRes.push(`${name}`)
-		}
-		else if (TEMPLATE_LITERAL_INTERPOLATION_PATTERN.test(value)) {
-			// 内容中含有 ${...} 为模板字符串
-			propsRes.push(`:${name}="\`${value}\`"`)
 		}
 		else {
 			// 统一转义属性值，避免生成的 Vue 模板被值中的引号截断。
