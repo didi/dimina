@@ -152,7 +152,7 @@ Harmony 的 `customLaunchPageCallBack` 自定义挂载页面没有框架路由�
 
 回归入口：
 
-- Android：`:dimina:testDebugUnitTest`，其中 `BackgroundRetentionTest` 覆盖容量、期限与内存压力；界面仍需示例应用中的任务栈切换验证。
+- Android 的 `:dimina:testDebugUnitTest` 包含检查容量、期限与内存压力的 `BackgroundRetentionTest`。设备测试 `EntryQueryResumeTest` 覆盖宿主切换任务、恢复子页面和恢复请求抛异常时的回退。用示例应用手动验证时，分别从系统最近任务和胶囊关闭按钮返回宿主，再点同一入口，检查页面内容和滚动位置是否保留。
 - iOS：`DMPRetainedMiniProgramTests` 和 `DMPNavigatorCapsuleTests`。
 - Web：`retention-policy.spec.ts`、`retained-mini-program.spec.ts` 与容器 SDK 现有生命周期、并发打开测试。
 - 共享逻辑层：`background-scheduler.spec.js`、`background-lifecycle.spec.js`，验证挂起、恢复、定时器剩余时间和终止性回调的顺序。
@@ -179,6 +179,12 @@ Harmony 的 `customLaunchPageCallBack` 自定义挂载页面没有框架路由�
 待启动 Intent、初始化取消、延迟 WebView 回调和路由动画可能同时发生，接入时应覆盖这些并发场景。持久化数据清理不属于此 API 的职责。
 
 ### Android 同 appId 的系统任务复用
+
+在多任务模式下，从最近任务切回宿主或点击胶囊隐藏后，再次调用 `startMiniProgram` 都会优先恢复原页面栈。对于仍有存活页面的后台小程序，SDK 核对任务 ID、根组件和小程序身份后，使用 [AppTask.startActivity](https://developer.android.com/reference/android/app/ActivityManager.AppTask#startActivity(android.content.Context,%20android.content.Intent,%20android.os.Bundle)) 和 `FLAG_ACTIVITY_NEW_TASK` 调回原任务。若系统拒绝该请求并抛出异常，SDK 会尝试 `moveToFront()`。
+
+**如何确认回到前台**　`startMiniProgram` 返回或出现 `launch-resumed` 诊断记录时，系统可能仍在切换任务。宿主可在 [Application.ActivityLifecycleCallbacks.onActivityResumed](https://developer.android.com/reference/android/app/Application.ActivityLifecycleCallbacks#onActivityResumed(android.app.Activity)) 中确认当前 Activity 是 `DiminaActivity`，且 `getMiniProgram().appId` 与目标一致。若调用时页面已在前台，系统可能不会再次触发该回调。
+
+`DiminaActivity.isMiniProgramForeground()` 表示该小程序有可见页面，权限弹窗覆盖页面时也可能为 `true`。小程序端可通过 `App.onShow` 和当前页的 `Page.onShow` 观察恢复，已保留的页面不会重新触发 `onLoad`。
 
 - **任务查找顺序**：多任务模式下，宿主入口按 `appId` 查找已有任务，业务 `path` / `query` 不参与实例标识。优先选择仍有效的页面 Activity（最后登记的页面正在结束时继续查找同 `appId` 的有效页面）；内存登记丢失时再查询 Android 保留的系统任务，找到后将原任务移到前台并交付本次入口参数，避免直接以 `MULTIPLE_TASK` 创建新任务。
 - **身份标识设计**：任务根 Intent 的 data URI 保存 `appId` 及销毁代次标记，不含业务路径与 query。[Android 12 的 `Task.fillTaskInfo`](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android12-release/services/core/java/com/android/server/wm/Task.java) 剥离 extras 时使用 `cloneFilter()`，不能仅依赖 Parcelable extras 识别任务。只有组件属于 Dimina 且身份匹配的任务才作为查找候选，同一进程主动销毁前的任务标记失效；旧任务缺失标识且 extras 已丢失时不按名称或页面地址猜测匹配。

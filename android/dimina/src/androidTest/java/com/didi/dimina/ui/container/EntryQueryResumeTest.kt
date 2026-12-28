@@ -1,6 +1,7 @@
 package com.didi.dimina.ui.container
 
 import android.app.ActivityManager
+import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
@@ -422,6 +423,91 @@ class EntryQueryResumeTest {
                     await("Missing abort callbacks") { state()?.optJSONArray("abort")?.length() == 2 }
                     assertEquals("""["request:fail abort","complete"]""", state()!!.getJSONArray("abort").toString())
                 }
+            }
+        }
+    }
+
+    @Test fun hostReentryAfterTaskSwitchResumesTheExistingChildPage() =
+        verifyTaskReentry(rejectStart = false)
+
+    @Test fun rejectedTaskStartFallsBackToMovingTheSameTaskToFront() =
+        verifyTaskReentry(rejectStart = true)
+
+    private fun verifyTaskReentry(rejectStart: Boolean) {
+        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().setEnableMultiTask(true).build())
+        installProgram(sdk)
+        val entry = MiniProgram(appId, name = title, path = "pages/index/index?id=A")
+        val manager = context.getSystemService(ActivityManager::class.java)
+        fun task() = manager.appTasks.map { it.taskInfo }.single { it.baseIntent.data?.lastPathSegment == appId }
+        fun current() = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<DiminaActivity>().single { it.getMiniProgram().appId == appId }
+
+        ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
+            try {
+                lateinit var hostTask: ActivityManager.AppTask
+                scenario.onActivity { host ->
+                    hostTask = manager.appTasks.single { it.taskInfo.taskIdCompat == host.taskId }
+                    sdk.startMiniProgram(host, entry)
+                }
+                await("Initial page missing") { state()?.optInt("loads") == 1 }
+                val core = requireNotNull(MiniApp.getInstance().peekJsCore(appId))
+                lateinit var root: DiminaActivity
+                onMain { root = current() }
+                core.evaluate("wx.navigateTo({url:'/pages/index/index?id=child'})")
+                await("Child page missing") { state()?.optInt("loads") == 2 }
+                lateinit var child: DiminaActivity
+                onMain { child = current() }
+                assertFalse(child.getMiniProgram().root)
+                val original = task()
+
+                // Reproduce the Recents switch without relying on the launcher's card labels.
+                // Only Android backgrounds the mini program; hideMiniProgram is never called (#471).
+                hostTask.moveToFront()
+                await("Host did not replace the mini program") {
+                    scenario.state == androidx.lifecycle.Lifecycle.State.RESUMED && state()?.optInt("hides") == 1
+                }
+                assertFalse(child.isMiniProgramForeground())
+
+                // moveToFront alone can silently do nothing on some devices, even when it works here.
+                val requests = mutableListOf<Intent>()
+                val monitor = object : Instrumentation.ActivityMonitor() {
+                    override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+                        if (intent.component == child.componentName) {
+                            requests.add(intent)
+                            if (rejectStart) throw SecurityException("Test: system rejected AppTask.startActivity")
+                        }
+                        return null
+                    }
+                }
+                instrumentation.addMonitor(monitor)
+                try {
+                    scenario.onActivity { sdk.startMiniProgram(it, entry.copy(path = "pages/index/index?id=B")) }
+                } finally {
+                    instrumentation.removeMonitor(monitor)
+                }
+                assertEquals("A live background task needs an explicit resume request", 1, requests.size)
+                val request = requests.single()
+                assertTrue(original.baseIntent.filterEquals(request))
+                assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION, request.flags)
+                assertFalse(request.hasExtra(DiminaActivity.MINI_PROGRAM_KEY))
+                await("Retained page did not return to the foreground") {
+                    child.hasWindowFocus() && child.isMiniProgramForeground() && showCount() == 2
+                }
+                onMain { assertSame(child, current()) }
+                val resumed = task()
+                assertEquals(original.taskIdCompat, resumed.taskIdCompat)
+                assertEquals(2, resumed.numActivities)
+                assertSame(core, MiniApp.getInstance().peekJsCore(appId))
+                val snapshot = state()!!
+                assertEquals(2, snapshot.getInt("loads"))
+                assertEquals("B", snapshot.getJSONObject("enter").getJSONObject("query").getString("id"))
+                assertEquals("A", snapshot.getJSONObject("launch").getJSONObject("query").getString("id"))
+                core.evaluate("wx.navigateBack({})")
+                await("Back did not reveal the original root") { root.hasWindowFocus() }
+                onMain { assertSame(root, current()) }
+                assertEquals(2, showCount())
+            } finally {
+                onMain { sdk.destroyAllMiniPrograms() }
             }
         }
     }

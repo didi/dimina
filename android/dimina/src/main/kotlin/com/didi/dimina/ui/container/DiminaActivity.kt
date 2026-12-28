@@ -2195,7 +2195,7 @@ class DiminaActivity : ComponentActivity() {
         }
     }
 
-    /** Hide the owned task without destroying its Activities, WebViews or JS runtime. */
+    /** True while at least one page of this mini program is visible (onStart to onStop). */
     fun isMiniProgramForeground(): Boolean = isMiniProgramInitialized && visibilityTracker.isForeground(miniProgram.appId)
 
     /** Loads a map texture from this mini program's assets, sandbox, or an HTTP(S) image. */
@@ -2207,6 +2207,7 @@ class DiminaActivity : ComponentActivity() {
         locationViewer.dismiss()
     }
 
+    /** Hide the owned task without destroying its Activities, WebViews or JS runtime. */
     fun hideMiniProgram() {
         if (!isMiniProgramForeground() || isFinishing) return
         dismissLocationDialogs()
@@ -2920,7 +2921,7 @@ class DiminaActivity : ComponentActivity() {
             }
         }
 
-        /** Move the entire task to the front; CLEAR_TOP would discard the retained page stack. */
+        /** True means the launch was handled. Actual visibility is reported by onStart/onStop. */
         internal fun resumeRetainedMiniProgram(context: Context, appId: String): Boolean {
             val activity = findLiveActivity(appId)
             // Moving an already visible failure dialog to the front can put the launcher
@@ -2944,6 +2945,27 @@ class DiminaActivity : ComponentActivity() {
                     } else null
                 },
             ) ?: return false
+            // A Recents switch backgrounds the app without setting retainedByHost. On some
+            // devices moveToFront() then returns normally but leaves the host in front (#471).
+            if (activity != null && !visibilityTracker.isForeground(appId)) {
+                try {
+                    val info = task.taskInfo
+                    val root = info.baseIntent
+                    if (info.taskIdCompat == activity.taskId && info.numActivities > 0 &&
+                        root.component == activity.componentName && retainedMiniProgramAppId(root) == appId
+                    ) {
+                        // NEW_TASK on this active AppTask brings its whole stack forward. Drop
+                        // MULTIPLE_TASK and the old launch extras so onNewIntent cannot reload a page.
+                        val resume = root.cloneFilter().setFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION,
+                        )
+                        task.startActivity(context, resume, null)
+                        return true
+                    }
+                } catch (error: RuntimeException) {
+                    LogUtils.w("DiminaActivity", "Falling back to moveToFront: ${error.message}")
+                }
+            }
             task.moveToFront()
             return true
         }
