@@ -813,15 +813,19 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 }
 
 function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles, assetDir) {
-	return value.replace(/url\(([^)]+)\)/g, (fullMatch, rawUrl) => {
-		const cleanedUrl = rawUrl.trim().replace(/^['"]|['"]$/g, '')
+	// A closing parenthesis inside a quoted URL belongs to the asset name.
+	return value.replace(/url\((\s*"(?:\\.|[^"\\])*"\s*|\s*'(?:\\.|[^'\\])*'\s*|[^'")]+)\)/g, (fullMatch, rawUrl) => {
+		const url = rawUrl.trim()
+		const quote = url[0] === '"' || url[0] === "'" ? url[0] : ''
+		const cleanedUrl = quote ? url.slice(1, -1) : url
+		const formatUrl = src => `url(${quote}${src}${quote})`
 
 		if (!cleanedUrl || cleanedUrl.startsWith('data:image')) {
 			return fullMatch
 		}
 
 		if (cleanedUrl.startsWith('//')) {
-			return `url(https:${cleanedUrl})`
+			return formatUrl(`https:${cleanedUrl}`)
 		}
 
 		if (/^(https?:|blob:|data:)/.test(cleanedUrl)) {
@@ -840,9 +844,9 @@ function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFile
 		const realSrc = collectAssets(getWorkPath(), absolutePath, cleanedUrl, getTargetPath(), getAppId())
 		if (assetDir && realSrc !== cleanedUrl) {
 			const prefix = `/${getAppId()}/main/static/`
-			if (realSrc.startsWith(prefix)) return `url(${assetDir}/${realSrc.slice(prefix.length)})`
+			if (realSrc.startsWith(prefix)) return formatUrl(`${assetDir}/${realSrc.slice(prefix.length)}`)
 		}
-		return `url(${realSrc})`
+		return formatUrl(realSrc)
 	})
 }
 

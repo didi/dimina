@@ -44,6 +44,16 @@ describe('runtime image paths', () => {
 		expect(readIndex()).toEqual({})
 	})
 
+	it('rewrites quoted WXSS asset paths containing parentheses', async () => {
+		const image = write('pages/banner (1).png', 'background')
+		write('pages/index.wxss', '.card { background: url("./banner (1).png?v=2#icon"); }')
+		const result = await build(output, root, true, { stages: ['style'] })
+		const css = fs.readFileSync(path.join(published, 'main/pages_index.css'), 'utf8')
+		const asset = readIndex()['pages/banner (1).png']
+		expect(css).toContain('static/' + asset + '?v=2#icon')
+		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).toContain('style')
+	})
+
 	it('rewrites local image names starting with http in tabBar, WXSS and WXML (#450)', async () => {
 		write('app.json', JSON.stringify({
 			pages: ['pages/index'],
