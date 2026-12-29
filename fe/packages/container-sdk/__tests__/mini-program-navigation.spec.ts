@@ -418,6 +418,31 @@ describe('mini program container navigation APIs', () => {
 		expect(originalWorker.terminate).toHaveBeenCalledTimes(1)
 	}, 15000)
 
+	it('ignores a custom root on main pages at startup and when restoring a mixed stack', async () => {
+		const config = createAppConfigResponse([DETAIL_PAGE_PATH])
+		const container = createContainer({ mount, appTransitions: false })
+		const app = await container.openApp({
+			appId: 'main-page-root',
+			restoreStack: [
+				{ pagePath: ENTRY_PAGE_PATH },
+				{ pagePath: 'feature/home' },
+				{ pagePath: `/${DETAIL_PAGE_PATH}` },
+			],
+			resourceContents: {
+				'main/app-config.json': JSON.stringify({
+					app: { ...config.app, subPackages: [{ root: 'feature', pages: ['home'] }] },
+					modules: {
+						[ENTRY_PAGE_PATH]: { root: 'home' },
+						'feature/home': { root: 'sub_feature' },
+						[DETAIL_PAGE_PATH]: { root: 'detail' },
+					},
+				}),
+			},
+		})
+		await app.whenReady()
+		expect(app.navigator.getStack().map(bridge => bridge.opts.root)).toEqual(['main', 'sub_feature', 'main'])
+	})
+
 	it('uses the compiled subpackage root for the configured entry and an explicit restart', async () => {
 		const config = createAppConfigResponse()
 		const subpage = 'feature/home'

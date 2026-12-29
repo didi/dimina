@@ -54,9 +54,12 @@ export function createPackageAssetResolver(appId, base, imageAssets, { legacySty
 // Rewrite before parsing. CSSOM cannot round-trip a var() shorthand after a
 // longhand override. A quoted string is a URL only in url(), @import or image-set().
 const cssString = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`
+// CSS whitespace is narrower than JS \s. NBSP and ideographic spaces are URL characters.
+const cssWhitespace = String.raw`\t\n\f\r `
 // A hex escape may consume one whitespace character, even in an unquoted URL.
-const cssUrl = String.raw`(?:\\[\da-f]{1,6}(?:\r\n|[\t\n\f\r ])|\\.|[^\s"')\\])+`
-const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|\burl\(\s*(${cssString}|${cssUrl})\s*\)|(@import\s+)?(${cssString})|(-?\b[\w-]+|)\(|\)`, 'gi')
+const cssUrl = String.raw`(?:\\[\da-f]{1,6}(?:\r\n|[${cssWhitespace}])|\\.|[^${cssWhitespace}"')\\])+`
+const urlFunction = String.raw`\burl\([${cssWhitespace}]*(${cssString}|${cssUrl})[${cssWhitespace}]*\)`
+const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|${urlFunction}|(@import\s+)?(${cssString})|(-?\b[\w-]+|)\(|\)`, 'gi')
 
 // Consume comments and string literals too, so text such as content: "url(...)"
 // can never be mistaken for an asset reference by the compiler.

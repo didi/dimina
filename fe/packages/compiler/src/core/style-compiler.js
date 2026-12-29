@@ -814,7 +814,7 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 }
 
 function escapeCssAssetPath(src, quote) {
-	if (!quote) return src.replace(/[\s"'()\\]/g, '\\$&')
+	if (!quote) return src.replace(/[\t\n\f\r "'()\\]/g, '\\$&')
 	return src.replaceAll('\\', '\\\\').replaceAll(quote, '\\' + quote)
 }
 

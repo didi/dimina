@@ -438,9 +438,17 @@ export class MiniApp {
 		})
 	}
 
+	private isMainPackagePage(pagePath: string): boolean {
+		return this.appConfig?.app.pages?.some(page => this._normalizePagePath(page) === pagePath) ?? false
+	}
+
+	private getPageResourceRoot(pagePath: string, pageConfig?: PageConfig): string {
+		// 主包页面 JSON 也可能自带 root 扩展字段。其余页面沿用编译目录，兼容仅有 modules 的旧包。
+		return pageConfig?.root && !this.isMainPackagePage(pagePath) ? pageConfig.root : 'main'
+	}
+
 	private isDeclaredPage(pagePath: string): boolean {
-		return !!(this.appConfig?.app.pages?.some(page => this._normalizePagePath(page) === pagePath)
-			|| this.getPageSubpackage(pagePath))
+		return this.isMainPackagePage(pagePath) || !!this.getPageSubpackage(pagePath)
 	}
 
 	private validateRoutePage(name: string, url: string, pagePath: string, onFail?: ApiCallback, onComplete?: ApiCallback): boolean {
@@ -976,7 +984,7 @@ export class MiniApp {
 				scene: this.appInfo.scene,
 				jscore: this.jscore,
 				isRoot: true,
-				root: pageConfig?.root || 'main',
+				root: this.getPageResourceRoot(entryPagePath, pageConfig),
 				appId: this.appInfo.appId,
 				pages: this.appConfig!.app.pages,
 				configInfo: mergeConfig,
@@ -1107,7 +1115,7 @@ export class MiniApp {
 				scene: this.appInfo.scene,
 				jscore: this.jscore,
 				isRoot: false,
-				root: pageConfig?.root || 'main',
+				root: this.getPageResourceRoot(pagePath, pageConfig),
 				appId: this.appInfo.appId,
 				pages: this.appConfig!.app.pages,
 				configInfo: mergeConfig,
@@ -1404,7 +1412,7 @@ export class MiniApp {
 				scene: this.appInfo.scene,
 				jscore: this.jscore,
 				isRoot: false,
-				root: pageConfig?.root || 'main',
+				root: this.getPageResourceRoot(pagePath, pageConfig),
 				appId: this.appInfo.appId,
 				pages: this.appConfig!.app.pages,
 				configInfo: mergeConfig,
@@ -1527,7 +1535,7 @@ export class MiniApp {
 				scene: this.appInfo.scene,
 				jscore: this.jscore,
 				isRoot: true, // 作为根页面
-				root: pageConfig?.root || 'main',
+				root: this.getPageResourceRoot(pagePath, pageConfig),
 				appId: this.appInfo.appId,
 				pages: this.appConfig!.app.pages,
 				configInfo: mergeConfig,
@@ -1630,7 +1638,7 @@ export class MiniApp {
 				...curBridge.opts,
 				pagePath,
 				query,
-				root: pageConfig?.root || 'main',
+				root: this.getPageResourceRoot(pagePath, pageConfig),
 				configInfo: mergeConfig,
 			}
 			// webview 被新页面复用：按新页面身份重刷导航栏（标题/配色/自定义导航），
@@ -1838,7 +1846,7 @@ export class MiniApp {
 					scene: this.appInfo.scene,
 					jscore: this.jscore,
 					isRoot: true,
-					root: targetPageConfig?.root || 'main',
+					root: this.getPageResourceRoot(targetPath, targetPageConfig),
 					appId: this.appInfo.appId,
 					pages: this.appConfig!.app.pages,
 					configInfo: targetMergeConfig,

@@ -66,6 +66,24 @@ describe('runtime image paths', () => {
 		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).toContain('style')
 	})
 
+	it.each([false, true])('keeps Unicode spaces in unquoted WXSS image paths (sourcemap=%s)', async sourcemap => {
+		const names = ['示例\u3000图.png', 'a\u00A0b.png']
+		const images = names.map(name => write('pages/' + name, 'background'))
+		write('pages/index.wxss', `.card { background-image: ${names.map(name => `url(./${name})`).join(', ')}; }`)
+
+		const result = await build(output, root, true, { stages: ['style'], sourcemap })
+		const base = 'https://example.org/demo/main/'
+		const css = fs.readFileSync(path.join(published, 'main/pages_index.css'), 'utf8')
+		const resolved = resolveStyleUrls(css, undefined, base + 'pages_index.css')
+		const graph = new DependencyGraph(result.dependencyGraph)
+		const assets = readIndex()
+		for (const [i, name] of names.entries()) {
+			const expected = new URL('static/' + assets['pages/' + name], base).href
+			expect(resolved).toContain(`url("${expected}")`)
+			expect(graph.getFileKinds(images[i])).toContain('style')
+		}
+	})
+
 	it.each([false, true])('resolves CSS escapes in WXSS image filenames (sourcemap=%s)', async sourcemap => {
 		const name = "pages/don't (2).png"
 		const image = write(name, 'background')

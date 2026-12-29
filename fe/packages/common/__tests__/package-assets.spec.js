@@ -31,6 +31,12 @@ describe('compiled package assets', () => {
 		].join(', '))
 	})
 
+	it('only trims CSS whitespace around an unquoted URL', () => {
+		const name = '\u3000icon\u00A0.png#\u3000'
+		const css = `url( \t${name}\n )`
+		expect(resolveStyleUrls(css, undefined, base + 'app.css')).toBe(`url("${new URL(name, base).href}")`)
+	})
+
 	it('looks up runtime image paths relative to the owner or package root', () => {
 		const images = {
 			'icons/a.png': 'root_a.png',
