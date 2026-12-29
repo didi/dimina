@@ -58,7 +58,14 @@ const cssString = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`
 const cssUrl = String.raw`(?:\\[\da-f]{1,6}(?:\r\n|[\t\n\f\r ])|\\.|[^\s"')\\])+`
 const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|\burl\(\s*(${cssString}|${cssUrl})\s*\)|(@import\s+)?(${cssString})|(-?\b[\w-]+|)\(|\)`, 'gi')
 
-function decodeCssUrl(value) {
+// Consume comments and string literals too, so text such as content: "url(...)"
+// can never be mistaken for an asset reference by the compiler.
+export function replaceCssUrlFunctions(css, replace) {
+	return css.replace(cssToken, (match, rawUrl) => rawUrl ? replace(match, rawUrl) : match)
+}
+
+export function decodeCssUrl(value) {
+	if (!value.includes('\\')) return value
 	return value.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|\r\n|[\n\f\r]|(.))/gi, (_, hex, literal) => {
 		if (!hex) return literal ?? ''
 		const code = Number.parseInt(hex, 16)
@@ -78,7 +85,7 @@ export function resolveStyleUrls(css, resolve, stylesheetUrl) {
 
 		const raw = rawUrl || string
 		const value = raw.startsWith('"') || raw.startsWith("'") ? raw.slice(1, -1) : raw
-		const source = value.includes('\\') ? decodeCssUrl(value) : value
+		const source = decodeCssUrl(value)
 		if (!source || /^(?:[a-z][\w+.-]*:|\/\/|#)/i.test(source)) return match
 		let url = resolve?.(source) ?? source
 		if (url === source) {

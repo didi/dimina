@@ -8,6 +8,7 @@ import { transform } from 'esbuild'
 import postcss from 'postcss'
 import selectorParser from 'postcss-selector-parser'
 import { SourceMapConsumer } from 'source-map-js'
+import { decodeCssUrl, replaceCssUrlFunctions } from '../../../common/src/core/package-assets.js'
 import { getRpxReferenceValues, replaceRpxLengths, APP_RPX_VALUES_PROPERTY, PAGE_RPX_VALUES_PROPERTY, rpxReference } from '../../../common/src/core/rpx.js'
 import { collectAssets, isCollectableImageAsset, resetAssetCache, resolveAssetSourcePath, tagWhiteList } from '../common/utils.js'
 import { getAppId, getComponent, getContentByPath, getDependencyGraph, getStyleExts, getTargetPath, getWorkPath, resetStoreInfo } from '../env.js'
@@ -548,7 +549,7 @@ function createStyleTransformPlugin(module, absolutePath, importResults, options
 		},
 		Declaration(declaration) {
 			// PostCSS revisits changed declarations. A compiled URL is not another source file.
-			if (declaration.value.includes('url(') && !processedNodes.has(declaration)) {
+			if (/url\(/i.test(declaration.value) && !processedNodes.has(declaration)) {
 				processedNodes.add(declaration)
 				declaration.value = normalizeCssUrlValue(
 					declaration.value,
@@ -812,17 +813,16 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 	}
 }
 
+function escapeCssAssetPath(src, quote) {
+	if (!quote) return src.replace(/[\s"'()\\]/g, '\\$&')
+	return src.replaceAll('\\', '\\\\').replaceAll(quote, '\\' + quote)
+}
+
 function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles, assetDir) {
-	// Match quoted paths as a whole and consume escapes before testing for delimiters.
-	return value.replace(/url\((\s*"(?:\\.|[^"\\])*"\s*|\s*'(?:\\.|[^'\\])*'\s*|(?:\\.|[^'"\\)])+)\)/g, (fullMatch, rawUrl) => {
-		const url = rawUrl.trim()
+	return replaceCssUrlFunctions(value, (fullMatch, url) => {
 		const quote = url[0] === '"' || url[0] === "'" ? url[0] : ''
 		const cleanedUrl = quote ? url.slice(1, -1) : url
 		const formatUrl = src => `url(${quote}${src}${quote})`
-
-		if (!cleanedUrl || cleanedUrl.startsWith('data:image')) {
-			return fullMatch
-		}
 
 		if (cleanedUrl.startsWith('//')) {
 			return formatUrl(`https:${cleanedUrl}`)
@@ -832,21 +832,26 @@ function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFile
 			return fullMatch
 		}
 
-		if (isCollectableImageAsset(cleanedUrl)) {
-			const assetPath = resolveAssetSourcePath(getWorkPath(), absolutePath, cleanedUrl)
-			if (graphOwnerPath) {
-				getDependencyGraph().addFile(graphOwnerPath, assetPath, 'style')
-			}
-			if (collectedFiles) {
-				collectedFiles.add(assetPath)
-			}
+		// Decode only the filename for lookup and watch. Keep the original CSS
+		// suffix, including the backslash when its delimiter is \? or \#.
+		const suffixIndex = cleanedUrl.search(/\\?[?#]/)
+		const source = decodeCssUrl(suffixIndex < 0 ? cleanedUrl : cleanedUrl.slice(0, suffixIndex))
+		if (!isCollectableImageAsset(source)) return fullMatch
+
+		const assetPath = resolveAssetSourcePath(getWorkPath(), absolutePath, source)
+		if (graphOwnerPath) {
+			getDependencyGraph().addFile(graphOwnerPath, assetPath, 'style')
 		}
-		const realSrc = collectAssets(getWorkPath(), absolutePath, cleanedUrl, getTargetPath(), getAppId())
-		if (assetDir && realSrc !== cleanedUrl) {
+		collectedFiles?.add(assetPath)
+
+		let realSrc = collectAssets(getWorkPath(), absolutePath, source, getTargetPath(), getAppId())
+		if (realSrc === source) return fullMatch
+		if (assetDir) {
 			const prefix = `/${getAppId()}/main/static/`
-			if (realSrc.startsWith(prefix)) return formatUrl(`${assetDir}/${realSrc.slice(prefix.length)}`)
+			if (realSrc.startsWith(prefix)) realSrc = `${assetDir}/${realSrc.slice(prefix.length)}`
 		}
-		return formatUrl(realSrc)
+		const suffix = suffixIndex < 0 ? '' : cleanedUrl.slice(suffixIndex)
+		return formatUrl(escapeCssAssetPath(realSrc, quote) + suffix)
 	})
 }
 

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resolveStyleUrls } from '../../common/src/core/package-assets.js'
 import { createWatchBuildPlan } from '../src/bin/watch.js'
 import { createAppCacheEntry, createCachedAppBuildPlan } from '../src/common/compile-cache.js'
 import { DependencyGraph } from '../src/common/dependency-graph.js'
@@ -63,6 +64,35 @@ describe('runtime image paths', () => {
 		const asset = readIndex()['pages/dot.png']
 		expect(css).toContain('static/' + asset + query)
 		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).toContain('style')
+	})
+
+	it.each([false, true])('resolves CSS escapes in WXSS image filenames (sourcemap=%s)', async sourcemap => {
+		const name = "pages/don't (2).png"
+		const image = write(name, 'background')
+		write('pages/index.wxss', String.raw`.card { background: url('./don\'t (2).png?v=2#icon'); }`)
+		write('feature/home.wxss', String.raw`.card { background: url(/pages/don\27 t\ \(2\).png\?v=2\#icon); }`)
+
+		const result = await build(output, root, true, { stages: ['style'], sourcemap })
+		const asset = readIndex()[name]
+		expect(fs.readFileSync(path.join(published, 'main/static', asset), 'utf8')).toBe('background')
+		const base = 'https://example.org/demo/'
+		const expected = new URL('main/static/' + asset + '?v=2#icon', base).href
+		for (const file of ['main/pages_index.css', 'sub_feature/feature_home.css']) {
+			const css = fs.readFileSync(path.join(published, file), 'utf8')
+			expect(resolveStyleUrls(css, undefined, base + file)).toContain('url("' + expected + '")')
+		}
+		const graph = new DependencyGraph(result.dependencyGraph)
+		expect(graph.getFileKinds(image)).toContain('style')
+		expect(graph.getAffectedEntries(image)).toEqual(['feature/home', 'pages/index'])
+	})
+
+	it('leaves escaped URL text in WXSS strings out of the style graph', async () => {
+		const image = write("pages/don't (2).png", 'background')
+		write('pages/index.wxss', String.raw`.card::before { content: "url('./don\'t (2).png')"; }`)
+		const result = await build(output, root, true, { stages: ['style'] })
+		const css = fs.readFileSync(path.join(published, 'main/pages_index.css'), 'utf8')
+		expect(css).toContain("url('./don't (2).png')")
+		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).not.toContain('style')
 	})
 
 	it('rewrites local image names starting with http in tabBar, WXSS and WXML (#450)', async () => {
