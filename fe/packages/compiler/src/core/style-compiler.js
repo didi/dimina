@@ -814,8 +814,10 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 }
 
 function escapeCssAssetPath(src, quote) {
-	if (!quote) return src.replace(/[\t\n\f\r "'()\\]/g, '\\$&')
-	return src.replaceAll('\\', '\\\\').replaceAll(quote, '\\' + quote)
+	// eslint-disable-next-line no-control-regex -- Minifiers may decode CSS escapes back to raw controls.
+	const encoded = src.replace(/[\x00-\x1F\x7F]/g, encodeURIComponent)
+	if (!quote) return encoded.replace(/[ "'()\\]/g, '\\$&')
+	return encoded.replaceAll('\\', '\\\\').replaceAll(quote, '\\' + quote)
 }
 
 function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles, assetDir) {

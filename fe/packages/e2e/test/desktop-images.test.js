@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { appendFile, copyFile, cp, mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { withMiniProgram } from '@dimina/e2e'
@@ -12,6 +15,15 @@ const desktopImages = {
 
 function background(frame, selector) {
 	return frame.locator(selector).evaluate(node => getComputedStyle(node).backgroundImage)
+}
+
+function backgroundWidth(frame, selector) {
+	return frame.locator(selector).evaluate(async (node) => {
+		const image = new Image()
+		image.src = getComputedStyle(node).backgroundImage.match(/^url\("(.+)"\)$/)[1]
+		await image.decode()
+		return image.naturalWidth
+	})
 }
 
 async function useLegacyUrls(page, relative) {
@@ -71,13 +83,7 @@ for (const [desktop, mode] of [
 				assert.equal(await frame.locator('#global-background').evaluate(node => getComputedStyle(node).backgroundSize), 'contain')
 			})
 			await t.test('decodes escaped non-ASCII filenames from app.wxss', async () => {
-				const width = await frame.locator('#escaped-background').evaluate(async (node) => {
-					const image = new Image()
-					image.src = getComputedStyle(node).backgroundImage.match(/^url\("(.*)"\)$/)[1]
-					await image.decode()
-					return image.naturalWidth
-				})
-				assert.equal(width, 16)
+				assert.equal(await backgroundWidth(frame, '#escaped-background'), 16)
 			})
 			await t.test('resolves video posters and sanitized rich-text images', async () => {
 				assert.equal(await frame.locator('video').evaluate(node => node.poster), images[2].src)
@@ -177,6 +183,27 @@ test('a page named resolvePackageAsset can render images', async () => {
 })
 
 for (const desktop of [true, false]) {
+	test(`preserves CSS URL fallbacks and custom functions on ${desktop ? 'desktop' : 'Web'}`, async (t) => {
+		const projectRoot = await mkdtemp(join(tmpdir(), 'dimina-wxss-'))
+		t.after(() => rm(projectRoot, { recursive: true, force: true }))
+		await cp(desktopImages.projectRoot, projectRoot, { recursive: true })
+		await copyFile(join(projectRoot, 'images/测试.svg'), join(projectRoot, 'pages/a\u007Fb.svg'))
+		await appendFile(join(projectRoot, 'pages/index.wxss'), `
+			#background {
+				--token: 预览url(../images/dot.svg);
+				background-image: url(./a\u000Bb.svg);
+			}
+			#shorthand { background-image: url(./a\\7f b.svg); }
+		`)
+		await withMiniProgram({ ...desktopImages, desktop, projectRoot }, async ({ currentPage }) => {
+			const frame = currentPage()
+			assert.equal(await backgroundWidth(frame, '#background'), 24)
+			assert.equal(await backgroundWidth(frame, '#shorthand'), 16)
+			const token = await frame.locator('#background').evaluate(node => getComputedStyle(node).getPropertyValue('--token'))
+			assert.ok(token.trim().endsWith('url(../images/dot.svg)'), token)
+		})
+	})
+
 	test(`resolves getImageInfo from the caller during onHide on ${desktop ? 'desktop' : 'Web'}`, async () => {
 		await withMiniProgram({ ...desktopImages, desktop, pagePath: 'pages/dynamic' }, async ({ page }) => {
 			const worker = page.workers()[0]

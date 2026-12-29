@@ -37,6 +37,20 @@ describe('compiled package assets', () => {
 		expect(resolveStyleUrls(css, undefined, base + 'app.css')).toBe(`url("${new URL(name, base).href}")`)
 	})
 
+	it('leaves invalid unquoted URLs alone but resolves escaped and quoted controls', () => {
+		const invalid = ['\u0001', '\u000B', '\u001F', '\u007F'].map(char => `url(a${char}b.png)`).join(', ')
+		const valid = String.raw`url(a\b b.png)` + ', url("a\u000Bb.png")'
+		const url = `url("${base}a%0Bb.png")`
+		expect(resolveStyleUrls(`${invalid}, ${valid}`, undefined, base + 'app.css')).toBe(`${invalid}, ${url}, ${url}`)
+	})
+
+	it('only treats a complete CSS function name as url', () => {
+		const names = ['预览url', '📷URL', 'my-url', String.raw`\9884\89c8 url`]
+		const custom = names.map(name => `${name}(./base\u3000a.png)`).join(' ')
+		const css = `.card { --token: ${custom}; background: var(--bg, URL(./a.png)); }`
+		expect(resolveStyleUrls(css, undefined, base + 'app.css')).toBe(css.replace('URL(./a.png)', `url("${base}a.png")`))
+	})
+
 	it('looks up runtime image paths relative to the owner or package root', () => {
 		const images = {
 			'icons/a.png': 'root_a.png',

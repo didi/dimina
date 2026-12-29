@@ -57,9 +57,14 @@ const cssString = String.raw`"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'`
 // CSS whitespace is narrower than JS \s. NBSP and ideographic spaces are URL characters.
 const cssWhitespace = String.raw`\t\n\f\r `
 // A hex escape may consume one whitespace character, even in an unquoted URL.
-const cssUrl = String.raw`(?:\\[\da-f]{1,6}(?:\r\n|[${cssWhitespace}])|\\.|[^${cssWhitespace}"')\\])+`
+const cssEscape = String.raw`\\(?:[\da-f]{1,6}(?:\r\n|[${cssWhitespace}])|[^\r\n\f])`
+// JS \b splits CSS names like 预览url and \9884\89c8 url. Consume the ASCII
+// suffix with the preceding non-ASCII characters or escapes.
+const cssNameTail = String.raw`(?:[\u0080-\uFFFF]|${cssEscape})+[\w-]*`
+// Unquoted URLs cannot contain raw whitespace, non-printable characters or parentheses.
+const cssUrl = String.raw`(?:${cssEscape}|[^\x00-\x20\x7F"'()\\])+`
 const urlFunction = String.raw`\burl\([${cssWhitespace}]*(${cssString}|${cssUrl})[${cssWhitespace}]*\)`
-const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|${urlFunction}|(@import\s+)?(${cssString})|(-?\b[\w-]+|)\(|\)`, 'gi')
+const cssToken = new RegExp(String.raw`\/\*[\s\S]*?\*\/|${urlFunction}|(@import\s+)?(${cssString})|${cssNameTail}|(-?\b[\w-]+|)\(|\)`, 'gi')
 
 // Consume comments and string literals too, so text such as content: "url(...)"
 // can never be mistaken for an asset reference by the compiler.
@@ -69,7 +74,7 @@ export function replaceCssUrlFunctions(css, replace) {
 
 export function decodeCssUrl(value) {
 	if (!value.includes('\\')) return value
-	return value.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|\r\n|[\n\f\r]|(.))/gi, (_, hex, literal) => {
+	return value.replace(/\\(?:([\da-f]{1,6})(?:\r\n|[\t\n\f\r ])?|\r\n|[\n\f\r]|([\s\S]))/gi, (_, hex, literal) => {
 		if (!hex) return literal ?? ''
 		const code = Number.parseInt(hex, 16)
 		return !code || code > 0x10FFFF || (code >= 0xD800 && code <= 0xDFFF) ? '\uFFFD' : String.fromCodePoint(code)

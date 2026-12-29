@@ -84,6 +84,36 @@ describe('runtime image paths', () => {
 		}
 	})
 
+	it.skipIf(process.platform === 'win32').each([false, true])('keeps escaped controls valid in compiled WXSS URLs (sourcemap=%s)', async sourcemap => {
+		const name = 'pages/a\u000Bb.png'
+		const image = write(name, 'background')
+		write('pages/index.wxss', String.raw`.card { background-image: url(./a\b b.png?v=2#icon); }`)
+		const result = await build(output, root, true, { stages: ['style'], sourcemap })
+		const css = fs.readFileSync(path.join(published, 'main/pages_index.css'), 'utf8')
+		const asset = readIndex()[name]
+		expect(css).toContain('static/' + encodeURIComponent(asset) + '?v=2#icon')
+		expect(fs.readFileSync(path.join(published, 'main/static', asset), 'utf8')).toBe('background')
+		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).toContain('style')
+	})
+
+	it.each([false, true])('ignores invalid URLs and custom WXSS functions ending in url (sourcemap=%s)', async sourcemap => {
+		const image = write('pages/base\u3000a.png', 'background')
+		const fallback = write('pages/valid.svg', 'fallback')
+		write('pages/index.wxss', `.card {
+			--token: 预览url(./base\u3000a.png);
+			background-image: url(./valid.svg);
+			background-image: url(./a\u000Bb.svg);
+		}`)
+		const result = await build(output, root, true, { stages: ['style'], sourcemap })
+		const css = fs.readFileSync(path.join(published, 'main/pages_index.css'), 'utf8')
+		const graph = new DependencyGraph(result.dependencyGraph)
+		expect(css).toContain('url(./base')
+		expect(css).toContain('static/' + readIndex()['pages/valid.svg'])
+		expect(graph.getFileKinds(fallback)).toContain('style')
+		expect(graph.getFileKinds(image)).not.toContain('style')
+		expect(graph.getFileKinds(path.join(root, 'pages/a\u000Bb.svg'))).not.toContain('style')
+	})
+
 	it.each([false, true])('resolves CSS escapes in WXSS image filenames (sourcemap=%s)', async sourcemap => {
 		const name = "pages/don't (2).png"
 		const image = write(name, 'background')
