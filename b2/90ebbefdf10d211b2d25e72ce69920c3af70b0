@@ -1,0 +1,23 @@
+fe/packages/common/__tests__/package-assets.spec.js
+  aae0913a7dab9955 40-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "b290ebbefdf10d211b2d25e72ce69920c3af70b0",
+  "prompts": {
+    "aae0913a7dab9955": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c06f-8f83-7b13-a674-b4da0cb9aa88",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 14,
+      "total_deletions": 0,
+      "accepted_lines": 14,
+      "overriden_lines": 0
+    }
+  }
+}
