@@ -813,8 +813,8 @@ async function compileStyleFile(module, absolutePath, inputCSS, childOptions) {
 }
 
 function normalizeCssUrlValue(value, absolutePath, graphOwnerPath, collectedFiles, assetDir) {
-	// A closing parenthesis inside a quoted URL belongs to the asset name.
-	return value.replace(/url\((\s*"(?:\\.|[^"\\])*"\s*|\s*'(?:\\.|[^'\\])*'\s*|[^'")]+)\)/g, (fullMatch, rawUrl) => {
+	// Match quoted paths as a whole and consume escapes before testing for delimiters.
+	return value.replace(/url\((\s*"(?:\\.|[^"\\])*"\s*|\s*'(?:\\.|[^'\\])*'\s*|(?:\\.|[^'"\\)])+)\)/g, (fullMatch, rawUrl) => {
 		const url = rawUrl.trim()
 		const quote = url[0] === '"' || url[0] === "'" ? url[0] : ''
 		const cleanedUrl = quote ? url.slice(1, -1) : url

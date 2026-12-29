@@ -54,6 +54,17 @@ describe('runtime image paths', () => {
 		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).toContain('style')
 	})
 
+	it.each([false, true])('rewrites unquoted WXSS URLs with escaped quotes (sourcemap=%s)', async sourcemap => {
+		const image = write('pages/dot.png', 'background')
+		const query = String.raw`?name=O\'Reilly`
+		write('pages/index.wxss', `.card { background-image: url(./dot.png${query}); }`)
+		const result = await build(output, root, true, { stages: ['style'], sourcemap })
+		const css = fs.readFileSync(path.join(published, 'main/pages_index.css'), 'utf8')
+		const asset = readIndex()['pages/dot.png']
+		expect(css).toContain('static/' + asset + query)
+		expect(new DependencyGraph(result.dependencyGraph).getFileKinds(image)).toContain('style')
+	})
+
 	it('rewrites local image names starting with http in tabBar, WXSS and WXML (#450)', async () => {
 		write('app.json', JSON.stringify({
 			pages: ['pages/index'],
