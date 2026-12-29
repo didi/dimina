@@ -33,6 +33,7 @@ class Loader {
 	constructor() {
 		this.staticModules = {}
 		this.deferredLoads = new Map()
+		this.loadedScripts = new Set()
 	}
 
 	// A Promise callback can register a page after its factory returns. Only
@@ -73,11 +74,22 @@ class Loader {
 	 */
 	loadResource(opts) {
 		const { bridgeId, pagePath, root, resourceLoadId } = opts
-		withModuleErrorHandler(() => this.loadModules(opts), (error, moduleId) => {
+		let loadingRoot = root
+		withModuleErrorHandler(() => {
+			if (isWebWorker) {
+				// 普通分包直启时，App 和共享模块仍由主包提供。独立分包无需预载主包。
+				const roots = opts.loadMainPackage ? ['main', root] : [root]
+				for (const packageRoot of roots) {
+					loadingRoot = packageRoot
+					this.loadScript(`${packageRoot}/logic.js`, opts)
+				}
+			}
+			this.loadModules(opts)
+		}, (error, moduleId) => {
 			// Only send strings across the bridge. The original exception continues
 			// to the message handler for App.onError and wx.onError.
 			const detail = describeModuleError(error)
-			const source = moduleId ?? `${root}/logic.js`
+			const source = moduleId ?? `${loadingRoot}/logic.js`
 			const location = source === pagePath ? pagePath : `${pagePath} (${source})`
 			message.invoke({
 				type: 'serviceResourceLoadFailed',
@@ -93,22 +105,20 @@ class Loader {
 		return true
 	}
 
-	loadModules(opts) {
-		const { appId, bridgeId, pagePath, root, baseUrl, runtimeType, resourceUrls, resourceContents } = opts
-		// webworker 需要主动加载资源
-		if (isWebWorker) {
-			this.isScriptLoaded = this.isScriptLoaded || {}
-			if (!this.isScriptLoaded[root]) {
-				const logicResourcePath = resourceUrls?.[`${root}/logic.js`] ?? `${baseUrl}${appId}/${root}/logic.js`
-				if (resourceContents && Object.hasOwn(resourceContents, `${root}/logic.js`)) {
-					// eslint-disable-next-line no-new-func -- Execute compiled modules inside the app runtime, like importScripts.
-					new Function(resourceContents[`${root}/logic.js`])()
-				} else {
-					globalThis.importScripts(logicResourcePath)
-				}
-				this.isScriptLoaded[root] = true
-			}
+	loadScript(path, { appId, baseUrl, resourceUrls, resourceContents }) {
+		if (this.loadedScripts.has(path)) return
+		if (resourceContents && Object.hasOwn(resourceContents, path)) {
+			// eslint-disable-next-line no-new-func -- Execute compiled modules inside the app runtime, like importScripts.
+			new Function(resourceContents[path])()
 		}
+		else {
+			globalThis.importScripts(resourceUrls?.[path] ?? `${baseUrl}${appId}/${path}`)
+		}
+		this.loadedScripts.add(path)
+	}
+
+	loadModules(opts) {
+		const { bridgeId, pagePath, runtimeType } = opts
 		// 防止 App 声明周期调用的 API 找不到对应的 Bridge
 		router.setInitId(bridgeId)
 		if (runtimeType === 'game') {

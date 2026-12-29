@@ -418,6 +418,31 @@ describe('mini program container navigation APIs', () => {
 		expect(originalWorker.terminate).toHaveBeenCalledTimes(1)
 	}, 15000)
 
+	it('uses the compiled subpackage root for the configured entry and an explicit restart', async () => {
+		const config = createAppConfigResponse()
+		const subpage = 'feature/home'
+		const container = createContainer({ mount, appTransitions: false })
+		const original = await container.openApp({
+			appId: 'restart-subpackage',
+			resourceContents: {
+				'main/app-config.json': JSON.stringify({
+					app: { ...config.app, entryPagePath: `/${subpage}`, subPackages: [{ root: 'feature/', pages: ['home'] }] },
+					modules: { ...config.modules, [subpage]: { root: 'sub_feature' } },
+				}),
+			},
+		})
+		await original.whenReady()
+		expect(original.pagePath).toBe(subpage)
+		expect(original.navigator.top?.opts.root).toBe('sub_feature')
+		await original.restartMiniProgram({ path: `/${subpage}?from=restart` })
+
+		const replacement = container.application.appManager.getAppById(original.appId)!
+		expect(replacement).not.toBe(original)
+		expect(replacement.navigator.top?.opts).toMatchObject({
+			pagePath: subpage, query: { from: 'restart' }, root: 'sub_feature', isRoot: true,
+		})
+	})
+
 	it('rolls back restart when the requested page is not declared', async () => {
 		const container = createContainer({ mount })
 		const original = await container.openApp({ appId: 'restart-missing-page-app', path: ENTRY_PAGE_PATH })

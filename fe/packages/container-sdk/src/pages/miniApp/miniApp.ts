@@ -112,7 +112,7 @@ interface TabBarConfig {
 interface AppConfigApp {
 	entryPagePath: string
 	pages: string[]
-	subPackages?: Array<{ root: string, pages?: string[] }>
+	subPackages?: Array<{ root: string, pages?: string[], independent?: boolean }>
 	runtimeType?: 'miniProgram' | 'game'
 	window?: AppWindowConfig
 	tabBar?: TabBarConfig
@@ -431,14 +431,21 @@ export class MiniApp {
 		return this.tabBarPaths.includes(this._normalizePagePath(pagePath))
 	}
 
+	getPageSubpackage(pagePath: string) {
+		return this.appConfig?.app.subPackages?.find(pkg => {
+			const root = pkg.root?.replace(/^\/+|\/+$/g, '')
+			return root && pkg.pages?.some(page => `${root}/${this._normalizePagePath(page)}` === pagePath)
+		})
+	}
+
+	private isDeclaredPage(pagePath: string): boolean {
+		return !!(this.appConfig?.app.pages?.some(page => this._normalizePagePath(page) === pagePath)
+			|| this.getPageSubpackage(pagePath))
+	}
+
 	private validateRoutePage(name: string, url: string, pagePath: string, onFail?: ApiCallback, onComplete?: ApiCallback): boolean {
 		const config = this.appConfig
-		if (config && pagePath && (Object.hasOwn(config.modules, pagePath)
-			|| config.app.pages?.some(page => this._normalizePagePath(page) === pagePath)
-			|| config.app.subPackages?.some(pkg => {
-				const root = pkg.root?.replace(/^\/+|\/+$/g, '')
-				return root && pkg.pages?.some(page => `${root}/${this._normalizePagePath(page)}` === pagePath)
-			}))) return true
+		if (config && pagePath && (Object.hasOwn(config.modules, pagePath) || this.isDeclaredPage(pagePath))) return true
 		onFail?.({ errMsg: `${name}:fail page "${url.replace(/^\/+/, '')}" is not found` })
 		onComplete?.()
 		return false
@@ -915,11 +922,11 @@ export class MiniApp {
 
 			// 2. Embedded presentation keeps its loading screen through the entrance
 			// animation. Native window hosts have no such animation to wait for.
-			const root = 'main'
 			failure = 'app-config'
-			const configPath = `${this.appInfo.appId}/${root}/app-config.json`
+			const configKey = 'main/app-config.json'
+			const configPath = `${this.appInfo.appId}/${configKey}`
 			const [configContent] = await Promise.all([
-				this.appInfo.resourceContents?.[`${root}/app-config.json`] ?? readFile(this.appInfo.resourceUrls?.[`${root}/app-config.json`] ?? `${this.getResourceBaseUrl()}${configPath}`),
+				this.appInfo.resourceContents?.[configKey] ?? readFile(this.appInfo.resourceUrls?.[configKey] ?? `${this.getResourceBaseUrl()}${configPath}`),
 				this.parent?.appTransitions === false ? undefined : sleep(LAUNCH_SCREEN_MIN_MS),
 			])
 
@@ -943,16 +950,13 @@ export class MiniApp {
 
 			entryPagePath = this.runtimeType === 'game'
 				? (this.appConfig!.app.entryPagePath || 'game')
-				: (this.appInfo.pagePath || this.appConfig!.app.entryPagePath)
+				: this._normalizePagePath(this.appInfo.pagePath || this.appConfig!.app.entryPagePath)
 			// navigateToMiniProgram 允许省略 path。配置加载后把真实入口回填到实例元数据，
 			// 让后续 restart/referrer/宿主读取都看到实际页面，而不是永久保留空字符串。
 			if (!this.appInfo.pagePath) {
 				this.appInfo.pagePath = entryPagePath
 			}
-			if (
-				waitForInitialResources
-				&& !this.appConfig!.app.pages.some(path => this._normalizePagePath(path) === this._normalizePagePath(entryPagePath))
-			) {
+			if (waitForInitialResources && !this.isDeclaredPage(entryPagePath)) {
 				throw new Error(`[container] page is not declared in app config: ${entryPagePath}`)
 			}
 			record('config-loaded')
@@ -972,7 +976,7 @@ export class MiniApp {
 				scene: this.appInfo.scene,
 				jscore: this.jscore,
 				isRoot: true,
-				root,
+				root: pageConfig?.root || 'main',
 				appId: this.appInfo.appId,
 				pages: this.appConfig!.app.pages,
 				configInfo: mergeConfig,

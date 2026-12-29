@@ -39,7 +39,10 @@ class Service {
 			runtime.setRuntimeType(runtimeType)
 			runtime.setAppLaunchOptions({ scene, pagePath, query, referrerInfo })
 			hostEnv.withPage(bridgeId, () => {
-				const loaded = loader.loadResource({ appId, bridgeId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents })
+				const loaded = loader.loadResource({
+					appId, bridgeId, pagePath, root, baseUrl, resourceLoadId, runtimeType, resourceUrls, resourceContents,
+					loadMainPackage: msg.loadMainPackage,
+				})
 				if (loaded && runtime.isMiniGame()) runtime.gameLaunch()
 			})
 		})

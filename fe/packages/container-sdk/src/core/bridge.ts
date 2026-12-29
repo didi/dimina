@@ -282,6 +282,7 @@ export class Bridge {
 
 		// 通知逻辑线程加载资源
 		const pageScopedHostEnv = this.parent?.parent?.shell?.useLayoutGeometry
+		const subpackage = this.opts.root !== 'main' && this.parent?.getPageSubpackage?.(this.opts.pagePath)
 		this.jscore.postMessage({
 			type: 'loadResource',
 			body: {
@@ -294,6 +295,7 @@ export class Bridge {
 				query: this.opts.query,
 				referrerInfo: this.opts.referrerInfo,
 				root: this.opts.root,
+				...(subpackage && !subpackage.independent && { loadMainPackage: true }),
 				baseUrl: this.parent?.getResourceBaseUrl?.() ?? '/',
 				resourceUrls: this.parent?.appInfo?.resourceUrls,
 				resourceContents: this.parent?.appInfo?.resourceContents,
