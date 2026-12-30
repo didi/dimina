@@ -1123,8 +1123,12 @@ class DiminaActivity : ComponentActivity() {
         setInitialStyle(targetState.configInfo, targetState.statusBarVisible)
         activateTabState(targetIndex)
 
-        if (!wasUsingTabBarContainer || previousIndex != targetIndex) {
-            targetState.bridge?.pageShow()
+        targetState.bridge?.let { targetBridge ->
+            // 通知逻辑层当前选中的 tab，使 getCurrentPages 与路由栈同步到目标页
+            targetBridge.notifyTabSwitch()
+            if (!wasUsingTabBarContainer || previousIndex != targetIndex) {
+                targetBridge.pageShow()
+            }
         }
     }
 
@@ -1640,7 +1644,14 @@ class DiminaActivity : ComponentActivity() {
                 if (!state.bridgeStarted) {
                     LogUtils.d(tag, "Tab page loaded, starting bridge: index=$index")
                     state.bridgeStarted = true
-                    tabBridge.start()
+                    val isSelected = index == selectedTabIndex.intValue
+                    if (isSelected) {
+                        tabBridge.notifyTabSwitch()
+                    }
+                    tabBridge.start(
+                        visible = isSelected,
+                        deferPageStack = true,
+                    )
                 }
             }
         }

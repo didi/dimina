@@ -1,0 +1,148 @@
+package com.didi.dimina.ui.container
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * 固定 Android 容器侧与逻辑层配合的 tabSwitch / deferPageStack 协议接线。
+ *
+ * 以前在已缓存的 tab 之间切换时，逻辑层页面栈会停留在上一个 tab；业务代码按“目标路由 === 栈顶”
+ * 判断是否已展示时，就会跳过 switchTab。修复的关键是容器侧接线而不是单独的算法：
+ * 容器必须在 pageShow 之前发送 tabSwitch、以 deferPageStack 启动 tab 页，并在延迟加载的页面
+ * 提前销毁时通过 pageUnload 清理待定切换状态。
+ *
+ * 驱动带 WebView 和 JsCore 的真实 Activity 需要 Android 运行时，本模块的 JVM 单测环境不具备，
+ * 因此这里读取源码做断言；接线被删除或调整顺序时测试会直接失败。
+ */
+class TabSwitchPageStackTest {
+
+    private fun sourceOf(relativePath: String): String {
+        val candidates = listOf(relativePath, "dimina/$relativePath").map(::File)
+        val found = candidates.firstOrNull(File::isFile)
+            ?: throw AssertionError(
+                "$relativePath 不存在，当前工作目录为 ${File(".").absolutePath}；" +
+                    "已尝试 ${candidates.map(File::getPath)}。请修复路径，不要删除该测试——" +
+                    "它是保证 Android tabSwitch 协议接线的唯一约束。",
+            )
+        return found.readText()
+    }
+
+    private val activitySource: String by lazy {
+        sourceOf("src/main/kotlin/com/didi/dimina/ui/container/DiminaActivity.kt")
+    }
+
+    private val bridgeSource: String by lazy {
+        sourceOf("src/main/kotlin/com/didi/dimina/core/Bridge.kt")
+    }
+
+    /** 读取 `fun [name]` 的花括号方法体，方法声明不存在时直接失败。 */
+    private fun bodyOf(source: String, name: String): String {
+        val match = Regex("""\n\s*(?:private\s+)?(?:override\s+)?fun $name\(""").find(source)
+            ?: throw AssertionError("源码中未找到方法 $name")
+        val open = source.indexOf('{', match.range.last + 1)
+        if (open < 0) throw AssertionError("未找到 $name 的方法体")
+
+        var depth = 0
+        for (i in open until source.length) {
+            when (source[i]) {
+                '{' -> depth++
+                '}' -> if (--depth == 0) return source.substring(open + 1, i)
+            }
+        }
+        throw AssertionError("读取 $name 方法体时括号不匹配")
+    }
+
+    @Test
+    fun `Bridge notifies the service with the active tab bridge and page path`() {
+        val notify = bodyOf(bridgeSource, "notifyTabSwitch")
+        assertTrue(
+            "Bridge.notifyTabSwitch 必须向逻辑层发送 tabSwitch 消息。源码：\n$notify",
+            notify.contains("\"tabSwitch\""),
+        )
+        assertTrue(
+            "tabSwitch 必须携带目标 bridgeId。源码：\n$notify",
+            notify.contains("put(\"bridgeId\", id)"),
+        )
+        assertTrue(
+            "tabSwitch 必须携带页面路径，供逻辑层处理待定 tab。源码：\n$notify",
+            notify.contains("put(\"pagePath\", options.pathInfo.pagePath)"),
+        )
+    }
+
+    @Test
+    fun `Bridge forwards deferPageStack when a tab page reports resourceLoaded`() {
+        val signature = Regex("""fun start\([^)]*\)""").find(bridgeSource)?.value
+            ?: throw AssertionError("Bridge.start 声明已不存在")
+        assertTrue(
+            "Bridge.start 必须支持 deferPageStack，让 tab 页延迟进入页面栈。源码：\n$signature",
+            signature.contains("deferPageStack: Boolean = false"),
+        )
+        val start = bodyOf(bridgeSource, "start")
+        assertTrue(
+            "Bridge.start 必须保存 deferPageStack，供 resourceLoaded 使用。源码：\n$start",
+            start.contains("this.deferPageStack = deferPageStack"),
+        )
+        val forward = bodyOf(bridgeSource, "forwardToService")
+        assertTrue(
+            "只有 resourceLoaded 会把 deferPageStack 传给逻辑层。源码：\n$forward",
+            forward.contains("type == \"resourceLoaded\" && deferPageStack"),
+        )
+        assertTrue(
+            "deferPageStack 必须在 resourceLoaded 消息发出前写入。源码：\n$forward",
+            forward.indexOf("deferPageStack") < forward.indexOf("options.jscore.postMessage"),
+        )
+    }
+
+    @Test
+    fun `Bridge unloads a tab whose switch was announced or deferred before loading finished`() {
+        val destroy = bodyOf(bridgeSource, "destroy")
+        val unloadIndex = destroy.indexOf("\"pageUnload\"")
+        val guardStart = destroy.lastIndexOf("if (", unloadIndex)
+        val unloadGuard = if (unloadIndex >= 0 && guardStart >= 0) {
+            destroy.substring(guardStart, unloadIndex)
+        } else {
+            destroy
+        }
+        assertTrue(
+            "pageUnload 也必须清理尚未加载完成就销毁的待定 tabSwitch。源码：\n$unloadGuard",
+            unloadGuard.contains("hadDeferredPage") && unloadGuard.contains("hadTabSwitch"),
+        )
+        assertTrue(
+            "tabSwitchNotified 只能消费一次，保证重复 destroy 幂等。源码：\n$destroy",
+            destroy.contains("tabSwitchNotified = false"),
+        )
+    }
+
+    @Test
+    fun `switchTabInRoot sends tabSwitch between pageHide and pageShow`() {
+        val switchTabInRoot = bodyOf(activitySource, "switchTabInRoot")
+        val pageHide = switchTabInRoot.indexOf(".pageHide()")
+        val tabSwitch = switchTabInRoot.indexOf(".notifyTabSwitch()")
+        val pageShow = switchTabInRoot.indexOf(".pageShow()")
+        assertTrue(
+            "switchTabInRoot 必须在 pageShow 之前把目标 tab 通知逻辑层。源码：\n$switchTabInRoot",
+            pageHide >= 0 && tabSwitch > pageHide && pageShow > tabSwitch,
+        )
+    }
+
+    @Test
+    fun `tab pages start with deferPageStack and report their selected tab`() {
+        val ready = bodyOf(activitySource, "onTabWebViewReady")
+        val notify = ready.indexOf(".notifyTabSwitch()")
+        val start = ready.indexOf(".start(")
+        assertTrue(
+            "选中的 tab 必须先发送 tabSwitch，再启动 bridge。源码：\n$ready",
+            notify >= 0 && start > notify,
+        )
+        assertTrue(
+            "tab 页 bridge 必须以 deferPageStack=true 启动。源码：\n$ready",
+            ready.contains("deferPageStack = true"),
+        )
+        assertTrue(
+            "加载过程中被替代的冷启动 tab 不能按可见状态启动。源码：\n$ready",
+            ready.contains("val isSelected = index == selectedTabIndex.intValue") &&
+                ready.contains("visible = isSelected"),
+        )
+    }
+}
