@@ -13,7 +13,7 @@ public typealias ModalCompletionHandler = (Bool) -> Void
 /// Completion handler for editable modal actions (`confirmed`, optional `content` text)
 public typealias EditableModalCompletionHandler = (Bool, String?) -> Void
 
-/// ModalManager is a singleton class that handles showing and hiding modal dialogs
+/// ModalManager handles showing and hiding modal dialogs
 public class ModalManager {
     
     // MARK: - Singleton
@@ -24,7 +24,8 @@ public class ModalManager {
     // MARK: - Properties
     
     /// Dedicated window for modals
-    private var modalWindow: UIWindow?
+    private var modalWindow: UIView?
+    private let target: DMPOverlayTarget
     
     /// Modal container view
     private var containerView: UIView?
@@ -35,8 +36,9 @@ public class ModalManager {
     /// Single-shot completion handler for the active modal
     private var currentCompletion: EditableModalCompletionHandler?
     
-    /// Private initializer to enforce singleton pattern
-    private init() {}
+    init(target: DMPOverlayTarget = DMPOverlayTarget()) {
+        self.target = target
+    }
     
     // MARK: - Public Methods
     
@@ -80,7 +82,7 @@ public class ModalManager {
         completion: @escaping EditableModalCompletionHandler
     ) {
         // Ensure UI updates happen on the main thread
-        DispatchQueue.main.async { [weak self] in
+        target.perform { [weak self] in
             guard let self = self else { return }
             
             // Create a dedicated window for the modal
@@ -116,18 +118,22 @@ public class ModalManager {
         guard let completion = self.currentCompletion else { return }
         self.currentCompletion = nil
         let editedText = self.editableTextField?.text
-        DispatchQueue.main.async { [weak self] in
+        target.perform { [weak self] in
             guard let self = self else { return }
+            let window = self.modalWindow
             
             // Animate out and remove modal window
             UIView.animate(withDuration: 0.2, animations: {
                 self.modalWindow?.alpha = 0
                 self.containerView?.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
             }) { _ in
-                self.modalWindow?.isHidden = true
-                self.modalWindow = nil
-                self.containerView = nil
-                self.editableTextField = nil
+                if self.modalWindow === window {
+                    window?.isHidden = true
+                    if self.target.embedded { window?.removeFromSuperview() }
+                    self.modalWindow = nil
+                    self.containerView = nil
+                    self.editableTextField = nil
+                }
                 
                 // Call completion handler
                 completion(confirmed, confirmed ? editedText : nil)
@@ -137,28 +143,22 @@ public class ModalManager {
     
     // MARK: - Private Methods
     
+    func clearEmbedded() {
+        guard target.embedded else { return }
+        let completion = currentCompletion
+        currentCompletion = nil
+        modalWindow?.removeFromSuperview()
+        modalWindow = nil
+        containerView = nil
+        editableTextField = nil
+        completion?(false, nil)
+    }
+
     /// Create a dedicated window for the modal
     private func createModalWindow() {
-        // Create a new window
-        if #available(iOS 13.0, *) {
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                let window = UIWindow(windowScene: windowScene)
-                window.windowLevel = .alert + 1 // Above alerts
-                window.backgroundColor = UIColor.black.withAlphaComponent(0.4) // Semi-transparent background
-                self.modalWindow = window
-            }
-        } else {
-            let window = UIWindow(frame: UIScreen.main.bounds)
-            window.windowLevel = .alert + 1 // Above alerts
-            window.backgroundColor = UIColor.black.withAlphaComponent(0.4) // Semi-transparent background
-            self.modalWindow = window
-        }
-        
-        // Set up the root view controller (required for window)
-        let viewController = UIViewController()
-        viewController.view.backgroundColor = .clear
-        self.modalWindow?.rootViewController = viewController
-        self.modalWindow?.alpha = 0
+        clearEmbedded()
+        modalWindow = target.makeView(background: UIColor.black.withAlphaComponent(0.4))
+        modalWindow?.alpha = 0
     }
     
     /// Create the modal content
@@ -174,7 +174,8 @@ public class ModalManager {
         placeholderText: String,
         completion: @escaping EditableModalCompletionHandler
     ) {
-        guard let window = self.modalWindow, let rootView = window.rootViewController?.view else { return }
+        guard let window = self.modalWindow else { return }
+        let rootView = target.content(of: window)
         self.currentCompletion = completion
         self.editableTextField = nil
         let dividerThickness: CGFloat = 0.5

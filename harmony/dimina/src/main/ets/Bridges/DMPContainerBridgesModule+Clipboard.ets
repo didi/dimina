@@ -23,14 +23,20 @@ export class DMPContainerBridgesModuleClipBoard extends DMPContainerBridgesModul
    * @param data
    * @param callback
    */
-  setClipboardData(data: DMPMap, callback: DMPBridgeCallback) {
+  setClipboardData(data: DMPMap, callback: DMPBridgeCallback, webViewId?: number) {
+    const owner = this.app.embeddedHost ?
+      (webViewId && webViewId > 0 ? webViewId : this.app.currentWebViewId) : undefined
     let content: string | undefined = data.getString('data')
     let systemPasteboard: pasteboard.SystemPasteboard = pasteboard.getSystemPasteboard();
     if (content) { // 数据不为空覆盖
       let clip = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, content)
       systemPasteboard.setData(clip).then((_res) => {
         const disableToast = data.getBoolean('disableToast')
-        if (!disableToast) {
+        if (!disableToast && owner !== undefined) {
+          if (owner === this.app.currentWebViewId) {
+            this.app.navigatorManager.getPageRecordById(owner)?.showEmbeddedToast('内容已复制')
+          }
+        } else if (!disableToast) {
           promptAction.showToast({
             message: '内容已复制',
             alignment: Alignment.Center

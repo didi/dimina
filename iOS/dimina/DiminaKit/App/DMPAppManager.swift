@@ -113,11 +113,22 @@ public class DMPAppManager {
     /// entered through navigateToMiniProgram and can therefore navigate back.
     private var miniProgramOpeners: [Int: MiniProgramOpenerContext] = [:]
 
-    /// Cross-app operations all mutate the same presentation stack and app
-    /// pool. Main-actor serialization alone is insufficient because each
-    /// operation suspends across await points, so reject overlapping
-    /// navigate/back/exit/restart transactions explicitly.
-    @MainActor private var isMiniProgramOperationInProgress = false
+    /// Operations suspend across await points. Guests share the opener's
+    /// stack, but independent cards have no UIKit transitions in common.
+    /// Uninstall and destroyAll still exclude every navigation transaction.
+    private enum OperationScope: Hashable {
+        case all, fullScreen, embedded(ObjectIdentifier)
+
+        @MainActor init(_ app: DMPApp?) {
+            guard let app else { self = .all; return }
+            if let card = app.getNavigator()?.navigationController as? DMPEmbeddedNavigationController {
+                self = .embedded(ObjectIdentifier(card))
+            } else {
+                self = .fullScreen
+            }
+        }
+    }
+    @MainActor private var operations: Set<OperationScope> = []
     /// 宿主自己的前后台状态，由 [setupSystemLifecycleObservers] 维护。跨小程序恢复 opener
     /// 时要看它，而不是看「谁在展示」——后者在宿主后台里同样会变。
     @MainActor private var hostVisible = true
@@ -168,7 +179,7 @@ public class DMPAppManager {
         retentionTimer?.invalidate()
         retentionTimer = nil
         // Operation completion calls scheduleRetention again; never poll a transition.
-        guard !isMiniProgramOperationInProgress else { return }
+        guard operations.isEmpty else { return }
         let apps = withStateLock { appPools }
         retainedSince = retainedSince.filter { apps[$0.key] != nil }
         let candidates = retainedSince.filter {
@@ -242,11 +253,8 @@ public class DMPAppManager {
         return body()
     }
 
-    /// UIApplication has exactly one foreground scene worth caring about here (no split-screen /
-    /// Stage Manager support in this container), so the *whole* pool's system background verdict
-    /// funnels through the one mini program actually on screen - the DMPApp whose navigator
-    /// currently owns the shared UINavigationController. Suspended openers behind it are, by
-    /// definition, already hidden (see [DMPNavigator.notifyPresentOut]) and receive nothing here.
+    /// Deliver visibility to the active owner of each visible stack. Embedded
+    /// controllers have independent stacks, but a suspended opener stays hidden.
     ///
     /// 这两个通知也是宿主可见性的唯一来源。跨小程序返回可以发生在宿主已经进后台之后
     /// （目标启动失败、或返回操作在后台完成），那时把 opener 恢复成展示中的小程序并不等于
@@ -265,7 +273,7 @@ public class DMPAppManager {
             ) { [weak self] _ in
                 Task { @MainActor in
                     self?.hostVisible = false
-                    self?.activePresentedApp()?.notifyMiniProgramHide()
+                    self?.activePresentedApps().forEach { $0.notifyMiniProgramHide() }
                 }
             },
             center.addObserver(
@@ -275,21 +283,38 @@ public class DMPAppManager {
             ) { [weak self] _ in
                 Task { @MainActor in
                     self?.hostVisible = true
-                    self?.activePresentedApp()?.notifyMiniProgramShow()
+                    self?.activePresentedApps().forEach { $0.notifyMiniProgramShow() }
                 }
             },
         ]
     }
 
-    /// The one DMPApp whose navigator currently owns the shared UINavigationController - the
-    /// mini program actually on screen. `nil` when nothing is presented (e.g. an empty pool, or
-    /// mid owner hand-off).
     @MainActor
-    private func activePresentedApp() -> DMPApp? {
-        stateLock.lock()
-        let apps = Array(appPools.values)
-        stateLock.unlock()
-        return apps.first { $0.getNavigator()?.isActiveNavigationOwner() == true }
+    private func activePresentedApps() -> [DMPApp] {
+        let apps = withStateLock { Array(appPools.values) }
+        // Keep the existing single full-screen presentation, plus the owner
+        // of each visible child stack.
+        var foundFullScreen = false
+        return apps.filter {
+            guard let navigator = $0.getNavigator(), navigator.isActiveNavigationOwner() else { return false }
+            if let embedded = navigator.navigationController as? DMPEmbeddedNavigationController {
+                return embedded.isPresentedInHost
+            }
+            guard !foundFullScreen else { return false }
+            foundFullScreen = true
+            return true
+        }
+    }
+
+    @MainActor
+    func embeddedVisibilityChanged(_ navigation: DMPEmbeddedNavigationController, visible: Bool) {
+        guard hostVisible else { return }
+        let apps = withStateLock { Array(appPools.values) }
+        for app in apps {
+            guard let navigator = app.getNavigator(), navigator.navigationController === navigation,
+                  navigator.isActiveNavigationOwner() else { continue }
+            if visible { app.notifyMiniProgramShow() } else { app.notifyMiniProgramHide() }
+        }
     }
 
     func getApp(appIndex: Int) -> DMPApp? {
@@ -485,22 +510,25 @@ public class DMPAppManager {
 
     @MainActor
     func withMiniProgramOperation<T>(
+        for app: DMPApp? = nil,
         _ operation: @MainActor () async throws -> T
     ) async throws -> T {
-        guard !isMiniProgramOperationInProgress else {
+        guard !isMiniProgramOperationInFlight(for: app) else {
             throw DMPMiniProgramNavigationError.operationInProgress
         }
-        isMiniProgramOperationInProgress = true
+        let scope = OperationScope(app)
+        operations.insert(scope)
         defer {
-            isMiniProgramOperationInProgress = false
+            operations.remove(scope)
             scheduleRetention()
         }
         return try await operation()
     }
 
     @MainActor
-    func isMiniProgramOperationInFlight() -> Bool {
-        return isMiniProgramOperationInProgress
+    func isMiniProgramOperationInFlight(for app: DMPApp? = nil) -> Bool {
+        guard let app else { return !operations.isEmpty }
+        return operations.contains(.all) || operations.contains(OperationScope(app))
     }
 
     /// 宿主前后台状态的只读视图。系统通知是异步送达的，测试用它确认通知已经生效，
@@ -517,7 +545,7 @@ public class DMPAppManager {
         path rawPath: String?,
         extraData: [String: Any]
     ) async throws {
-        try await withMiniProgramOperation {
+        try await withMiniProgramOperation(for: opener) {
             let appId = rawAppId.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !appId.isEmpty else {
                 throw DMPMiniProgramNavigationError.invalidAppId
@@ -600,7 +628,7 @@ public class DMPAppManager {
         extraData: [String: Any],
         onAccepted: () -> Void
     ) async throws {
-        try await withMiniProgramOperation {
+        try await withMiniProgramOperation(for: target) {
             guard let openerContext = openerContext(for: target.getAppIndex()) else {
                 throw DMPMiniProgramNavigationError.notOpenedByMiniProgram
             }
@@ -664,7 +692,7 @@ public class DMPAppManager {
 
     @MainActor
     func hideMiniProgram(_ app: DMPApp) async throws {
-        try await withMiniProgramOperation {
+        try await withMiniProgramOperation(for: app) {
             guard getApp(appIndex: app.getAppIndex()) === app else {
                 throw DMPMiniProgramNavigationError.sourceUnavailable
             }
@@ -682,11 +710,60 @@ public class DMPAppManager {
     }
 
     @MainActor
+    private func embeddedStack(in card: DMPEmbeddedNavigationController) -> [DMPApp] {
+        withStateLock { Array(appPools.values) }
+            .filter { $0.getNavigator()?.navigationController === card }
+            .sorted { $0.getAppIndex() > $1.getAppIndex() }
+    }
+
+    @MainActor
+    private func retireEmbeddedStack(_ stack: [DMPApp]) {
+        // Never restore a suspended opener during host teardown. Other
+        // embedded cards and a concurrent full-screen stack stay live.
+        for app in stack {
+            removeOpenerContext(for: app.getAppIndex())
+            app.getNavigator()?.prepareForDestroyAllMiniPrograms()
+        }
+        stack.first { $0.getNavigator()?.isActiveNavigationOwner() == true }?.notifyMiniProgramHide()
+    }
+
+    /// The synchronous destroy/eviction paths also need to release guests.
+    @MainActor
+    func destroyEmbeddedGuests(of root: DMPApp) {
+        guard let card = root.getNavigator()?.ownedEmbeddedNavigation else { return }
+        let guests = embeddedStack(in: card).filter { $0 !== root }
+        retireEmbeddedStack(guests)
+        guests.forEach { $0.destroy() }
+    }
+
+    /// The native owner dismisses a whole card, even if a nested guest is now
+    /// presenting it. JS exitMiniProgram must still require the active owner.
+    @MainActor
+    func closeEmbeddedCard(_ root: DMPApp, in card: DMPEmbeddedNavigationController) async throws {
+        try await withMiniProgramOperation(for: root) {
+            guard getApp(appIndex: root.getAppIndex()) === root,
+                  root.getNavigator()?.ownedEmbeddedNavigation === card else {
+                throw DMPMiniProgramNavigationError.sourceUnavailable
+            }
+            let stack = embeddedStack(in: card)
+            guard !stack.contains(where: { $0.isLaunching || $0.getNavigator()?.hasPageRouteOperationInProgress() == true }) else {
+                throw DMPMiniProgramNavigationError.operationInProgress
+            }
+            card.view.endEditing(true)
+            retireEmbeddedStack(stack)
+            for app in stack {
+                await app.service?.drainPendingContainerMessages()
+                app.destroy()
+            }
+        }
+    }
+
+    @MainActor
     func exitMiniProgram(
         _ app: DMPApp,
         onAccepted: () -> Void
     ) async throws {
-        try await withMiniProgramOperation {
+        try await withMiniProgramOperation(for: app) {
             guard getApp(appIndex: app.getAppIndex()) === app else {
                 throw DMPMiniProgramNavigationError.sourceUnavailable
             }
@@ -723,7 +800,7 @@ public class DMPAppManager {
         path: String,
         onAccepted: @escaping () -> Void
     ) async throws -> Bool {
-        return try await withMiniProgramOperation {
+        return try await withMiniProgramOperation(for: app) {
             try validatePresentedSource(app)
             guard let launchConfig = app.makeRestartLaunchConfig(path: path) else {
                 return false
@@ -741,7 +818,7 @@ public class DMPAppManager {
         launchConfig: DMPLaunchConfig,
         onAccepted: @escaping () -> Void
     ) async throws -> Bool {
-        return try await withMiniProgramOperation {
+        return try await withMiniProgramOperation(for: app) {
             try validatePresentedSource(app)
             return await app.restartRuntime(
                 launchConfig: launchConfig,

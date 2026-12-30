@@ -3,7 +3,7 @@ import { DMPBridgeCallback } from './DMPTSUtil';
 import { DMPLogger } from '../EventTrack/DMPLogger';
 import batteryInfo from '@ohos.batteryInfo';
 import deviceInfo from '@ohos.deviceInfo';
-import { DMPDeviceUtil } from '../Utils/DMPDeviceUtils';
+import { DMPHostEnvBuilder } from '../Utils/DMPHostEnvBuilder';
 import { bundleManager, ConfigurationConstant, common } from '@kit.AbilityKit';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { DMPMap } from '../Utils/DMPMap';
@@ -16,12 +16,22 @@ export class DMPContainerBridgesModuleSystem extends DMPContainerBridgesModule {
   private bundleInfo?: bundleManager.BundleInfo
 
   getExportMethods(): string[] {
-    return ['getSystemInfoSync', 'getEnv', 'getSystemInfoAsync', 'getAccountInfoSync', 'getSystemInfo',
+    const methods = ['getSystemInfoSync', 'getEnv', 'getSystemInfoAsync', 'getAccountInfoSync', 'getSystemInfo',
       'getDiminaCurStackPages', 'getSystemSetting', 'getWindowInfo', 'getAppBaseInfo'];
+    if (this.app.embeddedHost) methods.push('onWindowResize', 'offWindowResize')
+    return methods
+  }
+
+  onWindowResize(data: DMPMap, callback: DMPBridgeCallback) {
+    this.app.container.windowResizeCallback = callback
+  }
+
+  offWindowResize(data: DMPMap, callback: DMPBridgeCallback) {
+    this.app.container.windowResizeCallback = undefined
   }
 
   getWindowInfo(data: DMPMap, callback: DMPBridgeCallback) {
-    const windowInfo = DMPDeviceUtil.getSafeAreaAndDisplayWHSync()
+    const windowInfo = DMPHostEnvBuilder.windowMetrics(this.app)
     this.invokeSuccessCallback(callback, windowInfo)
     return windowInfo;
   }
@@ -183,7 +193,7 @@ export class DMPContainerBridgesModuleSystem extends DMPContainerBridgesModule {
       DMPLogger.e("获取bundle 信息异常")
     }
 
-    result.setAll(DMPDeviceUtil.getSafeAreaAndDisplayWHSync());
+    result.setAll(DMPHostEnvBuilder.windowMetrics(this.app));
 
     return result;
   }

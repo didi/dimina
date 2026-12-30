@@ -14,6 +14,7 @@ import { DMPWebViewNodeController, NodeControllerWrapper } from './DMPWebViewNod
 export class DMPWebViewCachePool {
   private app: DMPApp
   private runtimeGeneration: number
+  private disposed: boolean = false
   //通用缓存池
   private generalCachePool: Array<DMPWebViewNodeController> = []
   //轻量缓存池
@@ -34,6 +35,17 @@ export class DMPWebViewCachePool {
     for (let i = 0; i < this.cacheCount; i++) {
       this.preLoadWebView();
     }
+  }
+
+  // Nodes still in the pool never get handed to a page or disposed by
+  // DMPNavigatorManager when the host removes a card.
+  dispose(): void {
+    if (this.disposed) return
+    this.disposed = true
+    this.generalCachePool.splice(0).forEach((node: DMPWebViewNodeController): void => node.dispose())
+    this.fullCachePool.forEach((entry: NodeControllerWrapper): void => entry.webViewNodeController.dispose())
+    this.fullCachePool.clear()
+    this.lightCachePool.clear()
   }
 
   getWebViewNodeController(pagePath: string, query: DMPMap): DMPWebViewNodeController {
@@ -80,6 +92,7 @@ export class DMPWebViewCachePool {
   }
 
   private preLoadWebView() {
+    if (this.disposed) return
     DMPLogger.d(Tags.PRE_LOAD, '准备预加载一个webView')
     const webViewId = DMPIdProvider.generateWebViewId();
     const controller: DMPWebViewController = new DMPWebViewController(webViewId, this.app)
@@ -92,6 +105,7 @@ export class DMPWebViewCachePool {
   }
 
   preLoadFullWebView(pagePath: string, query: DMPMap) {
+    if (this.disposed) return
     DMPLogger.d(Tags.PRE_LOAD, '准备预加载一个完整webview页面')
     const webViewId = DMPIdProvider.generateWebViewId();
     const controller: DMPWebViewController = new DMPWebViewController(webViewId, this.app)

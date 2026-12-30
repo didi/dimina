@@ -1,7 +1,6 @@
 package com.didi.dimina.api.device
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -13,7 +12,7 @@ import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import com.didi.dimina.common.ApiUtils
 import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
@@ -44,7 +43,7 @@ class NetworkApi : BaseApiHandler() {
 
     override val apiNames = setOf(GET_NETWORK_TYPE, ON_NETWORK_STATUS_CHANGE, OFF_NETWORK_STATUS_CHANGE)
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -113,7 +112,7 @@ class NetworkApi : BaseApiHandler() {
         subscriptions.keys.toList().forEach(::clearApp)
     }
 
-    private fun notifyListeners(activity: Activity, appId: String, source: ConnectivityManager.NetworkCallback) {
+    private fun notifyListeners(activity: Context, appId: String, source: ConnectivityManager.NetworkCallback) {
         val subscription = subscriptions[appId] ?: return
         // 已注销的系统回调可能在同一 appId 重新订阅后才到达。
         if (subscription.callback !== source) return
@@ -128,7 +127,7 @@ class NetworkApi : BaseApiHandler() {
     }
 
     private fun getNetworkType(
-        currentActivity: Activity,
+        currentActivity: Context,
         connectivityManager: ConnectivityManager,
     ): String {
         // 检查是否具有 ACCESS_NETWORK_STATE 权限

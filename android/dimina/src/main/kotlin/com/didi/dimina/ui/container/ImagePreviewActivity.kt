@@ -90,111 +90,20 @@ class ImagePreviewActivity : ComponentActivity() {
         showActionSheet.value = true
     }
 
-    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     fun ZoomableImage(
         url: String,
         showMenu: Boolean = true,
         onTap: () -> Unit = {}
-    ) {
-        var scale by remember { mutableFloatStateOf(1f) }
-        val context = LocalContext.current
+    ) = PreviewImage(url, showMenu, onTap, ::showImageMenu)
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            when (event.changes.size) {
-                                2 -> {
-                                    // 双指操作：处理缩放
-                                    val first = event.changes[0]
-                                    val second = event.changes[1]
-                                    val oldDistance = (first.previousPosition - second.previousPosition).getDistance()
-                                    val newDistance = (first.position - second.position).getDistance()
-                                    if (oldDistance > 0f && newDistance > 0f) {
-                                        val zoom = newDistance / oldDistance
-                                        scale = (scale * zoom).coerceIn(1f, 5f)
-                                    }
-                                    event.changes.forEach { it.consume() } // 消费缩放事件
-                                }
-                            }
-                        }
-                    }
-                }
-                .combinedClickable(
-                    onClick = { onTap() },
-                    onLongClick = {
-                        if (showMenu) showImageMenu(context, url)
-                    }
-                )
-        ) {
-            CoilImage(
-                imageModel = { url },
-                loading = {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            color = Color.White,
-                            modifier = Modifier.size(48.dp),
-                            strokeWidth = 4.dp
-                        )
-                    }
-                },
-                imageOptions = ImageOptions(
-                    contentScale = ContentScale.Fit,
-                    alignment = Alignment.Center
-                ),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(scaleX = scale, scaleY = scale)
-            )
-        }
-    }
-
-    @OptIn(ExperimentalFoundationApi::class)
     @Composable
     fun ImagePreviewPager(
         urls: List<String>,
         currentUrl: String,
         showMenu: Boolean = true,
         onClose: () -> Unit
-    ) {
-        val initialPage = urls.indexOfFirst { it == currentUrl }.coerceAtLeast(0)
-        val pagerState = rememberPagerState(
-            initialPage = initialPage,
-            pageCount = { urls.size }
-        )
-
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            // 页码指示器
-            Text(
-                text = "${pagerState.currentPage + 1}/${urls.size}",
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 30.dp)
-                    .background(Color(0x99000000), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)
-            )
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                ZoomableImage(
-                    url = urls[page],
-                    showMenu = showMenu,
-                    onTap = onClose
-                )
-            }
-        }
-    }
+    ) = ImagePreviewContent(urls, currentUrl, showMenu, onClose, ::showImageMenu)
 
     companion object {
         fun launch(
@@ -213,5 +122,111 @@ class ImagePreviewActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PreviewImage(
+    url: String,
+    showMenu: Boolean = true,
+    onTap: () -> Unit,
+    showImageMenu: (Context, String) -> Unit,
+) {
+    var scale by remember { mutableFloatStateOf(1f) }
+    val context = LocalContext.current
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Main)
+                        when (event.changes.size) {
+                            2 -> {
+                                // 双指操作：处理缩放
+                                val first = event.changes[0]
+                                val second = event.changes[1]
+                                val oldDistance = (first.previousPosition - second.previousPosition).getDistance()
+                                val newDistance = (first.position - second.position).getDistance()
+                                if (oldDistance > 0f && newDistance > 0f) {
+                                    val zoom = newDistance / oldDistance
+                                    scale = (scale * zoom).coerceIn(1f, 5f)
+                                }
+                                event.changes.forEach { it.consume() } // 消费缩放事件
+                            }
+                        }
+                    }
+                }
+            }
+            .combinedClickable(
+                onClick = { onTap() },
+                onLongClick = {
+                    if (showMenu) showImageMenu(context, url)
+                }
+            )
+    ) {
+        CoilImage(
+            imageModel = { url },
+            loading = {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.size(48.dp),
+                        strokeWidth = 4.dp
+                    )
+                }
+            },
+            imageOptions = ImageOptions(
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.Center
+            ),
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer(scaleX = scale, scaleY = scale)
+        )
+    }
+}
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun ImagePreviewContent(
+    urls: List<String>,
+    currentUrl: String,
+    showMenu: Boolean = true,
+    onClose: () -> Unit,
+    showImageMenu: (Context, String) -> Unit,
+) {
+    val initialPage = urls.indexOfFirst { it == currentUrl }.coerceAtLeast(0)
+    val pagerState = rememberPagerState(
+        initialPage = initialPage,
+        pageCount = { urls.size }
+    )
+
+    Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
+        // 页码指示器
+        Text(
+            text = "${pagerState.currentPage + 1}/${urls.size}",
+            color = Color.White,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 30.dp)
+                .background(Color(0x99000000), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp)
+        )
+
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.fillMaxSize()
+        ) { page ->
+            PreviewImage(
+                url = urls[page],
+                showMenu = showMenu,
+                onTap = onClose,
+                showImageMenu = showImageMenu,
+            )
+        }
+    }
+}

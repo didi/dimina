@@ -229,6 +229,23 @@ for (const route of ['single navigator', 'two navigators', 'host-mounted root'])
 }
 
 
+test('an embedded reLaunch scheduled before host dismissal cannot resurrect the page (#475)', async () => {
+  for (const nested of [false, true]) {
+    const f = relaunchFixture()
+    f.app.embeddedHost = { disposed: false, presentations: { top: () => ({ appIndex: f.app.appIndex }) } }
+    f.app._runtimeLifecycle = { isClosing: false }
+    f.mount([f.record(1)])
+    if (nested) f.mount([f.record(2)])
+    f.app.startMainService = async () => { assert.fail('a discarded card must not load its logic again') }
+    f.app.launch = () => assert.fail('a discarded card must not push a replacement page')
+    f.app.reLaunch()
+    assert.equal(f.pendingLaunches.length, 1)
+    f.app.embeddedHost.disposed = true
+    await f.pendingLaunches[0]()
+    assert.ok(f.manager.isEmpty())
+  }
+})
+
 function appManagerFixture(clock = {}) {
   let now = 0
   const { DMPAppManager } = load('DApp/DMPAppManager.ets', {
@@ -396,6 +413,200 @@ test('destroy all closes the presentation top first, includes retained apps and 
   assert.equal(manager.miniProgramPresentations.ensureRoot(4, 'fresh'), true)
 })
 
+function embeddedFixture() {
+  const { manager } = appManagerFixture()
+  const { DMPMiniProgramPresentationStack } = load('DApp/DMPMiniProgramPresentationStack.ets', { '../Utils/DMPMap': {} })
+  const { DMPEmbeddedHost } = load('Container/DMPEmbeddedHost.ets', {
+    '../DApp/DMPMiniProgramPresentationStack': { DMPMiniProgramPresentationStack },
+    '../Navigator/DRouter': load('Navigator/DRouter.ets', { './DRouterRequest': {} }), '../Utils/DMPMap': {},
+  })
+  const closed = []
+  function make(index, opener, stack = {}) {
+    const embeddedHost = opener?.embeddedHost ?? new DMPEmbeddedHost(stack, {})
+    const appId = 'card-' + index
+    const app = {
+      appIndex: index, appConfig: { appId }, embeddedHost, navigatorManager: {},
+      async closeDimina(beforeClose) {
+        await beforeClose?.()
+        closed.push(index)
+        manager.exitApp(appId, index)
+      },
+    }
+    manager.appPools.set(index, app)
+    if (opener) embeddedHost.presentations.push(opener.appIndex, index, appId)
+    else {
+      embeddedHost.rootIndex = index
+      embeddedHost.presentations.ensureRoot(index, appId)
+    }
+    return app
+  }
+  return { manager, make, closed }
+}
+
+function backFixture() {
+  const { manager, make } = embeddedFixture()
+  const { DMPPageRecord } = load('Navigator/DMPPageRecord.ets', {}, { Observed: type => type })
+  const actions = []
+  function card(index, opener) {
+    const entries = opener?.entries ?? []
+    const stack = {
+      size: () => entries.length, getParamByIndex: i => entries[i],
+      pop() { actions.push(['preview', entries.pop().get('appIndex')]) },
+    }
+    const app = make(index, opener, stack)
+    const page = new DMPPageRecord(index, 0, 'home', index, {})
+    const navigator = {
+      getPageCount: () => app.depth,
+      async pop() { actions.push(['detail', index]); app.depth-- },
+    }
+    entries.push(new Map([['appIndex', index], ['webViewId', page.webViewId]]))
+    Object.assign(app.embeddedHost, { windowName: 'entry', pageId: '1', destinationId: '20' })
+    Object.assign(app, {
+      page, entries, depth: 1, isVisible: true, router: app.embeddedHost.router,
+      navigatorManager: { getActivePageRecord: () => page, getCurNavigator: () => navigator },
+      container: { isNavigating: false },
+      async closeMiniProgram() { actions.push(['close', index]) },
+    })
+    return app
+  }
+  const first = card(1), last = card(2)
+  return { manager, card, first, last, actions }
+}
+
+test('a Back delivered to the last root handles one sibling picker, detail, preview or guest (#475)', () => {
+  const { manager, card, first, last, actions } = backFixture()
+  last.embeddedHost.onRootBack = () => actions.push(['root', 2])
+  first.page.embeddedLocation = { cancel() { actions.push(['picker', 1]); first.page.embeddedLocation = undefined } }
+  first.depth = 2
+  assert.equal(manager.dispatchEmbeddedBack(last), true)
+  assert.deepEqual(actions.splice(0), [['picker', 1]])
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['detail', 1]])
+  first.entries.push(new Map([['appIndex', 1], ['urls', ['photo.png']]]))
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['preview', 1]])
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['root', 2]])
+  first.embeddedHost.onRootBack = () => assert.fail('guest must not invoke its opener’s root callback')
+  first.page.embeddedModal = { cancel: () => assert.fail('hidden opener cannot receive Back') }
+  const guest = card(3, first)
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions, [['close', guest.appIndex]])
+})
+
+test('Back stays in the visible host page and never consumes fullscreen navigation (#475)', () => {
+  const { manager, first, last, actions } = backFixture()
+  const fullscreen = { appIndex: 8, appConfig: { appId: 'full' }, isVisible: true }
+  manager.appPools.set(fullscreen.appIndex, fullscreen)
+  manager.miniProgramPresentations.ensureRoot(8, 'full')
+  assert.equal(manager.dispatchEmbeddedBack(fullscreen), false)
+  assert.deepEqual(actions, [])
+  first.page.embeddedModal = { cancel: () => assert.fail('a different host must not receive Back') }
+  for (const field of ['windowName', 'pageId', 'destinationId', 'visibleInHost', 'disposed']) {
+    const previous = first.embeddedHost[field]
+    first.embeddedHost[field] = field === 'visibleInHost' ? false : field === 'disposed' ? true : 'other'
+    assert.equal(manager.dispatchEmbeddedBack(last), true)
+    assert.deepEqual(actions.splice(0), [['close', 2]])
+    first.embeddedHost[field] = previous
+  }
+  first.isVisible = false
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['close', 2]])
+  // A previously visible destination can still receive a late callback
+  // while ArkUI switches pages. Never dismiss an overlay on that hidden card.
+  assert.equal(manager.dispatchEmbeddedBack(first), true)
+  assert.deepEqual(actions, [])
+  first.isVisible = true
+  first.embeddedHost.pageId = last.embeddedHost.pageId = undefined
+  first.embeddedHost.destinationId = last.embeddedHost.destinationId = undefined
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions, [['close', 2]])
+})
+
+test('Back handles only one topmost action and preserves navigation guards (#475)', () => {
+  const { manager, first, last, actions } = backFixture()
+  first.page.embeddedModal = { cancel: () => actions.push(['modal', 1]) }
+  last.page.embeddedSheet = {}
+  last.page.actionSheetController = { onCancelListener: () => actions.push(['sheet', 2]) }
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['sheet', 2]])
+  last.depth = 2
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['modal', 1]])
+  first.entries.push(new Map([['appIndex', 1], ['urls', ['photo.png']]]))
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['preview', 1]], 'a preview covers its own modal')
+  first.page.embeddedModal = undefined
+  last.container.isNavigating = true
+  assert.equal(manager.dispatchEmbeddedBack(last), true)
+  assert.deepEqual(actions, [])
+  last.container.isNavigating = false
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions, [['detail', 2]])
+})
+
+test('an operation on one card leaves a sibling usable and still excludes global teardown (#475)', async () => {
+  const { manager, make, closed } = embeddedFixture()
+  const a = make(1), b = make(2)
+  let release
+  const first = manager.exitMiniProgram(a, () => new Promise(resolve => { release = resolve }))
+  await assert.rejects(manager.exitMiniProgram(a), /operation is in progress/)
+  await manager.exitMiniProgram(b)
+  assert.deepEqual(closed, [2])
+  await assert.rejects(manager.destroyAllMiniPrograms(), /operation is in progress/)
+  release()
+  await first
+  assert.deepEqual(closed, [2, 1])
+})
+
+test('destroy all unwinds each embedded presentation from guest back to opener (#475)', async () => {
+  const { manager, make, closed } = embeddedFixture()
+  const a = make(1), b = make(2)
+  const guest = make(3, a)
+  make(4, guest)
+  make(5, b)
+  await manager.destroyAllMiniPrograms()
+  assert.deepEqual(closed.filter(i => i !== 2 && i !== 5), [4, 3, 1])
+  assert.deepEqual(closed.filter(i => i === 2 || i === 5), [5, 2])
+  assert.equal(manager.appPools.size, 0)
+})
+
+test('a closed embedded app cannot reattach to its detached host (#475)', async () => {
+  const { manager, make } = embeddedFixture()
+  const a = make(1)
+  await a.closeDimina()
+  assert.equal(a.embeddedHost.disposed, true)
+  assert.throws(() => manager.restoreExitedApp(a), /closed/)
+  assert.equal(manager.existApp(a.appConfig.appId), null)
+})
+
+test('a removed host drains its workers once, guest first, while sibling stays mounted (#475)', async () => {
+  const { manager, make, closed } = embeddedFixture()
+  const a = make(1), b = make(2), guest = make(3, a)
+  const host = a.embeddedHost
+  const timeline = []
+  host.onClose = () => timeline.push('closed')
+  let finish
+  const close = guest.closeDimina.bind(guest)
+  guest.closeDimina = async () => {
+    await new Promise(resolve => { finish = resolve })
+    await close()
+  }
+  const pending = manager.closeEmbeddedHost(host, async () => { timeline.push('root') })
+  assert.equal(manager.closeEmbeddedHost(host), pending)
+  assert.equal(manager.existApp('card-1').embeddedHost.closing, pending)
+  assert.equal(manager.getPresentedApp(host), undefined)
+  assert.equal(manager.getPresentedApp(b.embeddedHost), b)
+  assert.deepEqual(closed, [])
+  finish()
+  await pending
+  assert.deepEqual(closed, [3, 1])
+  assert.deepEqual(timeline, ['root', 'closed'])
+  assert.equal(manager.existApp('card-1'), null)
+  assert.equal(manager.existApp('card-3'), null)
+  assert.equal(manager.getPresentedApp(b.embeddedHost), b)
+})
+
 test('destroy all rejects busy operations without changing the pool', async () => {
   const { manager, app } = appManagerFixture()
   manager.appPools.set(app.appIndex, app)
@@ -422,4 +633,21 @@ test('destroy all attempts remaining owners after a failure and allows retry', a
   await manager.destroyAllMiniPrograms()
   assert.deepEqual(closed, [2, 1])
   assert.equal(manager.appPools.size, 0)
+})
+
+test('Back dismisses the focused card keyboard before popping a page or closing another card (#475)', () => {
+  const { manager, first, last, actions } = backFixture()
+  first.currentWebViewId = first.page.webViewId
+  first.render = { getController: id => ({ hideFocusedKeyboard: () => actions.push(['hide', id]) }) }
+  first.page.embeddedKeyboardVisible = true
+  last.depth = 2
+  assert.equal(manager.dispatchEmbeddedBack(last), true)
+  assert.deepEqual(actions.splice(0), [['hide', first.page.webViewId]])
+  first.page.embeddedKeyboardVisible = false
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions.splice(0), [['detail', 2]])
+  first.page.embeddedKeyboardVisible = true
+  first.embeddedHost.visibleInHost = false
+  manager.dispatchEmbeddedBack(last)
+  assert.deepEqual(actions, [['close', 2]])
 })

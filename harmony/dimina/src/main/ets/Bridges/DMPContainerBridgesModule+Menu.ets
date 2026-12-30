@@ -1,9 +1,8 @@
 import { DMPContainerBridgesModule } from './DMPContainerBridgesModule'
 
 import { DMPBridgeCallback } from './DMPTSUtil'
-import { DMPDeviceUtil } from '../Utils/DMPDeviceUtils'
 import { DMPMap } from '../Utils/DMPMap'
-import { DMPMenuButtonLayout } from '../Utils/DMPMenuButtonLayout'
+import { DMPHostEnvBuilder } from '../Utils/DMPHostEnvBuilder'
 
 
 export class DMPContainerBridgesModuleMenu extends DMPContainerBridgesModule {
@@ -14,6 +13,6 @@ export class DMPContainerBridgesModuleMenu extends DMPContainerBridgesModule {
   // 界面 / 菜单 / wx.getMenuButtonBoundingClientRect
   // https://developers.weixin.qq.com/miniprogram/dev/api/ui/menu/wx.getMenuButtonBoundingClientRect.html
   getMenuButtonBoundingClientRect(data: DMPMap, callback: DMPBridgeCallback) {
-    return DMPMenuButtonLayout.buildFromWindowMetrics(DMPDeviceUtil.getSafeAreaAndDisplayWHSync())
+    return DMPHostEnvBuilder.menuRect(this.app)
   }
 }

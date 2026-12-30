@@ -25,6 +25,7 @@ import com.didi.dimina.common.JavaScriptUtils
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.core.CanvasBinaryChannel
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.LocalEmbeddedPage
 import org.json.JSONObject
 
 /**
@@ -74,7 +75,7 @@ fun DiminaWebView(
     onNativeOverlayReady: (overlay: FrameLayout) -> Unit = {}
 ) {
     val context = LocalContext.current
-    val container = LocalActivity.current as? DiminaActivity
+    val container = LocalEmbeddedPage.current ?: (LocalActivity.current as? DiminaActivity)?.page
     val webViewIdentifier = remember { identifier ?: "webview_${System.currentTimeMillis()}" }
     val webViewReference = remember(webViewIdentifier) { WebViewReference() }
     val creationFailed = remember(webViewIdentifier) { mutableStateOf(false) }
@@ -140,7 +141,10 @@ fun DiminaWebView(
                     }
                 }
                 webView.apply {
-                    (this as? MiniProgramWebView)?.isPageActive = isPageActive
+                    (this as? MiniProgramWebView)?.let {
+                        it.embedded = container?.embedded != null
+                        it.isPageActive = isPageActive
+                    }
                     applyMiniProgramWindowInsetsPolicy()
                     webViewReference.value = this
                     onInitReady(this)

@@ -20,7 +20,8 @@ export class DRouter {
   private navStack?: NavPathStack;
   private static instance?: DRouter;
 
-  private constructor() {
+  constructor(navStack?: NavPathStack) {
+    this.navStack = navStack;
   }
 
   init(navStack: NavPathStack) {
@@ -35,7 +36,7 @@ export class DRouter {
   }
 
   public build(routeName: string): Request {
-    return new Request(routeName);
+    return new Request(routeName, this);
   }
 
   replace(routeName: string, extras: DMPMap) {
@@ -46,8 +47,35 @@ export class DRouter {
     this.navStack?.pushPathByName(routeName, extras)
   }
 
-  pop(animated: boolean = true) {
-    this.navStack?.pop(animated)
+  pop(animated: boolean = true, embeddedAppIndex?: number) {
+    if (embeddedAppIndex === undefined) this.navStack?.pop(animated)
+    else this.popEntries(1, animated, embeddedAppIndex)
+  }
+
+  hasPreview(appIndex: number): boolean {
+    const stack = this.navStack
+    if (!stack || stack.size() === 0) return false
+    const params = stack.getParamByIndex(stack.size() - 1) as DMPMap | undefined
+    return !!params && params.get('appIndex') === appIndex && params.get('webViewId') === undefined
+  }
+
+  // A preview carries appIndex but no webViewId. Count it with its page and
+  // stop at the boundary of the next mini program in this card.
+  private embeddedEntryCount(pageCount: number, appIndex: number): number {
+    const stack = this.navStack
+    if (!stack) return 0
+    let entries = 0
+    for (let i = stack.size() - 1; i >= 0 && pageCount > 0; i--) {
+      const params = stack.getParamByIndex(i) as DMPMap | undefined
+      if (!params || params.get('appIndex') !== appIndex) break
+      entries++
+      if (params.get('webViewId') !== undefined) pageCount--
+    }
+    return entries
+  }
+
+  dismissPreviews(appIndex: number): void {
+    this.popEntries(this.embeddedEntryCount(1, appIndex) - 1, false)
   }
 
   /**
@@ -55,12 +83,13 @@ export class DRouter {
    * operation. This gives closeMiniProgram one visible transition instead of
    * scheduling an animation for every page in the mini-program stack.
    */
-  popEntries(count: number, animated: boolean = true) {
+  popEntries(count: number, animated: boolean = true, embeddedAppIndex?: number) {
     const navStack = this.navStack
     if (!navStack) {
       return
     }
-    const targetIndex = DMPNavPathPopPlan.targetIndex(navStack.size(), count)
+    const entries = embeddedAppIndex === undefined ? count : this.embeddedEntryCount(count, embeddedAppIndex)
+    const targetIndex = DMPNavPathPopPlan.targetIndex(navStack.size(), entries)
     if (targetIndex === undefined) {
       return
     }

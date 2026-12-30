@@ -27,8 +27,7 @@ export class DMPAppLifecycle {
   // 基础 / 小程序 / 应用级事件 / wx.onAppShow
   // https://developers.weixin.qq.com/miniprogram/dev/api/base/app/app-event/wx.onAppShow.html
   static onAppShow() {
-    const app = DMPAppManager.sharedInstance().getPresentedApp()
-    if (app) {
+    for (const app of DMPAppManager.sharedInstance().getPresentedApps()) {
       // Per 微信 App/Page 生命周期语义，App 从系统后台恢复前台时，当前显示页面也要收到
       // Page.onShow（不只是 App.onShow）——这与是否跨小程序导航无关，是任何前台恢复场景
       // 都成立的标准行为。notifyMiniProgramShow 早已实现"App+Page 双派发"（供跨小程序导航
@@ -48,8 +47,7 @@ export class DMPAppLifecycle {
   // 基础 / 小程序 / 应用级事件 / wx.onAppHide
   // https://developers.weixin.qq.com/miniprogram/dev/api/base/app/app-event/wx.onAppHide.html
   static onAppHide() {
-    const app = DMPAppManager.sharedInstance().getPresentedApp()
-    if (app) {
+    for (const app of DMPAppManager.sharedInstance().getPresentedApps()) {
       app.notifyMiniProgramHide()
     }
   }

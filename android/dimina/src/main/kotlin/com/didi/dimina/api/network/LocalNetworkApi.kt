@@ -17,7 +17,7 @@ import com.didi.dimina.api.NoneResult
 import com.didi.dimina.api.SyncResult
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.engine.qjs.JSValue
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.Inet4Address
@@ -93,7 +93,7 @@ class LocalNetworkApi : BaseApiHandler() {
     private val listeners = ConcurrentHashMap<String, EventSink>()
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -238,7 +238,7 @@ class LocalNetworkApi : BaseApiHandler() {
         clearSocketListeners(appId, "UDPSocket", id)
     }
 
-    private fun bindTcpWifi(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun bindTcpWifi(activity: DiminaPage, appId: String, params: JSONObject) {
         val state = tcpState(appId, socketId(params))
         val requestedBssid = requiredString(params, "BSSID")
         activity.handleNearbyWifiPermission { granted ->
@@ -252,7 +252,7 @@ class LocalNetworkApi : BaseApiHandler() {
 
     @Suppress("DEPRECATION")
     private fun performBindTcpWifi(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         state: TcpState,
         requestedBssid: String,
@@ -361,7 +361,7 @@ class LocalNetworkApi : BaseApiHandler() {
     }
 
     private fun startDiscovery(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         response: (String) -> Unit,

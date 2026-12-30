@@ -44,6 +44,7 @@ import coil.request.ImageRequest
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.common.PathUtils
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -58,16 +59,21 @@ import kotlin.math.roundToInt
 /**
  * Routes component APIs to SDK instances; presentation is delegated to a per-page backend.
  */
-class NativeComponentHost(
-    private val activity: DiminaActivity,
+class NativeComponentHost internal constructor(
+    private val activity: DiminaPage,
     private val webView: WebView,
     private val backend: NativeComponentBackend,
     private val embeddedMessageHandler: (JSONObject) -> Unit = {},
 ) {
-    // Preserve the existing container constructor and its trailing message-handler lambda.
+    constructor(activity: DiminaActivity, webView: WebView, backend: NativeComponentBackend,
+        embeddedMessageHandler: (JSONObject) -> Unit = {}) : this(activity.page, webView, backend, embeddedMessageHandler)
+
     constructor(activity: DiminaActivity, webView: WebView, overlay: FrameLayout,
+        embeddedMessageHandler: (JSONObject) -> Unit = {}) : this(activity.page, webView, overlay, embeddedMessageHandler)
+
+    internal constructor(activity: DiminaPage, webView: WebView, overlay: FrameLayout,
         embeddedMessageHandler: (JSONObject) -> Unit = {}) : this(activity, webView,
-        NativeComponentBackends.create(NativeComponentBackendContext(activity, webView, overlay)), embeddedMessageHandler)
+        NativeComponentBackends.create(NativeComponentBackendContext(activity.hostActivity, webView, overlay)), embeddedMessageHandler)
 
     val capabilities get() = backend.capabilities
     fun updatePageBackgroundColor(color: Int) {
@@ -220,7 +226,7 @@ class NativeComponentHost(
                 check(mounted && !released && activity.isInteractivePageWebView(webView)) {
                     "No active map to open a map application"
                 }
-                MapAppNavigation.open(activity, args)
+                MapAppNavigation.open(activity.hostActivity, args)
                 mapResult(params, Result.success(JSONObject()))
                 return
             }

@@ -1,7 +1,14 @@
 package com.didi.dimina.ui.view
 
 import android.content.res.Configuration
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.zIndex
+import com.didi.dimina.ui.container.LocalEmbeddedPage
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,6 +43,15 @@ fun ActionSheet(
     onButtonClick: (Int) -> Unit, // Callback for button clicks, passing the index of the clicked button
     onDismiss: () -> Unit // Callback for dismissing the dialog
 ) {
+    if (LocalEmbeddedPage.current != null) {
+        Box(Modifier.fillMaxSize().zIndex(2f), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.fillMaxSize().background(Color(0x80000000)).clickable(onClick = onDismiss))
+            Box(Modifier.fillMaxWidth().background(Color.White).verticalScroll(rememberScrollState())) {
+                ActionSheetItems(title, buttonLabelsColor, buttonLabels, onButtonClick, onDismiss)
+            }
+        }
+        return
+    }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true) // 跳过部分展开状态
     val scope = rememberCoroutineScope()
     
@@ -46,71 +62,49 @@ fun ActionSheet(
         containerColor = Color.White,
         dragHandle = { },
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                , // Add padding at the bottom for better appearance
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-                // Title
-                if (title.isNotEmpty()) {
-                    Text(
-                        text = title,
-                        fontSize = 16.sp,
-                        modifier = Modifier.padding(top = 16.dp),
-                        textAlign = TextAlign.Center
-                    )
-                }
+        ActionSheetItems(title, buttonLabelsColor, buttonLabels,
+            onButtonClick = { index ->
+                scope.launch { sheetState.hide() }.invokeOnCompletion { onButtonClick(index) }
+            },
+            onDismiss = { scope.launch { sheetState.hide() }.invokeOnCompletion { onDismiss() } },
+        )
+    }
+}
 
-                // Dynamically render buttons based on the buttonLabels list
-                buttonLabels.forEachIndexed { index, label ->
-                    // Button text
-                    Text(
-                        text = label,
-                        fontSize = 16.sp,
-                        color =  Color(buttonLabelsColor.toColorInt()),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                scope.launch {
-                                    sheetState.hide() // Hide with animation
-                                }.invokeOnCompletion {
-                                    onButtonClick(index) // Call the callback with the index of the clicked button
-                                }
-                            }
-                            .padding(vertical = 12.dp),
-                        textAlign = TextAlign.Center
-                    )
-
-                    // Add a divider after each button except the last one
-                    if (index < buttonLabels.size - 1) {
-                        HorizontalDivider(color = Color(0xFFF0F0F0), thickness = 1.dp)
-                    }
-                }
-
-                // Divider before the Cancel button
-                HorizontalDivider(color = Color(0xFFF7F7F7), thickness = 4.dp)
-
-                // Cancel button
-                Text(
-                    text = "取消",
-                    fontSize = 16.sp,
-                    color = Color.Black,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            scope.launch {
-                                sheetState.hide() // Hide with animation
-                            }.invokeOnCompletion {
-                                onDismiss() // Then dismiss
-                            }
-                        }
-                        .padding(vertical = 12.dp),
-                    textAlign = TextAlign.Center
-                )
+@Composable
+private fun ActionSheetItems(
+    title: String,
+    buttonLabelsColor: String,
+    buttonLabels: List<String>,
+    onButtonClick: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (title.isNotEmpty()) {
+            Text(title, fontSize = 16.sp, modifier = Modifier.padding(top = 16.dp), textAlign = TextAlign.Center)
+        }
+        buttonLabels.forEachIndexed { index, label ->
+            Text(
+                text = label,
+                fontSize = 16.sp,
+                color = Color(buttonLabelsColor.toColorInt()),
+                modifier = Modifier.fillMaxWidth().clickable { onButtonClick(index) }.padding(vertical = 12.dp),
+                textAlign = TextAlign.Center,
+            )
+            if (index < buttonLabels.lastIndex) {
+                HorizontalDivider(color = Color(0xFFF0F0F0), thickness = 1.dp)
             }
         }
+        HorizontalDivider(color = Color(0xFFF7F7F7), thickness = 4.dp)
+        Text(
+            text = "取消",
+            fontSize = 16.sp,
+            color = Color.Black,
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onDismiss).padding(vertical = 12.dp),
+            textAlign = TextAlign.Center,
+        )
     }
+}
 
 @Preview(showBackground = true, uiMode = Configuration.UI_MODE_NIGHT_NO)
 @Composable

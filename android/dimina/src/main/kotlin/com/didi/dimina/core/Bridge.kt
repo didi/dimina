@@ -2,6 +2,7 @@ package com.didi.dimina.core
 
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.ComponentActivity
 import com.didi.dimina.common.JavaScriptUtils
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -19,6 +20,8 @@ import com.didi.dimina.common.VersionUtils
 import com.didi.dimina.engine.qjs.JSValue
 import com.didi.dimina.ui.view.DiminaNativeComponentBridge
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
+import com.didi.dimina.ui.container.EmbeddedViewport
 import com.didi.dimina.ui.view.DiminaRenderBridge
 import com.didi.dimina.ui.view.MiniProgramWebView
 import com.didi.dimina.ui.view.installIsolatedRenderBridge
@@ -49,14 +52,26 @@ internal data class BridgeCallContext(val bridge: Bridge, val resourceLoadId: St
 /**
  * Author: Doslin
  */
-class Bridge(
+class Bridge internal constructor(
     val options: BridgeOptions,
-    var parent: DiminaActivity,
+    internal var page: DiminaPage,
 ) {
+    constructor(options: BridgeOptions, parent: DiminaActivity) : this(options, parent.page)
+
+    /** The hosting Activity for both full-screen and embedded pages. */
+    val hostActivity: ComponentActivity get() = page.hostActivity
+
+    /** Original full-screen API. Use [hostActivity] for an embedded bridge. */
+    var parent: DiminaActivity
+        get() = checkNotNull(hostActivity as? DiminaActivity) { "Use hostActivity for an embedded page" }
+        set(value) { page = value.page }
+
     // Publish the page lifetime and its load ID together to the service and render threads.
     private sealed class State(val loadId: String? = null) {
         class Active(loadId: String? = null) : State(loadId) {
             @Volatile var failed = false
+            var ready = false
+            var viewport: EmbeddedViewport? = null
         }
         object Reloading : State()
         object Destroyed : State()
@@ -74,6 +89,25 @@ class Bridge(
     @Volatile
     private var state: State = State.Active()
     internal val resourceLoadId: String? get() = state.loadId
+
+    internal fun notifyViewport() {
+        val host = page.embedded ?: return
+        val size = page.viewport ?: return
+        val current = state as? State.Active ?: return
+        if (!current.ready || current.failed || !host.isActive(page) || page.getActiveBridge() !== this) return
+        val previous = current.viewport
+        current.viewport = size
+        // A new active page can have a different starting size (for example
+        // a detail page without a tab bar). Seed the app's baseline silently.
+        val windowCallback = host.windowCallback(options.appId, size)
+        if (previous == null || previous == size) return
+        val event = JSONObject().put("size", size.bounds())
+            .put("deviceOrientation", page.systemInfo().getString("deviceOrientation"))
+        windowCallback?.let { callback ->
+            options.jscore.postMessage(com.didi.dimina.common.ApiUtils.createCallbackMessage(callback, event))
+        }
+        options.jscore.postMessage("pageResize", JSONObject().put("bridgeId", id).put("size", event))
+    }
 
     private fun recordStartup(phase: String, loadId: String? = resourceLoadId, failure: String? = null) {
         RuntimeDiagnostics.launch(phase, options.appId, options.pathInfo.pagePath, id, loadId, failure)
@@ -116,7 +150,7 @@ class Bridge(
                             if (loadId == resourceLoadId) messagePublish(msg, sourceJson = json)
                         }
                     },
-                    touch = { msg -> parent.dispatchNativeComponentTouch(msg, this@Bridge) },
+                    touch = { msg -> page.dispatchNativeComponentTouch(msg, this@Bridge) },
                     resourceLoadId = { resourceLoadId })
                 (options.webview as? MiniProgramWebView)?.renderBridgeCleanup = dispose
                 renderBridgeCleanup = dispose
@@ -130,7 +164,7 @@ class Bridge(
                     ), DiminaRenderBridge.TAG)
                 options.webview.addJavascriptInterface(
                     DiminaNativeComponentBridge(
-                        touchHandler = { msg -> parent.dispatchNativeComponentTouch(msg, this@Bridge) }
+                        touchHandler = { msg -> page.dispatchNativeComponentTouch(msg, this@Bridge) }
                     ), DiminaNativeComponentBridge.TAG)
             }
         }
@@ -147,7 +181,7 @@ class Bridge(
     fun start(visible: Boolean? = null) {
         val currentResourceLoadId = synchronized(this) {
             val loadId = Utils.uuid()
-            state = State.Active(loadId)
+            state = State.Active(loadId).also { it.viewport = page.viewport }
             serviceResource = false
             renderResource = false
             pageVisibilityLedger.onStart(visible)
@@ -174,7 +208,7 @@ class Bridge(
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val jsFilePath = File(
-                    parent.filesDir,
+                    page.filesDir,
                     "jsapp/${options.appId}/${options.root}/logic.js"
                 ).absolutePath
 
@@ -349,9 +383,13 @@ class Bridge(
                 } else if (type == "domReady") {
                     if (current !is State.Active || current.failed || current !== state) return null
                     recordStartup("dom-ready")
-                    parent.runOnUiThread {
-                        if (state === current && !current.failed && parent.getActiveBridge() === this) {
-                            parent.onDomReady()
+                    page.runOnUiThread {
+                        if (state === current && !current.failed) {
+                            current.ready = true
+                            if (page.getActiveBridge() === this) {
+                                page.onDomReady()
+                                notifyViewport()
+                            }
                         }
                     }
                 }
@@ -454,8 +492,8 @@ class Bridge(
             .put("resourceLoadId", loadId)
             .put("pagePath", options.pathInfo.pagePath))
         forwardToService(failure.put("type", "resourceLoadFailed"))
-        parent.runOnUiThread {
-            if (state === current && parent.getActiveBridge() === this) parent.onPageLoadFailed()
+        page.runOnUiThread {
+            if (state === current && page.getActiveBridge() === this) page.onPageLoadFailed()
         }
     }
 
@@ -497,7 +535,7 @@ class Bridge(
         keepHandler: Boolean = false,
         reason: PageStateTeardown = PageStateTeardown.ROUTING,
     ) {
-        parent.clearNativeComponents(this)
+        page.clearNativeComponents(this)
         val wasResourceLoaded = isResourceLoaded()
         val pendingEventChannelId = synchronized(this) {
             state = if (keepHandler && reason == PageStateTeardown.ROUTING) State.Reloading else State.Destroyed
@@ -578,10 +616,10 @@ class Bridge(
             }
 
             // Use MiniApp to handle API invocation
-            return parent.runWithBridgeContext(this, invocationLoadId) {
+            return page.runWithBridgeContext(this, invocationLoadId) {
                 MiniApp.getInstance().invokeAPI(
                     appId = options.appId,
-                    context = parent,
+                    context = page,
                     apiName = apiName,
                     params = params,
                     extBridge = body.opt("extBridge") as? Boolean,

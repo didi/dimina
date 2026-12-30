@@ -69,7 +69,9 @@ export class DMPWorkerWrapper {
         this.terminateWorker();
         return;
       }
-      if (this.destroyed) return;
+      // QuickJS already writes debug logs to hilog. Their id is a log level
+      // and can coincide with a live card's WebView id.
+      if (this.destroyed || responseType === 'sendLogToContainer') return;
       if (responseType === 'diagnostic') {
         const event = e.data as DiagnosticWorkerEvent;
         const app = DMPAppManager.sharedInstance().getApp(this.appIndex);

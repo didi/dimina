@@ -1,0 +1,26 @@
+.container {
+  width: 100%;
+  height: 20rem;
+  padding: 1rem;
+  box-sizing: border-box;
+  background: #e6f1ff;
+  color: #14365e;
+}
+.title { font-size: 1rem; font-weight: bold; }
+.panel {
+  width: 100%;
+  height: 10rem;
+  margin-top: 0.5rem;
+  background: white;
+  border-radius: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-evenly;
+  align-items: center;
+}
+.actions {
+  color: #1257aa;
+  display: flex;
+  justify-content: space-around;
+  line-height: 2.75rem;
+}

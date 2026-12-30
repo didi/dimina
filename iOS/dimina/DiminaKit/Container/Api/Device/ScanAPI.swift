@@ -40,14 +40,7 @@ public class ScanAPI: DMPContainerApi {
                 return
             }
 
-            DispatchQueue.main.async {
-                guard let topVC = DMPUIManager.getCurrentWindow()?.rootViewController?.topMostViewController() else {
-                    let result = DMPMap()
-                    result.set("errMsg", "\(SCAN_CODE):fail cannot find view controller")
-                    DMPContainerApi.invokeFailure(callback: callback, param: result, errMsg: "cannot find view controller")
-                    return
-                }
-
+            InteractionAPI.present(env, onInactive: callback) { embedded in
                 let scanner = DMPScanCodeViewController(options: options)
                 scanner.modalPresentationStyle = .fullScreen
                 scanner.onSuccess = { result in
@@ -58,7 +51,15 @@ public class ScanAPI: DMPContainerApi {
                     result.set("errMsg", "\(SCAN_CODE):fail \(message)")
                     DMPContainerApi.invokeFailure(callback: callback, param: result, errMsg: message)
                 }
-                topVC.present(scanner, animated: true)
+                if let embedded {
+                    if embedded.currentPage?.presentEmbeddedPreview(scanner) != true {
+                        scanner.onFailure?("no active page or preview in progress")
+                    }
+                } else if let topVC = DMPUIManager.getCurrentWindow()?.rootViewController?.topMostViewController() {
+                    topVC.present(scanner, animated: true)
+                } else {
+                    scanner.onFailure?("cannot find view controller")
+                }
             }
         }
 
@@ -241,7 +242,8 @@ private final class DMPScanCodeViewController: UIViewController, AVCaptureMetada
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
-        stopSession()
+        if parent is DMPPageController { finishFailure("cancel") }
+        else { stopSession() }
     }
 
     private func setupCloseButton() {
@@ -328,30 +330,22 @@ private final class DMPScanCodeViewController: UIViewController, AVCaptureMetada
     }
 
     private func finishSuccess(_ result: DMPMap) {
-        guard !didFinish else { return }
-        didFinish = true
-        stopSession()
-        DispatchQueue.main.async {
-            let notify: () -> Void = {
-                self.onSuccess?(result)
-            }
-            if self.presentingViewController != nil {
-                self.dismiss(animated: true, completion: notify)
-            } else {
-                notify()
-            }
-        }
+        finish { self.onSuccess?(result) }
     }
 
     private func finishFailure(_ message: String) {
+        finish { self.onFailure?(message) }
+    }
+
+    private func finish(_ notify: @escaping () -> Void) {
         guard !didFinish else { return }
         didFinish = true
         stopSession()
         DispatchQueue.main.async {
-            let notify: () -> Void = {
-                self.onFailure?(message)
-            }
-            if self.presentingViewController != nil {
+            if let page = self.parent as? DMPPageController {
+                page.dismissEmbeddedPreview()
+                notify()
+            } else if self.presentingViewController != nil {
                 self.dismiss(animated: true, completion: notify)
             } else {
                 notify()

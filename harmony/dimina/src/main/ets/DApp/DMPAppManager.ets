@@ -4,6 +4,7 @@ import { common } from '@kit.AbilityKit'
 import { systemDateTime } from '@kit.BasicServicesKit'
 import { DMPAppConfig } from './config/DMPAppConfig'
 import { DMPApp } from './DMPApp'
+import { DMPEmbeddedHost } from '../Container/DMPEmbeddedHost'
 import { DMPLogger } from '../EventTrack/DMPLogger'
 import { Tags } from '../EventTrack/Tags'
 import { DMPContextUtils } from '../Utils/DMPContextUtils'
@@ -20,6 +21,14 @@ import { DMPPreference } from '../Utils/DMPPreference'
 import { DMPRuntimeDiagnostics } from '../EventTrack/DMPRuntimeDiagnostics'
 
 export type DMPMiniProgramBeforeDestructiveAction = () => Promise<void>
+
+enum DMPEmbeddedBackAction {
+  Root,
+  Page,
+  Preview,
+  Prompt,
+  Keyboard
+}
 
 class DMPResolvedMiniProgramConfig {
   appConfig: DMPAppConfig
@@ -60,7 +69,13 @@ export class DMPAppManager {
   appPools = new Map<number, DMPApp>();
   private appIndex = 0;
   private miniProgramPresentations = new DMPMiniProgramPresentationStack()
+  // Package operations and global teardown still exclude every stack. Navigation
+  // only serializes callers sharing a single presentation.
   private miniProgramOperationInProgress = false
+  private busyPresentations = new Set<DMPMiniProgramPresentationStack>()
+  private get hasActiveOperation(): boolean {
+    return this.miniProgramOperationInProgress || this.busyPresentations.size > 0
+  }
   // 宿主自己的前后台状态，由 DMPAppLifecycle 的 windowStage 事件维护。跨小程序恢复 opener
   // 时要看它，而不是看「谁在展示」——后者在宿主后台里同样会变。
   private hostVisible = true
@@ -68,9 +83,51 @@ export class DMPAppManager {
 
   isDestroyingAllMiniPrograms(): boolean { return this.destroyingAllMiniPrograms }
 
+  private takePresentation(stack: DMPMiniProgramPresentationStack, ordered: DMPApp[]): void {
+    while (stack.top()) {
+      const top = stack.top()!
+      const app = this.appPools.get(top.appIndex)
+      if (app) ordered.push(app)
+      stack.pop(top.appIndex)
+    }
+  }
+
+  // A single host may own an opener, one or more guests and retained apps.
+  // Removing its view cannot depend on the lifetime of a different stack.
+  closeEmbeddedHost(host: DMPEmbeddedHost, beforeClose?: DMPMiniProgramBeforeDestructiveAction): Promise<void> {
+    if (host.closing) return host.closing
+    host.disposed = true
+    const ordered: DMPApp[] = []
+    this.takePresentation(host.presentations, ordered)
+    this.appPools.forEach((app: DMPApp): void => {
+      if (app.embeddedHost === host && !ordered.includes(app)) ordered.push(app)
+    })
+    host.closing = this.closeApps(ordered, host.rootIndex, beforeClose).then((): void => {
+      const notify = host.onClose
+      host.onClose = undefined
+      host.onRootBack = undefined
+      notify?.()
+    })
+    return host.closing
+  }
+
+  private async closeApps(ordered: DMPApp[], rootIndex?: number,
+    beforeClose?: DMPMiniProgramBeforeDestructiveAction): Promise<void> {
+    let failure: Error | undefined
+    for (const app of ordered) {
+      try {
+        await app.closeDimina(app.appIndex === rootIndex ? beforeClose : undefined)
+      } catch (error) {
+        // Still attempt every owner; report incomplete cleanup to the host.
+        failure = failure ?? error as Error
+      }
+    }
+    if (failure) throw failure
+  }
+
   /** Destroy all live/retained instances. Packages and persistent user data are retained. */
   async destroyAllMiniPrograms(): Promise<void> {
-    if (this.miniProgramOperationInProgress) {
+    if (this.hasActiveOperation) {
       throw new Error('destroyAllMiniPrograms:fail another mini program operation is in progress')
     }
     this.miniProgramOperationInProgress = true
@@ -78,32 +135,22 @@ export class DMPAppManager {
     const apps = Array.from(this.appPools.values())
     // Follow actual presentation order, which need not match instance creation order.
     const ordered: DMPApp[] = []
-    while (this.miniProgramPresentations.top()) {
-      const top = this.miniProgramPresentations.top()!
-      const app = this.appPools.get(top.appIndex)
-      if (app) ordered.push(app)
-      this.miniProgramPresentations.pop(top.appIndex)
-    }
+    this.takePresentation(this.miniProgramPresentations, ordered)
+    apps.forEach((app: DMPApp): void => {
+      if (app.embeddedHost) this.takePresentation(app.embeddedHost.presentations, ordered)
+    })
     apps.forEach((app: DMPApp): void => { if (!ordered.includes(app)) ordered.push(app) })
     this.retentionRevision++
     if (this.retentionTimer !== -1) clearTimeout(this.retentionTimer)
     this.retentionTimer = -1
     this.retainedSince.clear()
     this.retentionPressure = false
-    let failure: Error | undefined
     try {
-      for (const app of ordered) {
-        try {
-          await app.closeDimina()
-        } catch (error) {
-          // Still attempt every owner; report incomplete cleanup to the host.
-          failure = failure ?? error as Error
-        }
-      }
-      if (failure) throw failure
+      await this.closeApps(ordered)
     } finally {
       this.destroyingAllMiniPrograms = false
-      this.endMiniProgramOperation()
+      this.miniProgramOperationInProgress = false
+      this.scheduleRetention()
     }
   }
   private memoryObserver: number = -1
@@ -161,7 +208,7 @@ export class DMPAppManager {
   async collectRetainedApps(): Promise<void> {
     if (this.retentionTimer !== -1) clearTimeout(this.retentionTimer)
     this.retentionTimer = -1
-    if (this.miniProgramOperationInProgress) return
+    if (this.hasActiveOperation) return
     const revision = this.retentionRevision
     const candidates: number[] = []
     this.retainedSince.forEach((_since: number, index: number): void => {
@@ -224,16 +271,77 @@ export class DMPAppManager {
     return this.appPools.get(appIndex);
   }
 
-  getPresentedApp(): DMPApp | undefined {
-    const top = this.miniProgramPresentations.top()
+  private presentations(app: DMPApp): DMPMiniProgramPresentationStack {
+    return app.embeddedHost?.presentations ?? this.miniProgramPresentations
+  }
+
+  getPresentedApps(): DMPApp[] {
+    return Array.from(this.appPools.values()).filter((app: DMPApp): boolean =>
+      this.getPresentedApp(app.embeddedHost) === app)
+  }
+
+  getPresentedApp(host?: DMPEmbeddedHost): DMPApp | undefined {
+    if (host?.disposed) return undefined
+    const top = (host?.presentations ?? this.miniProgramPresentations).top()
     return top ? this.appPools.get(top.appIndex) : undefined
   }
 
-  newAppWithConfig(appConfig: DMPAppConfig): DMPApp {
+  private embeddedBackAction(app: DMPApp): DMPEmbeddedBackAction {
+    // A native preview sits above its own page and any prompts on that page.
+    if (app.router.hasPreview(app.appIndex)) return DMPEmbeddedBackAction.Preview
+    const page = app.navigatorManager.getActivePageRecord()
+    if (page?.embeddedKeyboardVisible) return DMPEmbeddedBackAction.Keyboard
+    if (page?.embeddedSheet || page?.embeddedModal || page?.embeddedLocation) return DMPEmbeddedBackAction.Prompt
+    if (app.embeddedHost?.rootIndex !== app.appIndex || (app.navigatorManager.getCurNavigator()?.getPageCount() ?? 0) > 1) {
+      return DMPEmbeddedBackAction.Page
+    }
+    return DMPEmbeddedBackAction.Root
+  }
+
+  // ArkUI may send Back to the last nested Navigation on the page. Pick one
+  // visible destination before taking any action. Ties stay with the receiver.
+  dispatchEmbeddedBack(source?: DMPApp): boolean {
+    const host = source?.embeddedHost
+    if (!source || !host) return false
+    if (!source.isVisible || !host.visibleInHost || this.getPresentedApp(host) !== source) return true
+    let target = source
+    let action = this.embeddedBackAction(source)
+    for (const app of this.getPresentedApps()) {
+      const other = app.embeddedHost
+      if (!other || other === host || !other.visibleInHost || !app.isVisible || !host.sharesBackScope(other)) continue
+      const candidate = this.embeddedBackAction(app)
+      if (candidate > action) {
+        target = app
+        action = candidate
+      }
+    }
+    const owner = target.embeddedHost!
+    if (target.container.isNavigating || this.busyPresentations.has(owner.presentations)) return true
+    if (action === DMPEmbeddedBackAction.Keyboard) {
+      target.render.getController(target.currentWebViewId)?.hideFocusedKeyboard()
+    } else if (action === DMPEmbeddedBackAction.Prompt) {
+      target.navigatorManager.getActivePageRecord()?.consumeEmbeddedBack()
+    } else if (action === DMPEmbeddedBackAction.Preview) {
+      target.router.pop()
+    } else if (action === DMPEmbeddedBackAction.Root && owner.onRootBack) {
+      owner.onRootBack()
+    } else {
+      const nav = target.navigatorManager.getCurNavigator()
+      if (!nav || !nav.getPageCount()) return true
+      const back = nav.getPageCount() > 1 ? nav.pop() : target.closeMiniProgram()
+      back.catch((error: Error): void => DMPLogger.e(Tags.DMP_PAGE, error.message))
+    }
+    return true
+  }
+
+  newAppWithConfig(appConfig: DMPAppConfig, embeddedHost?: DMPEmbeddedHost): DMPApp {
+    if (embeddedHost?.disposed) throw new Error('embedded host is closed')
+    const existing = this.existApp(appConfig.appId)
+    if (existing && (embeddedHost || existing.embeddedHost)) throw new Error('mini program is already running')
     this.appIndex++;
-    let newApp = new DMPApp(appConfig, this.appIndex)
-    DMPAppManager.sharedInstance().appPools.set(this.appIndex, newApp)
-    this.miniProgramPresentations.ensureRoot(newApp.appIndex, newApp.appConfig.appId)
+    const newApp = new DMPApp(appConfig, this.appIndex, embeddedHost)
+    this.appPools.set(this.appIndex, newApp)
+    this.presentations(newApp).ensureRoot(newApp.appIndex, newApp.appConfig.appId)
     return newApp
   }
 
@@ -242,15 +350,12 @@ export class DMPAppManager {
     let exitApp: DMPApp | null = this.existApp(appConfig.appId)
     if (exitApp != null) {
       DMPLogger.i(Tags.LAUNCH, "appWithConfig return exist DMPApp")
+      if (exitApp.embeddedHost) throw new Error('mini program is already embedded')
       this.miniProgramPresentations.ensureRoot(exitApp.appIndex, exitApp.appConfig.appId)
       return exitApp
     }
     DMPLogger.i(Tags.LAUNCH, "appWithConfig create DMPApp")
-    this.appIndex++;
-    let newApp = new DMPApp(appConfig, this.appIndex)
-    DMPAppManager.sharedInstance().appPools.set(this.appIndex, newApp)
-    this.miniProgramPresentations.ensureRoot(newApp.appIndex, newApp.appConfig.appId)
-    return newApp
+    return this.newAppWithConfig(appConfig)
   }
 
   /**
@@ -259,6 +364,7 @@ export class DMPAppManager {
    * rebuilds every app-indexed runtime resource. Never replace a different active instance.
    */
   restoreExitedApp(app: DMPApp): void {
+    if (app.embeddedHost?.disposed) throw new Error('embedded host is closed')
     const appAtIndex = this.appPools.get(app.appIndex)
     if (appAtIndex === app) {
       return
@@ -271,7 +377,7 @@ export class DMPAppManager {
     if (appWithSameId) {
       throw new Error(`restoreExitedApp: appId ${app.appConfig.appId} is already active`)
     }
-    if (!this.miniProgramPresentations.ensureRoot(app.appIndex, app.appConfig.appId)) {
+    if (!this.presentations(app).ensureRoot(app.appIndex, app.appConfig.appId)) {
       throw new Error('restoreExitedApp: another mini program is currently presented')
     }
     this.appPools.set(app.appIndex, app)
@@ -303,8 +409,12 @@ export class DMPAppManager {
     }
     if (index !== null) {
       this.retainedSince.delete(index)
+      const app = this.appPools.get(index)
       this.appPools.delete(index)
-      this.miniProgramPresentations.removeApp(index)
+      if (app) {
+        this.presentations(app).removeApp(index)
+        app.embeddedHost?.appClosed(index)
+      }
     }
   }
 
@@ -346,7 +456,7 @@ export class DMPAppManager {
 
   async installMiniProgram(appId: string, packagePath: string): Promise<DMPMiniProgramVersionInfo> {
     const normalizedAppId = appId.trim()
-    if (this.miniProgramOperationInProgress) {
+    if (this.hasActiveOperation) {
       throw new Error('another mini program operation is in progress')
     }
     const manager = DMPRemoteUpdateManager.sharedInstance()
@@ -354,7 +464,7 @@ export class DMPAppManager {
     this.miniProgramOperationInProgress = true
     try {
       const app = this.existApp(normalizedAppId)
-      const openerIndex = app === null ? undefined : this.miniProgramPresentations.openerAppIndex(app.appIndex)
+      const openerIndex = app === null ? undefined : this.presentations(app).openerAppIndex(app.appIndex)
       const opener = openerIndex === undefined ? undefined : this.appPools.get(openerIndex)
       if (app !== null) {
         await app.closeDimina()
@@ -375,7 +485,7 @@ export class DMPAppManager {
    */
   async uninstallMiniProgram(appId: string, clearUserData: boolean = false): Promise<void> {
     const normalizedAppId = appId.trim()
-    if (this.miniProgramOperationInProgress) {
+    if (this.hasActiveOperation) {
       throw new Error('uninstallMiniProgram:fail another mini program operation is in progress')
     }
 
@@ -386,7 +496,7 @@ export class DMPAppManager {
       const app = this.existApp(normalizedAppId)
       const openerIndex = app === null
         ? undefined
-        : this.miniProgramPresentations.openerAppIndex(app.appIndex)
+        : this.presentations(app).openerAppIndex(app.appIndex)
       const opener = openerIndex === undefined ? undefined : this.appPools.get(openerIndex)
       if (app !== null) {
         await app.closeDimina()
@@ -431,8 +541,8 @@ export class DMPAppManager {
 
       // A presentation frame owns one DMPApp instance. Reusing or duplicating an app would both
       // interleave page records and collide in native managers that are keyed by appId.
-      targetApp = this.newAppWithConfig(resolvedConfig.appConfig)
-      if (!this.miniProgramPresentations.push(sourceApp.appIndex, targetApp.appIndex, targetAppId)) {
+      targetApp = this.newAppWithConfig(resolvedConfig.appConfig, sourceApp.embeddedHost)
+      if (!this.presentations(sourceApp).push(sourceApp.appIndex, targetApp.appIndex, targetAppId)) {
         throw new Error(`${apiName}:fail caller is not the presented mini program`)
       }
 
@@ -470,7 +580,7 @@ export class DMPAppManager {
       }
       throw error as Error
     } finally {
-      this.endMiniProgramOperation()
+      this.endMiniProgramOperation(sourceApp)
     }
   }
 
@@ -487,7 +597,7 @@ export class DMPAppManager {
       await currentApp.closeDimina(beforeClose)
       this.resumeOpener(opener, DMPScene.fromMiniProgramBack, referrerInfo)
     } finally {
-      this.endMiniProgramOperation()
+      this.endMiniProgramOperation(currentApp)
     }
   }
 
@@ -496,19 +606,19 @@ export class DMPAppManager {
     this.beginMiniProgramOperation(app, 'hideMiniProgram')
     try {
       if (app.container.isNavigating) throw new Error('hideMiniProgram: navigation in progress')
-      const openerIndex = this.miniProgramPresentations.openerAppIndex(app.appIndex)
+      const openerIndex = this.presentations(app).openerAppIndex(app.appIndex)
       const opener = openerIndex === undefined ? undefined : this.appPools.get(openerIndex)
       app.navigatorManager.hidePresentation((): void => app.notifyMiniProgramHide())
-      this.miniProgramPresentations.removeApp(app.appIndex)
+      this.presentations(app).removeApp(app.appIndex)
       if (opener) this.resumeOpener(opener, DMPScene.fromMiniProgramBack,
         new DMPMap({ appId: app.appConfig.appId }))
     } finally {
-      this.endMiniProgramOperation()
+      this.endMiniProgramOperation(app)
     }
   }
 
   resumeRetainedApp(app: DMPApp, config: DMPLaunchConfig): void {
-    if (!this.miniProgramPresentations.ensureRoot(app.appIndex, app.appConfig.appId)) {
+    if (!this.presentations(app).ensureRoot(app.appIndex, app.appConfig.appId)) {
       throw new Error('resumeMiniProgram: another mini program is presented')
     }
     // The next windowStage SHOWN also reads this config; do not restore an old opener/scene.
@@ -534,7 +644,7 @@ export class DMPAppManager {
     }
     this.beginMiniProgramOperation(currentApp, apiName)
     try {
-      const openerIndex = this.miniProgramPresentations.openerAppIndex(currentApp.appIndex)
+      const openerIndex = this.presentations(currentApp).openerAppIndex(currentApp.appIndex)
       const opener = openerIndex === undefined ? undefined : this.appPools.get(openerIndex)
       await currentApp.closeDimina(beforeClose)
       if (opener) {
@@ -543,7 +653,7 @@ export class DMPAppManager {
         }))
       }
     } finally {
-      this.endMiniProgramOperation()
+      this.endMiniProgramOperation(currentApp)
     }
   }
 
@@ -574,22 +684,24 @@ export class DMPAppManager {
         throw new Error(`${apiName}:fail restart launch failed`)
       }
     } finally {
-      this.endMiniProgramOperation()
+      this.endMiniProgramOperation(currentApp)
     }
   }
 
   private beginMiniProgramOperation(caller: DMPApp, apiName: string): void {
-    if (this.miniProgramOperationInProgress) {
+    if (caller.embeddedHost?.disposed) throw new Error(`${apiName}:fail embedded host is closed`)
+    const presentation = this.presentations(caller)
+    if (this.miniProgramOperationInProgress || this.busyPresentations.has(presentation)) {
       throw new Error(`${apiName}:fail another mini program operation is in progress`)
     }
-    if (!this.miniProgramPresentations.ensureRoot(caller.appIndex, caller.appConfig.appId)) {
+    if (!presentation.ensureRoot(caller.appIndex, caller.appConfig.appId)) {
       throw new Error(`${apiName}:fail caller is not the presented mini program`)
     }
-    this.miniProgramOperationInProgress = true
+    this.busyPresentations.add(presentation)
   }
 
-  private endMiniProgramOperation(): void {
-    this.miniProgramOperationInProgress = false
+  private endMiniProgramOperation(caller: DMPApp): void {
+    this.busyPresentations.delete(this.presentations(caller))
     this.scheduleRetention()
   }
 
@@ -610,6 +722,7 @@ export class DMPAppManager {
    * 前台时那条 show 就被去重掉，小程序再也收不到本次返回的 onShow。
    */
   private resumeOpener(opener: DMPApp, scene: DMPScene, referrerInfo?: DMPMap, hostEntry: boolean = false): void {
+    if (opener.embeddedHost?.disposed) return
     if (!hostEntry && scene === DMPScene.fromMiniProgramBack) opener.clearHostEntryOptions()
     if (this.hostVisible) {
       opener.notifyMiniProgramShow(scene, referrerInfo)
@@ -619,7 +732,7 @@ export class DMPAppManager {
   }
 
   private resolveOpener(currentApp: DMPApp, apiName: string): DMPApp {
-    const openerIndex = this.miniProgramPresentations.openerAppIndex(currentApp.appIndex)
+    const openerIndex = this.presentations(currentApp).openerAppIndex(currentApp.appIndex)
     if (openerIndex === undefined) {
       throw new Error(`${apiName}:fail no opener mini program`)
     }

@@ -208,32 +208,34 @@ export class DMPFileManager {
   }
 
 
-  async copyJSSDKAndUnZip(version: string) {
-    const jsSdkDir = this.getJSSdkDir()
-    const jsSdkVersionDir = this.getJSSdkVersionDir(version);
-    if (!fs.accessSync(jsSdkDir)) {
-      await fs.mkdir(jsSdkDir)
+  async copyJSSDKAndUnZip(version: string): Promise<void> {
+    const target = this.getJSSdkVersionDir(version)
+    // History cleanup only considers numeric directories. Never expose a
+    // half-extracted version, or change the active config before it is ready.
+    const staging = `${this.getJSSdkDir()}/.installing-${version}`
+    const archive = `${staging}/${DMPLocalJsSdkName}`
+    const config = `${staging}/config.json`
+    if (fs.accessSync(staging)) fs.rmdirSync(staging)
+    await fs.mkdir(staging, true)
+    try {
+      const context = DMPContextUtils.getUIAbilityContext()
+      DMPRawFileUtils.copyRawFileToSandBox(context, this.getLocalJSSdkConfigPath(), config)
+      DMPRawFileUtils.copyRawFileToSandBox(context, this.getLocalJSSdkZipPath(), archive)
+      if (!await DMPUnzipManager.unzipFileAtPathAsync(archive, staging) ||
+        !fs.accessSync(`${staging}/main/assets/service.js`) || !fs.accessSync(`${staging}/main/pageFrame.html`)) {
+        throw new Error('解压JSSdk底包失败')
+      }
+      if (this.readFileToJson(config)?.getNumber('versionCode') !== Number(version)) {
+        throw new Error('Bundled SDK version changed during installation')
+      }
+      fs.unlinkSync(archive)
+      fs.copyFileSync(config, `${staging}/.active.json`)
+      if (fs.accessSync(target)) fs.rmdirSync(target)
+      fs.renameSync(staging, target)
+      fs.moveFileSync(`${target}/.active.json`, this.getJSSDKConfigPath(), 0)
+    } finally {
+      if (fs.accessSync(staging)) fs.rmdirSync(staging)
     }
-    if (fs.accessSync(jsSdkVersionDir)) {
-      fs.rmdirSync(jsSdkVersionDir)
-    }
-    await fs.mkdir(jsSdkVersionDir)
-    const localJSSdkConfigPath = this.getLocalJSSdkConfigPath()
-    const localJSSdkZipPath = this.getLocalJSSdkZipPath()
-    const targetFileFullPath = jsSdkVersionDir + '/' + DMPLocalJsSdkName;
-    const targetConfigFullPath = jsSdkVersionDir + '/config.json';
-    DMPRawFileUtils.copyRawFileToSandBox(DMPContextUtils.getUIAbilityContext(), localJSSdkConfigPath,
-      targetConfigFullPath)
-    DMPRawFileUtils.copyRawFileToSandBox(DMPContextUtils.getUIAbilityContext(), localJSSdkZipPath, targetFileFullPath)
-    const result = await DMPUnzipManager.unzipFileAtPathAsync(targetFileFullPath, jsSdkVersionDir);
-    if (result) {
-      fs.unlinkSync(targetFileFullPath)
-      //写入配置
-      fs.copyFileSync(targetConfigFullPath, this.getJSSDKConfigPath())
-    } else {
-      throw Error("解压JSSdk底包失败")
-    }
-
   }
 
   public static sharedInstance(): DMPFileManager {

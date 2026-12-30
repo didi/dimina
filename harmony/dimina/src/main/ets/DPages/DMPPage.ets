@@ -72,10 +72,10 @@ export struct DMPPage {
       }
     }
     .hideTitleBar(true)
-    .expandSafeArea([SafeAreaType.KEYBOARD])
+    .expandSafeArea(this.app?.embeddedHost ? [] : [SafeAreaType.KEYBOARD])
     .onShown(() => {
       const active = this.isTabBarContainer ? this.app?.navigatorManager.getActivePageRecord() : this.pageRecord
-      if (!active) return
+      if (!active || this.app?.embeddedHost) return
       DMPWindowUtil.statusBar.showPage(this.statusBarOwner, DMPApp.getWindowStage(), active)
       DMPWindowUtil.setWindowBarDarkMode(getContext(this), active.pageStyle?.isStatusBarDarkMode() ?? false)
     })
@@ -83,13 +83,13 @@ export struct DMPPage {
       DMPWindowUtil.statusBar.hidePage(this.statusBarOwner)
     })
     .onBackPressed(() => {
+      if (DMPAppManager.sharedInstance().dispatchEmbeddedBack(this.app)) return true
       // 如果页面还没有 onready 添加事件拦截
       if (DMPAppManager.sharedInstance().getApp(this.appIndex)?.container.isNavigating) {
         return true
       }
 
-      const navigator: DMPNavigatorDelegate | undefined =
-        DMPAppManager.sharedInstance().getApp(this.appIndex)?.navigatorManager.getCurNavigator()
+      const navigator: DMPNavigatorDelegate | undefined = this.app?.navigatorManager.getCurNavigator()
       if (navigator?.getPageCount() === 1) {
         const exit = this.pageRecord.resourceLoadFailed ? this.app?.closeMiniProgram() : this.app?.hideMiniProgram()
         exit?.catch((error: Error) => {

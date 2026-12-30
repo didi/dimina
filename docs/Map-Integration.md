@@ -49,6 +49,8 @@ import com.didi.dimina.map.amap.AMapProvider
 MapProviders.register("amap", AMapProvider(apiKey) { privacyConsentGranted })
 ```
 
+使用[嵌入式容器](./MiniProgram-Integration.md#嵌入原生页面)时，请同步升级核心 SDK 和高德适配器。自定义 provider 可实现 `createEmbedded` 和 `chooseLocationEmbedded`，通过 `EmbeddedMapHost` 获取页面生命周期、容器、定位授权和包内图片。旧 provider 默认沿用原有接口，收到的 Activity 由宿主提供，不能假定为 `DiminaActivity`。
+
 `apiKey` 与 `privacyConsentGranted` 由宿主提供。适配器确认同意后才调用高德隐私初始化和创建地图。模块使用 Maven `com.amap.api:3dmap-location-search:11.2.100_loc11.2.100_sea9.8.1`；不要再同时引入另一个版本的高德地图/定位聚合包。
 
 地图展示只需网络权限；定位另需在宿主 manifest 声明：

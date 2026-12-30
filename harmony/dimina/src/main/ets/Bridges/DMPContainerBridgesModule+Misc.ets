@@ -11,7 +11,9 @@ export class DMPContainerBridgesModuleMisc extends DMPContainerBridgesModule {
   }
 
   hideKeyboard(data: DMPMap, callback: DMPBridgeCallback){
-    inputMethod.getController().stopInputSession();
+    if (!this.app.embeddedHost || this.app.render.getController(this.app.currentWebViewId)?.webContainer?.hasWebFocus) {
+      inputMethod.getController().stopInputSession()
+    }
     this.invokeSuccessCallback(callback, null)
   }
 

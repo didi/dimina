@@ -24,7 +24,7 @@ export class DMPContainerBridgesModuleNavigationBar extends DMPContainerBridgesM
       return
     }
     try {
-      await DMPWindowUtil.statusBar.setVisible(page, method === 'miniapp.showStatusBar')
+      if (!this.app.embeddedHost) await DMPWindowUtil.statusBar.setVisible(page, method === 'miniapp.showStatusBar')
     } catch (error) {
       this.invokeFailureCallback(callback, null, method + ':fail ' + (error as Error).message)
       return

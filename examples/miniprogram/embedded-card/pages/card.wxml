@@ -1,0 +1,15 @@
+<page-meta root-font-size="16px" />
+<view class="container">
+  <view class="title">卡片面板</view>
+  <view class="panel" bindtap="increment">
+    <view>启动尺寸　{{initial}}</view>
+    <view>当前尺寸　{{current}}</view>
+    <view>窗口变化　{{events}} 次</view>
+    <view>点击面板　{{taps}} 次</view>
+  </view>
+  <view class="actions">
+    <view bindtap="detail">详情</view>
+    <view bindtap="modal">弹窗</view>
+    <view bindtap="sheet">菜单</view>
+  </view>
+</view>

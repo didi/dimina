@@ -18,9 +18,8 @@ import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.SyncResult
 import com.didi.dimina.common.ApiUtils
-import com.didi.dimina.common.Utils
 import com.didi.dimina.engine.qjs.JSValue
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -46,7 +45,7 @@ class SystemApi : BaseApiHandler() {
     )
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -61,13 +60,13 @@ class SystemApi : BaseApiHandler() {
             }
 
             GET_WINDOW_INFO -> {
-                SyncResult(JSValue.createObject(Utils.getMiniProgramSystemInfo(activity).toString()))
+                SyncResult(JSValue.createObject(activity.systemInfo().toString()))
             }
 
             GET_SYSTEM_SETTING -> {
                 SyncResult(JSValue.createObject(JSONObject().apply {
                     // 蓝牙开关状态
-                    put("bluetoothEnabled", getBluetoothStatus(activity))
+                    put("bluetoothEnabled", getBluetoothStatus(activity.hostActivity))
 
                     // 地理位置开关状态
                     val locationManager =
@@ -100,29 +99,25 @@ class SystemApi : BaseApiHandler() {
             }
 
             GET_SYSTEM_INFO_SYNC -> {
-                SyncResult(JSValue.createObject(getSystemInfo(activity).toString()))
+                SyncResult(JSValue.createObject(activity.systemInfo().toString()))
             }
 
             GET_SYSTEM_INFO_ASYNC -> {
                 // Implementation of system info getter
-                AsyncResult(getSystemInfo(activity).apply {
+                AsyncResult(activity.systemInfo().apply {
                     put("errMsg", "$GET_SYSTEM_INFO_ASYNC:ok")
                 })
             }
 
             GET_SYSTEM_INFO -> {
                 // 特殊情况：异步的调用格式，但是是同步返回
-                val result = getSystemInfo(activity)
+                val result = activity.systemInfo()
                 ApiUtils.invokeSuccess(params, result, responseCallback)
                 SyncResult(JSValue.createObject(result.toString()))
             }
 
             else -> super.handleAction(activity, appId, apiName, params, responseCallback)
         }
-    }
-
-    private fun getSystemInfo(currentActivity: Activity): JSONObject {
-        return Utils.getMiniProgramSystemInfo(currentActivity)
     }
 
     private fun getBluetoothStatus(activity: Activity): Boolean {

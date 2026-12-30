@@ -23,6 +23,7 @@ export class DMPPageLifecycle implements DMPPageLifecycleLike {
   }
 
   onShow(webviewId: number) {
+    if (this.app.embeddedHost) this.app.container.refreshEmbeddedPage(webviewId)
     DMPLogger.i(Tags.ON_PAGE_SHOW, `webviewId:${webviewId}`)
     const msg: DMPMap = new DMPMap({
       type: 'pageShow',
@@ -37,6 +38,9 @@ export class DMPPageLifecycle implements DMPPageLifecycleLike {
     DMPLogger.i(Tags.ON_PAGE_HIDE, `webviewId:${webviewId}`)
     if (webviewId <= 0) {
       return;
+    }
+    if (this.app.embeddedHost) {
+      this.app.render.getController(webviewId)?.cancelFocusedKeyboard()
     }
 
     const msg: DMPMap = new DMPMap({

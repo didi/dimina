@@ -77,27 +77,35 @@ export class DMPContainerBridgesModuleLocation extends DMPContainerBridgesModule
       this.fail(callback, api, 'no active page')
       return
     }
-    if (DMPContainerBridgesModuleLocation.active) {
+    const embedded = this.app.embeddedHost
+    if (this.picker || (!embedded && DMPContainerBridgesModuleLocation.active)) {
       this.fail(callback, api, api === 'chooseLocation' ? 'location picker is already open' : 'location dialog is already open')
       return
     }
 
     const pageId = webViewId && webViewId > 0 ? webViewId : this.app.navigatorManager.getActivePageRecord()?.webViewId
+    const page = embedded && pageId ? this.app.navigatorManager.getPageRecordById(pageId) : undefined
+    if (embedded && (!page || pageId !== this.app.currentWebViewId || embedded.disposed)) {
+      this.fail(callback, api, 'no active page')
+      return
+    }
     const webContainer = pageId ? this.app.render.getController(pageId)?.webContainer : undefined
     try {
-      const context = DMPApp.getWindowStage().getMainWindowSync().getUIContext()
+      const context = page ? undefined : DMPApp.getWindowStage().getMainWindowSync().getUIContext()
       const picker = new DMPChooseLocation(context, initial, (selection, error) => {
         if (selection) this.succeed(callback, api, selection)
         else this.fail(callback, api, error ?? 'cancel')
       }, () => {
         this.picker = undefined
         this.pageId = undefined
-        DMPContainerBridgesModuleLocation.active = undefined
+        if (page) page.embeddedLocation = undefined
+        else DMPContainerBridgesModuleLocation.active = undefined
         webContainer?.setModalInteractionBlocked(false)
       }, api === 'openLocation')
       this.picker = picker
       this.pageId = pageId
-      DMPContainerBridgesModuleLocation.active = picker
+      if (page) page.embeddedLocation = picker
+      else DMPContainerBridgesModuleLocation.active = picker
       webContainer?.setModalInteractionBlocked(true)
       picker.open()
     } catch (error) {

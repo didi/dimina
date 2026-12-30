@@ -1,6 +1,9 @@
 package com.didi.dimina
 
 import android.app.Activity
+import android.view.ViewGroup
+import androidx.activity.ComponentActivity
+import com.didi.dimina.ui.container.EmbeddedMiniProgram
 import android.content.Context
 import android.graphics.Color
 import androidx.annotation.ColorInt
@@ -199,6 +202,19 @@ class Dimina private constructor(context: Context) {
         val miniApp = MiniApp.getInstance()
         miniApp.openApp(context, miniProgram)
     }
+
+    /**
+     * Add one independent mini-program stack below [container]. The parent owns
+     * placement and size. Close the handle when removing the native region.
+     */
+    @MainThread
+    @JvmOverloads
+    fun launchEmbedded(
+        activity: ComponentActivity,
+        container: ViewGroup,
+        miniProgram: MiniProgram,
+        onClose: () -> Unit = {},
+    ): EmbeddedMiniProgram = EmbeddedMiniProgram(activity, container, onClose).also { it.mount(miniProgram) }
 
     /** Starts a local diagnostics capture or clears the current capture when disabled. */
     @JvmOverloads

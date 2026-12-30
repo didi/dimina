@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import UIKit
 
 public class DMPApp {
     private var appId: String
@@ -72,6 +73,29 @@ public class DMPApp {
     @MainActor
     public func launch(launchConfig: DMPLaunchConfig) async {
         _ = await performLaunch(launchConfig: launchConfig)
+    }
+
+    /// Launch inside an already laid-out host view. Close with closeMiniProgram()
+    /// before removing the host. A running app cannot be moved between hosts.
+    @MainActor
+    @discardableResult
+    public func launchEmbedded(in container: UIView, parent: UIViewController,
+                               launchConfig: DMPLaunchConfig = DMPLaunchConfig()) async -> Bool {
+        parent.view.layoutIfNeeded()
+        guard !container.bounds.isEmpty, container.isDescendant(of: parent.view),
+              !isLaunching, service == nil, let navigator,
+              navigator.navigationController == nil, !navigator.isRetainedInBackground,
+              !container.subviews.contains(where: { $0.next is DMPEmbeddedNavigationController })
+        else { return false }
+        let navigation = DMPEmbeddedNavigationController()
+        navigation.mount(in: container, parent: parent)
+        navigator.setup(navigationController: navigation)
+        guard await performLaunch(launchConfig: launchConfig) else {
+            navigator.detachEmbeddedController()
+            destroy()
+            return false
+        }
+        return true
     }
 
     /// Same cold-launch path as `launch`, but reports whether the runtime was
@@ -340,7 +364,8 @@ public class DMPApp {
         newLaunchConfig.appEntryPath = resolvedEntryPath(for: launchConfig)
         currentLaunchConfig = newLaunchConfig
         guard let navigator else { return false }
-        return await navigator.launch(to: newLaunchConfig.appEntryPath ?? "", query: newLaunchConfig.query)
+        return await navigator.launch(to: newLaunchConfig.appEntryPath ?? "", query: newLaunchConfig.query,
+                                      animated: !navigator.isEmbedded)
     }
 
     private func resolvedEntryPath(for launchConfig: DMPLaunchConfig) -> String {
@@ -730,7 +755,12 @@ public class DMPApp {
     /// Close the owned pages, deliver hide callbacks, then destroy this instance and restore its opener.
     @MainActor
     public func closeMiniProgram() async throws {
-        try await DMPAppManager.sharedInstance().exitMiniProgram(self, onAccepted: {})
+        let manager = DMPAppManager.sharedInstance()
+        if let card = navigator?.ownedEmbeddedNavigation {
+            try await manager.closeEmbeddedCard(self, in: card)
+        } else {
+            try await manager.exitMiniProgram(self, onAccepted: {})
+        }
     }
 
     @MainActor
@@ -740,7 +770,9 @@ public class DMPApp {
         }
         isDestroyed = true
         DMPAppManager.sharedInstance().retentionVisibility(self, visible: true)
+        DMPAppManager.sharedInstance().destroyEmbeddedGuests(of: self)
         navigator?.destroyRetainedPages()
+        navigator?.detachEmbeddedController()
         DMPLogger.debug("app destroy")
         BluetoothAPIManager.shared.clearApp(appId)
         clearLocationSession()

@@ -16,7 +16,8 @@ import com.didi.dimina.common.LogUtils
 import com.didi.dimina.common.PathUtils
 import com.didi.dimina.common.Utils
 import com.didi.dimina.common.MediaFileUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
+import com.didi.dimina.ui.container.EmbeddedMediaPreview
 import com.didi.dimina.ui.container.ImagePreviewActivity
 import com.didi.dimina.ui.container.MediaPreviewActivity
 import com.didi.dimina.ui.view.MediaType
@@ -39,6 +40,28 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** Both the preview menu and saveImageToPhotosAlbum must keep feedback in the calling card. */
+internal fun DiminaPage.saveImageInCard(source: String, complete: (Boolean) -> Unit = {}) {
+    val caller = currentBridgeCallContext
+    lifecycleScope.launch {
+        val origin = caller?.bridge ?: getActiveBridge()
+        val loadId = caller?.resourceLoadId ?: origin?.resourceLoadId
+        val saved = try {
+            Utils.writeImageToGallery(applicationContext, source)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            false
+        }
+        if (embedded?.isActive(this@saveImageInCard) == true && getActiveBridge() === origin &&
+            origin?.resourceLoadId == loadId) {
+            val toast = JSONObject().put("title", if (saved) "图片已保存" else "保存失败").put("icon", "none")
+            embeddedInteractions?.handleAction(this@saveImageInCard, miniProgram.appId, "showToast", toast) {}
+        }
+        complete(saved)
+    }
+}
 
 /**
  * canvasToTempFilePath hands the same result to success/fail and to complete: mini programs read
@@ -259,7 +282,7 @@ class ImageApi : BaseApiHandler() {
         val SAFE_APP_ID = Regex("^[A-Za-z0-9._-]+$")
         val STRICT_BASE64 = Regex("^[A-Za-z0-9+/]*={0,2}$")
 
-        // 每个页面是自己的 DiminaActivity（navigateTo 走 startActivity），而 QuickJS 按 appId 共享。
+        // 每个页面是自己的 DiminaPage（navigateTo 走 startActivity），而 QuickJS 按 appId 共享。
         // 绑 activity.lifecycleScope 的话，用户在写盘途中返回上一页就会取消协程，success/fail/complete
         // 一个都不发，等 complete 的小程序永远挂住。写盘的真正归属是 JS 引擎而不是页面，所以用独立
         // scope；引擎已销毁时迟到的回调由 JsCore.postMessage 丢弃。
@@ -286,7 +309,7 @@ class ImageApi : BaseApiHandler() {
         )
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -298,7 +321,18 @@ class ImageApi : BaseApiHandler() {
             SAVE_IMAGE_TO_PHOTOS_ALBUM -> {
                 val filePath = params.optString("filePath")
                 if (PathUtils.isLegalPath(filePath)) {
-                    Utils.saveImageToGallery(activity, PathUtils.pathToReal(activity, filePath, appId))
+                    val source = PathUtils.pathToReal(activity, filePath, appId)
+                    if (activity.embedded != null) {
+                        activity.saveImageInCard(source) { saved ->
+                            val status = if (saved) "ok" else "fail save image failed"
+                            val result = JSONObject().put("errMsg", "$apiName:$status")
+                            if (saved) ApiUtils.invokeSuccess(params, result, responseCallback)
+                            else ApiUtils.invokeFail(params, result, responseCallback)
+                            ApiUtils.invokeComplete(params, responseCallback, result)
+                        }
+                        return NoneResult()
+                    }
+                    Utils.saveImageToGallery(activity, source)
                     AsyncResult(JSONObject().apply {
                         put("errMsg", "$SAVE_IMAGE_TO_PHOTOS_ALBUM:ok")
                     })
@@ -323,6 +357,10 @@ class ImageApi : BaseApiHandler() {
                         })
                     }
                     val showMenu = params.optBoolean("showmenu", true) // 是否显示长按菜单
+                    if (activity.embedded != null) {
+                        return previewInCard(activity, apiName, params, responseCallback,
+                            EmbeddedMediaPreview.Images(urlList, currentIndex, showMenu))
+                    }
                     ImagePreviewActivity.launch(activity, urlList, urlList[currentIndex], showMenu)
                     AsyncResult(JSONObject().apply {
                         put("errMsg", "$PREVIEW_IMAGE:ok")
@@ -359,7 +397,12 @@ class ImageApi : BaseApiHandler() {
                         put("errMsg", "$PREVIEW_MEDIA:fail invalid sources")
                     }, completeCarriesResult = true)
                 }
-                MediaPreviewActivity.launch(activity, items, params.optInt("current", 0))
+                val current = params.optInt("current", 0).coerceIn(items.indices)
+                if (activity.embedded != null) {
+                    return previewInCard(activity, apiName, params, responseCallback,
+                        EmbeddedMediaPreview.Media(items, current))
+                }
+                MediaPreviewActivity.launch(activity, items, current)
                 AsyncResult(JSONObject().apply {
                     put("errMsg", "$PREVIEW_MEDIA:ok")
                 }, completeCarriesResult = true)
@@ -393,6 +436,7 @@ class ImageApi : BaseApiHandler() {
 
             CHOOSE_IMAGE -> {
                 val count = params.optInt("count", 9)  // 获取图片数量，默认9张
+                if (count <= 0) return invalidMediaSelection(apiName, "count")
                 val sizeType = params.optJSONArray("sizeType") ?: JSONArray().apply {
                     put("original")
                     put("compressed")
@@ -409,17 +453,16 @@ class ImageApi : BaseApiHandler() {
                 val allowCamera =
                     (0 until sourceType.length()).any { sourceType.getString(it) == "camera" }
 
-                if (!allowAlbum && !allowCamera) {
-                    return AsyncResult(JSONObject().apply {
-                        put("errMsg", "$CHOOSE_IMAGE:fail invalid sourceType")
-                    })
-                }
+                if (!allowAlbum && !allowCamera) return invalidMediaSelection(apiName, "sourceType")
                 activity.handleChooseMedia(
                     type = MediaType.IMAGE,
                     count = count,
                     allowAlbum = allowAlbum,
                     allowCamera = allowCamera
                 ) { imagePaths ->
+                    if (activity.embedded != null && imagePaths.isEmpty()) {
+                        return@handleChooseMedia cancelMediaSelection(apiName, params, responseCallback)
+                    }
                     val tempFilePaths = JSONArray()
                     val tempFiles = JSONArray()
 
@@ -437,7 +480,7 @@ class ImageApi : BaseApiHandler() {
                         put("tempFiles", tempFiles)
                     }
                     ApiUtils.invokeSuccess(params, result, responseCallback)
-                    ApiUtils.invokeComplete(params, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, result)
                 }
                 NoneResult()
             }
@@ -449,8 +492,34 @@ class ImageApi : BaseApiHandler() {
         }
     }
 
+    private fun previewInCard(
+        page: DiminaPage,
+        apiName: String,
+        params: JSONObject,
+        responseCallback: (String) -> Unit,
+        preview: EmbeddedMediaPreview,
+    ): APIResult {
+        val caller = page.currentBridgeCallContext
+        page.cancelActiveWebViewTouch()
+        page.runOnUiThread {
+            // A redirect or tab switch can reuse a page while this call is queued.
+            val live = !page.isDestroyed && !page.isFinishing && page.embedded?.isActive(page) == true &&
+                (caller == null || (caller.bridge === page.getActiveBridge() &&
+                    caller.resourceLoadId == caller.bridge.resourceLoadId))
+            val result = JSONObject()
+            if (live) {
+                page.embeddedPreview.value = preview
+                ApiUtils.invokeSuccess(params, result.put("errMsg", "$apiName:ok"), responseCallback)
+            } else {
+                ApiUtils.invokeFail(params, result.put("errMsg", "$apiName:fail page is not active"), responseCallback)
+            }
+            ApiUtils.invokeComplete(params, responseCallback, result)
+        }
+        return NoneResult()
+    }
+
     private fun getImageInfo(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,
@@ -506,7 +575,7 @@ class ImageApi : BaseApiHandler() {
         return NoneResult()
     }
 
-    private fun resolvePreviewPath(activity: DiminaActivity, appId: String, source: String): String {
+    private fun resolvePreviewPath(activity: DiminaPage, appId: String, source: String): String {
         if (source.isBlank() || source.startsWith("http://") || source.startsWith("https://")) return source
         if (PathUtils.isLegalPath(source)) return PathUtils.pathToReal(activity, source, appId)
         val packageRoot = File(activity.filesDir, "jsapp/$appId").canonicalFile
@@ -519,7 +588,7 @@ class ImageApi : BaseApiHandler() {
     }
 
     private fun chooseMessageFile(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,
@@ -649,7 +718,7 @@ class ImageApi : BaseApiHandler() {
         val timeSeconds: Long,
     )
 
-    private fun queryMessageFileMetadata(activity: DiminaActivity, uri: android.net.Uri): MessageFileMetadata {
+    private fun queryMessageFileMetadata(activity: DiminaPage, uri: android.net.Uri): MessageFileMetadata {
         var name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
         var lastModifiedMillis = 0L
         activity.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
@@ -699,7 +768,7 @@ class ImageApi : BaseApiHandler() {
 
 
     private fun saveCanvasTempFile(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,

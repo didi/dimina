@@ -15,7 +15,7 @@ import { DMPPageRecord } from '../Navigator/DMPPageRecord'
 import { DMPMap } from '../Utils/DMPMap'
 import { systemDateTime } from '@kit.BasicServicesKit'
 import { DMPContextUtils } from '../Utils/DMPContextUtils'
-import { DMP_KEYBOARD_FOCUS_SCRIPT } from './DMPKeyboardFocus'
+import { DMP_KEYBOARD_FOCUS_SCRIPT, embeddedKeyboardFocusScript } from './DMPKeyboardFocus'
 
 
 @Component
@@ -73,6 +73,7 @@ export struct DMPWebComponent {
       this.modalInteractionBlockCount = Math.max(0, this.modalInteractionBlockCount - 1)
     }
     this.modalInteractionBlocked = this.modalInteractionBlockCount > 0
+    if (blocked && this.controller.app.embeddedHost) this.controller.cancelFocusedKeyboard()
   }
 
   @Builder
@@ -105,7 +106,8 @@ export struct DMPWebComponent {
         .domStorageAccess(true)
         .geolocationAccess(true)
         .javaScriptOnDocumentStart([
-          { script: DMP_KEYBOARD_FOCUS_SCRIPT, scriptRules: ['*'] },
+          { script: this.controller.app.embeddedHost ? embeddedKeyboardFocusScript(this.webViewId) :
+            DMP_KEYBOARD_FOCUS_SCRIPT, scriptRules: ['*'] },
           { script: `if (window === window.top) window.__diminaLocalMediaUrl = '${LOCAL_MEDIA_URL}';`,
             scriptRules: ['*'] }
         ])
@@ -182,7 +184,11 @@ export struct DMPWebComponent {
             }
           })
         })
-        .expandSafeArea([SafeAreaType.KEYBOARD])
+        // The card moves its content by the measured overlap. A second ArkWeb
+        // resize would reflow vh elements even with adjust-position disabled.
+        .keyboardAvoidMode(this.controller.app.embeddedHost ?
+          WebKeyboardAvoidMode.OVERLAYS_CONTENT : WebKeyboardAvoidMode.RESIZE_CONTENT)
+        .expandSafeArea(this.controller.app.embeddedHost ? [] : [SafeAreaType.KEYBOARD])
 
     }
     .enabled(!this.modalInteractionBlocked)

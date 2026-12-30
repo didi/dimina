@@ -15,7 +15,7 @@ public enum ToastType {
     case none
 }
 
-/// ToastManager is a singleton class that handles showing and hiding toast messages
+/// ToastManager handles showing and hiding toast messages
 public class ToastManager {
     
     // MARK: - Singleton
@@ -26,7 +26,8 @@ public class ToastManager {
     // MARK: - Properties
     
     /// Dedicated window for toast messages
-    private var toastWindow: UIWindow?
+    private var toastWindow: UIView?
+    private let target: DMPOverlayTarget
     
     /// Toast container view
     private var containerView: UIView?
@@ -35,8 +36,9 @@ public class ToastManager {
     private var dismissWorkItem: DispatchWorkItem?
     private var presentationGeneration: UInt64 = 0
     
-    /// Private initializer to enforce singleton pattern
-    private init() {}
+    init(target: DMPOverlayTarget = DMPOverlayTarget()) {
+        self.target = target
+    }
     
     // MARK: - Public Methods
     
@@ -48,7 +50,7 @@ public class ToastManager {
     ///   - mask: Whether to show a mask behind the toast (default: false)
     public func showToast(title: String, type: ToastType = .success, duration: Int = 1500, mask: Bool = false) {
         // Ensure UI updates happen on the main thread
-        DispatchQueue.main.async { [weak self] in
+        target.perform { [weak self] in
             guard let self = self else { return }
             
             // Cancel any previous dismiss work
@@ -61,7 +63,10 @@ public class ToastManager {
             let generation = self.presentationGeneration
             self.toastWindow?.layer.removeAllAnimations()
             if self.toastWindow == nil { self.createToastWindow() }
-            self.toastWindow?.rootViewController?.view.subviews.forEach { $0.removeFromSuperview() }
+            if let overlay = self.toastWindow {
+                self.target.content(of: overlay).subviews.forEach { $0.removeFromSuperview() }
+                overlay.isUserInteractionEnabled = self.target.embedded && mask
+            }
             self.containerView = nil
             
             // Create toast content
@@ -91,9 +96,19 @@ public class ToastManager {
     
     /// Hide the currently displayed toast
     public func hideToast() {
-        DispatchQueue.main.async { [weak self] in
+        target.perform { [weak self] in
             self?.hideToastOnMainThread()
         }
+    }
+
+    func clearEmbedded() {
+        guard target.embedded else { return }
+        presentationGeneration &+= 1
+        dismissWorkItem?.cancel()
+        dismissWorkItem = nil
+        toastWindow?.removeFromSuperview()
+        toastWindow = nil
+        containerView = nil
     }
 
     private func hideToastOnMainThread() {
@@ -108,6 +123,7 @@ public class ToastManager {
             guard let self, self.presentationGeneration == generation,
                   self.toastWindow === window else { return }
             window.isHidden = true
+            if self.target.embedded { window.removeFromSuperview() }
             self.toastWindow = nil
             self.containerView = nil
         }
@@ -117,37 +133,20 @@ public class ToastManager {
     
     /// Create a dedicated window for the toast
     private func createToastWindow() {
-        // Create a new window
-        if #available(iOS 13.0, *) {
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                let window = UIWindow(windowScene: windowScene)
-                window.windowLevel = .alert + 1 // Above alerts
-                window.backgroundColor = .clear
-                window.isUserInteractionEnabled = false // Pass through touches
-                self.toastWindow = window
-            }
-        } else {
-            let window = UIWindow(frame: UIScreen.main.bounds)
-            window.windowLevel = .alert + 1 // Above alerts
-            window.backgroundColor = .clear
-            window.isUserInteractionEnabled = false // Pass through touches
-            self.toastWindow = window
-        }
-        
-        // Set up the root view controller (required for window)
-        let viewController = UIViewController()
-        viewController.view.backgroundColor = .clear
-        self.toastWindow?.rootViewController = viewController
-        self.toastWindow?.alpha = 0
+        if target.embedded { toastWindow?.removeFromSuperview() }
+        toastWindow = target.makeView()
+        toastWindow?.alpha = 0
     }
     
     /// Create the toast content
     private func createToastContent(title: String, type: ToastType, mask: Bool) {
-        guard let window = self.toastWindow, let rootView = window.rootViewController?.view else { return }
+        guard let window = self.toastWindow else { return }
+        let rootView = target.content(of: window)
         
         // Add mask if needed
         if mask {
             let maskView = UIView(frame: rootView.bounds)
+            maskView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
             maskView.backgroundColor = UIColor.black.withAlphaComponent(0.3)
             rootView.addSubview(maskView)
         }

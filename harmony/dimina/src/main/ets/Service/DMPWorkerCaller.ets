@@ -8,16 +8,10 @@ export class DMPWorkerCaller {
     // DMPLogger.d(Tags.JS_ENGINE, `fromService 2 ${type} ${JSON.stringify(body)} ${target}`);
     const result = DMPChannelProxyNext.messageHandlerWithAppIndex(type, DMPMap.createFromObject(body), target, appIndex);
 
-    // DMPMap 这个类型不要于线程之间传递，会导致意料之外的错误
-    if (result instanceof DMPMap) {
-      // DMPLogger.d(Tags.JS_ENGINE, `caller 1 ${result.toStr()}`);
-      return result.toJSON();
-    } else if (typeof result === "object" && result !== null) {
-      // DMPLogger.d(Tags.JS_ENGINE, `caller 2 ${JSON.stringify(result)}`);
-    } else {
-      // DMPLogger.d(Tags.JS_ENGINE, `caller 3 ${result}`);
-    }
-    return result;
+    // Worker RPC is synchronous. Async native APIs deliver their result via
+    // triggerCallback. A Promise cannot be cloned for the immediate reply.
+    if (result instanceof Promise) return new Object();
+    return result instanceof DMPMap ? result.toJSON() : result;
   }
 
   public toRender(webViewId: number, msg: string, appIndex: number) {

@@ -49,7 +49,9 @@ class MediaPreviewActivity : ComponentActivity() {
         val current = intent.getIntExtra(EXTRA_CURRENT, 0).coerceIn(items.indices)
         setContent {
             MaterialTheme {
-                PreviewPager(items, current) { finish() }
+                MediaPreviewContent(items, current, onClose = { finish() }) { item, active ->
+                    VideoPreview(item, active)
+                }
             }
         }
     }
@@ -63,31 +65,6 @@ class MediaPreviewActivity : ComponentActivity() {
         videoViews.toList().forEach(VideoView::stopPlayback)
         videoViews.clear()
         super.onDestroy()
-    }
-
-    @OptIn(ExperimentalFoundationApi::class)
-    @Composable
-    private fun PreviewPager(items: List<Item>, current: Int, onClose: () -> Unit) {
-        val state = rememberPagerState(initialPage = current, pageCount = { items.size })
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(state = state, modifier = Modifier.fillMaxSize()) { page ->
-                val item = items[page]
-                if (item.type == "video") {
-                    VideoPreview(item = item, active = state.currentPage == page)
-                } else {
-                    CoilImage(
-                        imageModel = { item.url },
-                        imageOptions = ImageOptions(contentScale = ContentScale.Fit, alignment = Alignment.Center),
-                        modifier = Modifier.fillMaxSize().clickable(onClick = onClose),
-                    )
-                }
-            }
-            Text(
-                text = "${state.currentPage + 1}/${items.size}",
-                color = Color.White,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 32.dp),
-            )
-        }
     }
 
     @Composable
@@ -165,5 +142,35 @@ class MediaPreviewActivity : ComponentActivity() {
                 putExtra(EXTRA_CURRENT, current.coerceIn(items.indices))
             })
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun MediaPreviewContent(
+    items: List<MediaPreviewActivity.Item>,
+    current: Int,
+    onClose: () -> Unit,
+    video: @Composable (MediaPreviewActivity.Item, Boolean) -> Unit,
+) {
+    val state = rememberPagerState(initialPage = current, pageCount = { items.size })
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        HorizontalPager(state = state, modifier = Modifier.fillMaxSize()) { page ->
+            val item = items[page]
+            if (item.type == "video") {
+                video(item, state.currentPage == page)
+            } else {
+                CoilImage(
+                    imageModel = { item.url },
+                    imageOptions = ImageOptions(contentScale = ContentScale.Fit, alignment = Alignment.Center),
+                    modifier = Modifier.fillMaxSize().clickable(onClick = onClose),
+                )
+            }
+        }
+        Text(
+            text = "${state.currentPage + 1}/${items.size}",
+            color = Color.White,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 32.dp),
+        )
     }
 }

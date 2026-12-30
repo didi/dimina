@@ -7,6 +7,18 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.result.ActivityResultCaller
+import androidx.activity.result.ActivityResultCallback
+import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import com.didi.dimina.ui.container.DiminaActivity.Companion.activityRegistry
+import com.didi.dimina.ui.container.DiminaActivity.Companion.pendingLaunches
+import com.didi.dimina.ui.container.DiminaActivity.Companion.returnTasks
+import com.didi.dimina.ui.container.DiminaActivity.Companion.visibilityTracker
 import android.content.Intent
 import android.content.res.Resources
 import android.content.pm.PackageManager
@@ -103,11 +115,14 @@ import androidx.compose.ui.zIndex
 import androidx.core.graphics.toColorInt
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.didi.dimina.Dimina
 import com.didi.dimina.R
 import com.didi.dimina.api.device.ScanCodeOptions
+import com.didi.dimina.api.ui.InteractionApi
+import com.didi.dimina.api.ui.ModalContent
 import com.didi.dimina.bean.AppConfig
 import com.didi.dimina.bean.BridgeOptions
 import com.didi.dimina.bean.MergedPageConfig
@@ -135,6 +150,7 @@ import com.didi.dimina.ui.view.DiminaTabBar
 import com.didi.dimina.ui.view.DiminaWebView
 import com.didi.dimina.ui.view.MediaPickerRoot
 import com.didi.dimina.ui.view.MediaType
+import com.didi.dimina.ui.view.MiniProgramWebView
 import com.didi.dimina.ui.view.VideoCaptureOptions
 import com.didi.dimina.ui.view.NativeComponentHost
 import com.didi.dimina.api.location.LocationPickerHost
@@ -154,17 +170,74 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-/**
- * Author: Doslin
- */
-class DiminaActivity : ComponentActivity() {
+/** Owns one page (or tab group), independent of the native presentation surface. */
+internal class DiminaPage(
+    val hostActivity: ComponentActivity,
+    val embedded: EmbeddedMiniProgram? = null,
+) : ContextWrapper(hostActivity), LifecycleOwner, ActivityResultCaller by hostActivity {
+    val embeddedInteractions = if (embedded != null) InteractionApi() else null
+    val embeddedPreview = mutableStateOf<EmbeddedMediaPreview?>(null)
+    private val pageLifecycle = if (embedded != null) LifecycleRegistry(this) else null
+    override val lifecycle: Lifecycle get() = pageLifecycle ?: hostActivity.lifecycle
+    val isFinishing get() = hostActivity.isFinishing || closing
+    val isDestroyed get() = hostActivity.isDestroyed || lifecycle.currentState == Lifecycle.State.DESTROYED
+    val window get() = hostActivity.window
+    val isTaskRoot get() = embedded == null && hostActivity.isTaskRoot
+    val taskId get() = hostActivity.taskId
+    val componentName get() = hostActivity.componentName
+    private var closing = false
+    private var eventChannelId: String? = null
+    @Volatile
+    internal var viewport: EmbeddedViewport? = null
+        private set
+
+    private fun updateViewport(width: Int, height: Int) {
+        if (embedded == null || isDestroyed) return
+        val size = EmbeddedViewport.fromPixels(width, height, resources.displayMetrics.density) ?: return
+        if (size == viewport) return
+        viewport = size
+        getActiveBridge()?.notifyViewport()
+    }
+
+    fun systemInfo(): JSONObject {
+        val device = Utils.getMiniProgramSystemInfo(hostActivity)
+        return viewport?.applyTo(device) ?: device
+    }
+
+    fun menuRect(): JSONObject = if (embedded == null) {
+        Utils.getMenuButtonBoundingClientRect(hostActivity)
+    } else {
+        JSONObject().put("width", 0).put("height", 0).put("left", 0)
+            .put("top", 0).put("right", 0).put("bottom", 0)
+    }
+
+    fun runOnUiThread(action: Runnable) = hostActivity.runOnUiThread(action)
+
+    fun finish() {
+        if (embedded == null) hostActivity.finish() else runOnUiThread { embedded.remove(this) }
+    }
+
+    fun finishAndRemoveTask() {
+        if (embedded == null) hostActivity.finishAndRemoveTask() else finish()
+    }
+
+    // Embedded pages may be mounted after Activity.onStart. Register against the
+    // page lifecycle so its launchers are also removed when only this page closes.
+    override fun <I, O> registerForActivityResult(
+        contract: ActivityResultContract<I, O>,
+        callback: ActivityResultCallback<O>,
+    ): ActivityResultLauncher<I> {
+        if (embedded == null) return hostActivity.registerForActivityResult(contract, callback)
+        return hostActivity.activityResultRegistry.register("dimina-" + java.util.UUID.randomUUID(), this, contract, callback)
+    }
+
     private val tag = "DiminaActivity"
     private val isLoading = mutableStateOf(true)
-    private val pageLoadFailed = mutableStateOf(false)
+    val pageLoadFailed = mutableStateOf(false)
     private var suspendedForMiniProgramNavigation = false
 
     // UI state for navigation bar
-    private val showNavigationBar = mutableStateOf(true)
+    private val showNavigationBar = mutableStateOf(embedded == null)
     private var statusBarVisible = true
     private val navigationBarTitle = mutableStateOf("")
     private val navigationBarLoadingForPage = mutableStateOf(false)
@@ -185,12 +258,14 @@ class DiminaActivity : ComponentActivity() {
     private val loadedTabIndices = mutableStateOf<Set<Int>>(emptySet())
 
     // State for ActionSheet
-    private val showActionSheet = mutableStateOf(false)
+    private class SheetRequest(
+        val options: List<String>,
+        val itemColor: String,
+        val title: String,
+        val callback: (Int) -> Unit,
+    )
+    private val actionSheet = mutableStateOf<SheetRequest?>(null)
     private val showMiniProgramMenu = mutableStateOf(false)
-    private var actionSheetTitle = ""
-    private var actionTextColor = "#000000"
-    private var actionSheetOptions = listOf<String>()
-    private var actionSheetCallback: ((Int) -> Unit)? = null
 
     private val mediaType = mutableStateOf(MediaType.NONE)
     private val maxImageCount = mutableIntStateOf(1)
@@ -227,7 +302,7 @@ class DiminaActivity : ComponentActivity() {
 
     // @JvmName 用来避开跟下面已有的 getMiniProgram() 方法（RouteApi.kt 在用）的
     // JVM 签名冲突——不加的话 Kotlin 会给这个属性自动生成同名字节码 getter
-    private var miniProgram: MiniProgram
+    var miniProgram: MiniProgram
         @JvmName("miniProgramValue")
         get() = checkNotNull(miniProgramState.value) { "miniProgram accessed before initialization" }
         set(value) {
@@ -309,9 +384,10 @@ class DiminaActivity : ComponentActivity() {
     }
     
     private var adjustBottom = 0.0
+    private var embeddedKeyboardHeight = 0
     private var keyboardHeight = 0
     private var receivesKeyboardInsets = false
-    private var preserveMiniAppOnDestroy = false
+    var preserveMiniAppOnDestroy = false
     private var pageResourcesReleased = false
 
     /**
@@ -319,7 +395,7 @@ class DiminaActivity : ComponentActivity() {
      * 这类路由卸载，也覆盖退出小程序时整栈一起 finish——只有前者该派发 Page.onUnload。默认按
      * 路由处理（含系统回收），关栈的一方在 finish() 之前改写它。
      */
-    private var pageStateTeardownReason = PageStateTeardown.ROUTING
+    var pageStateTeardownReason = PageStateTeardown.ROUTING
 
     // 屏幕高度
     private var screenHeight = 0
@@ -349,10 +425,39 @@ class DiminaActivity : ComponentActivity() {
      * @param bottom 元素到屏幕底部的距离，单位为像素
      */
     fun adjustViewPosition(bottom: Double) {
-        // 获取设备像素比率（density）
-        val density = Resources.getSystem().displayMetrics.density
-        // CSS 像素转换为物理像素
-        adjustBottom = bottom * density
+        if (embedded == null) {
+            adjustBottom = bottom * Resources.getSystem().displayMetrics.density
+            return
+        }
+        val caller = currentBridgeCallContext
+        runOnUiThread {
+            if (pageResourcesReleased || !embedded.isTop(this)) return@runOnUiThread
+            val active = getActiveBridge() ?: return@runOnUiThread
+            if (caller != null && (active !== caller.bridge || active.resourceLoadId != caller.resourceLoadId)) {
+                return@runOnUiThread
+            }
+            val web = active.options.webview as? MiniProgramWebView ?: return@runOnUiThread
+            web.embeddedInputBottom = bottom * resources.displayMetrics.density
+            // Focus can move between two HTML inputs without a new inset.
+            applyKeyboardOffset(embeddedKeyboardHeight)
+        }
+    }
+
+    private fun applyKeyboardOffset(height: Int) {
+        if (embedded != null) {
+            val web = getActiveBridge()?.options?.webview as? MiniProgramWebView ?: return
+            val bottom = web.embeddedInputBottom
+            web.translationY = if (bottom != null && bottom < height) (bottom - height).toFloat() else 0f
+            return
+        }
+        withWebView { webView ->
+            if (adjustBottom > 0 && adjustBottom < height) {
+                webView.translationY = (adjustBottom - height).toFloat()
+            } else {
+                adjustBottom = 0.0
+                webView.translationY = 0f
+            }
+        }
     }
 
     fun handleChooseMedia(
@@ -363,21 +468,25 @@ class DiminaActivity : ComponentActivity() {
         captureOptions: VideoCaptureOptions = VideoCaptureOptions(),
         callback: (List<String>) -> Unit,
     ) {
-        imageChooseCallback = callback
-        videoCaptureOptions.value = captureOptions
-
-        if (allowCamera && !allowAlbum) {
-            // 只允许相机
-            openSystemCamera(type)
-        } else if (allowAlbum && !allowCamera) {
-            // 只允许相册
-            openSystemGallery(type, count)
+        // A pending menu owns only its own callback. Install the system picker
+        // callback after selection, so replacing a menu cannot lose a newer request.
+        fun launchPicker(camera: Boolean) {
+            if (embedded != null && (!embedded.isTop(this) || imageChooseCallback != null)) {
+                callback(emptyList())
+                return
+            }
+            imageChooseCallback = callback
+            videoCaptureOptions.value = captureOptions
+            if (camera) openSystemCamera(type) else openSystemGallery(type, count)
+        }
+        if (allowCamera != allowAlbum) {
+            if (embedded == null) launchPicker(allowCamera) else runOnUiThread { launchPicker(allowCamera) }
         } else {
-            // 设置ActionSheet的状态和回调
             showActionSheet(listOf("拍摄", "从相册选择")) { index ->
                 when (index) {
-                    0 -> openSystemCamera(type)
-                    1 -> openSystemGallery(type, count)
+                    0 -> launchPicker(true)
+                    1 -> launchPicker(false)
+                    -1 -> if (embedded != null) callback(emptyList())
                 }
             }
         }
@@ -404,11 +513,20 @@ class DiminaActivity : ComponentActivity() {
         alertText: String = "",
         callback: (Int) -> Unit,
     ) {
-        actionSheetTitle = alertText
-        actionTextColor = itemColor
-        actionSheetOptions = options
-        actionSheetCallback = callback
-        showActionSheet.value = true
+        val request = SheetRequest(options, itemColor, alertText, callback)
+        if (embedded == null) {
+            actionSheet.value = request
+            return
+        }
+        runOnUiThread {
+            if (pageResourcesReleased || !embedded.isTop(this)) {
+                callback(-1)
+                return@runOnUiThread
+            }
+            val previous = actionSheet.value
+            actionSheet.value = request
+            previous?.callback?.invoke(-1)
+        }
     }
 
     fun handleAddContact(callback: (Boolean) -> Unit) {
@@ -420,7 +538,13 @@ class DiminaActivity : ComponentActivity() {
     }
 
     fun handleScanCode(options: ScanCodeOptions, callback: (Boolean, JSONObject) -> Unit) {
-        scanCodeLauncher.launch(options, callback)
+        runOnUiThread {
+            if (embedded != null && (pageResourcesReleased || !embedded.isActive(this))) {
+                callback(false, JSONObject().put("errMsg", "cancel"))
+            } else {
+                scanCodeLauncher.launch(options, callback)
+            }
+        }
     }
 
     fun handleBluetoothPermission(callback: (Boolean) -> Unit) {
@@ -537,35 +661,23 @@ class DiminaActivity : ComponentActivity() {
     private var initializationJob: kotlinx.coroutines.Job? = null
     private var destroyedByHost = false
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val program = readCurrentMiniProgram(intent)
-        if (program == null) {
-            destroyedByHost = true
-            preserveMiniAppOnDestroy = true
-            if (isTaskRoot) finishAndRemoveTask() else finish()
-            return
-        }
-        enableEdgeToEdge()
-
+    fun onCreate(program: MiniProgram, channel: String?, rootView: View): Boolean {
+        eventChannelId = channel
         // 获取屏幕高度
         screenHeight = resources.displayMetrics.heightPixels
 
         // 设置键盘监听
-        getSoftKeyboardHeight(window.decorView.rootView) { keyBoardHeight ->
+        fun keyboardChanged(keyBoardHeight: Int) {
             if (receivesKeyboardInsets && isMiniProgramForeground()) {
                 publishKeyboardHeight((keyBoardHeight / resources.displayMetrics.density).roundToInt())
             }
-            withWebView { webView ->
-                if (adjustBottom > 0 && adjustBottom < keyBoardHeight) {
-                    val translationY = adjustBottom - keyBoardHeight
-                    webView.translationY = translationY.toFloat()
-                    LogUtils.d(tag, "调整WebView位置: translationY=$translationY, bottom=$adjustBottom, keyboardHeight=$keyBoardHeight")
-                } else {
-                    adjustBottom = 0.0
-                    webView.translationY = 0f
-                }
-            }
+            applyKeyboardOffset(keyBoardHeight)
+        }
+        if (embedded == null) getSoftKeyboardHeight(rootView, ::keyboardChanged)
+        else rootView.observeEmbeddedKeyboard(this) { height, focused ->
+            if (!focused) (getActiveBridge()?.options?.webview as? MiniProgramWebView)?.resetEmbeddedInput()
+            embeddedKeyboardHeight = height
+            keyboardChanged(height)
         }
 
         // Get MiniApp instance and JsCore for this MiniProgram
@@ -584,58 +696,90 @@ class DiminaActivity : ComponentActivity() {
             preserveMiniAppOnDestroy = true
             pendingLaunches.remove(program.appId)
             if (isTaskRoot) finishAndRemoveTask() else finish()
-            return
+            return false
         }
 
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                handleUserBackPress()
-            }
-        })
+        contactPicker = ContactPicker(hostActivity, this)
+        scanCodeLauncher = ScanCodeLauncher(hostActivity, this)
+        pageLifecycle?.currentState = Lifecycle.State.CREATED
+        return true
+    }
 
-        // Initialize the ContactPicker
-        contactPicker = ContactPicker(this)
-        scanCodeLauncher = ScanCodeLauncher(this)
-
-        setContent {
+    @Composable
+    fun Content() {
+        if (embedded != null) {
             DiminaAndroidTheme {
-                val pageBackgroundColor = parseCssColor(backgroundColor.value)
-                Scaffold(
-                    modifier = Modifier.fillMaxSize(),
-                    containerColor = pageBackgroundColor
-                ) { innerPadding ->
-                    DiminaContent(
-                        miniProgram = miniProgram,
-                        isLoading = isLoading,
-                        modifier = Modifier
-                            .background(pageBackgroundColor)
-                            .padding(
-                                0.dp,
-                                0.dp,
-                                0.dp,
-                                innerPadding.calculateBottomPadding()
+                Box(Modifier.fillMaxSize()) {
+                    DiminaContent(miniProgram, isLoading, Modifier.fillMaxSize())
+                    embeddedPreview.value?.let { preview ->
+                        preview.Content(this@DiminaPage) {
+                            if (embeddedPreview.value === preview) embeddedPreview.value = null
+                        }
+                    }
+                    val alert = pendingAlertBeforeUnloadMessage.value
+                    val failed = pageLoadFailed.value
+                    if (failed || alert != null) {
+                        Box(Modifier.fillMaxSize().background(Color(0x80000000)).clickable { },
+                            contentAlignment = Alignment.Center) {
+                            ModalContent(
+                                title = "",
+                                content = if (failed) stringResource(R.string.dimina_page_load_failed) else alert.orEmpty(),
+                                showCancel = !failed, cancelText = "取消", cancelColor = Color.Black,
+                                confirmText = if (failed) stringResource(if (miniProgram.root) R.string.dimina_close_program
+                                    else R.string.dimina_return_to_previous_page) else "确定",
+                                confirmColor = Color(0xFF576B95),
+                                onCancel = { pendingAlertBeforeUnloadMessage.value = null },
+                                onConfirm = {
+                                    pendingAlertBeforeUnloadMessage.value = null
+                                    if (failed) leaveFailedPage() else {
+                                        clearActivePageAlertBeforeUnloadMessage()
+                                        performUserBack()
+                                    }
+                                },
                             )
-                    )
+                        }
+                    }
                 }
             }
+            return
         }
+        DiminaAndroidTheme {
+            val pageBackgroundColor = parseCssColor(backgroundColor.value)
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = pageBackgroundColor
+            ) { innerPadding ->
+                DiminaContent(
+                    miniProgram = miniProgram,
+                    isLoading = isLoading,
+                    modifier = Modifier
+                        .background(pageBackgroundColor)
+                        .padding(
+                            0.dp,
+                            0.dp,
+                            0.dp,
+                            innerPadding.calculateBottomPadding()
+                        )
+                )
+            }
+        }
+    }
 
+    fun startLoading() {
         // 使用协程初始化JS引擎并加载小程序
         initializationJob = CoroutineScope(Dispatchers.Main).launch {
             initialize()
         }
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
+    fun onNewIntent(intent: Intent, program: MiniProgram) {
         if (destroyedByHost || isFinishing || isDestroyed || !isMiniProgramInitialized) return
 
-        val program = readCurrentMiniProgram(intent) ?: return
         if (program.appId != miniProgram.appId || program.root != miniProgram.root) {
             return
         }
 
-        setIntent(intent)
+        hostActivity.intent = intent
         miniProgram = program
         if (program.root) {
             miniApp.setPendingAppShowOptions(
@@ -696,7 +840,7 @@ class DiminaActivity : ComponentActivity() {
 
                 if (shouldExtract) {
                     if (Utils.unzipAssets(
-                            this@DiminaActivity,
+                            this@DiminaPage,
                             "jsapp/$appId/$appId.zip",
                             "jsapp/$appId",
                             requiredPaths = listOf(
@@ -788,7 +932,7 @@ class DiminaActivity : ComponentActivity() {
                             BridgeOptions(
                                 pathInfo = pathInfo,
                                 scene = miniProgram.scene,
-                                jscore = miniApp.getJsCore(appId, this@DiminaActivity),
+                                jscore = miniApp.getJsCore(appId, this@DiminaPage),
                                 webview = webView,
                                 isRoot = miniProgram.root,
                                 root = pageConfig?.root ?: "main",
@@ -799,7 +943,7 @@ class DiminaActivity : ComponentActivity() {
                                 referrerInfo = getLaunchReferrerInfo(),
                             )
                         )
-                        entryPageBridge.eventChannelId = intent.getStringExtra(EVENT_CHANNEL_ID_KEY)
+                        entryPageBridge.eventChannelId = eventChannelId
                         // Add bridge to MiniApp's bridge list for this appId
                         miniApp.addBridge(miniProgram.appId, entryPageBridge)
 
@@ -816,7 +960,7 @@ class DiminaActivity : ComponentActivity() {
     }
 
     private fun createBridge(options: BridgeOptions, setAsActive: Boolean = true): Bridge {
-        val bridge = Bridge(options = options, parent = this)
+        val bridge = Bridge(options = options, page = this)
         bridge.init()
         if (setAsActive) {
             this.bridge = bridge
@@ -830,7 +974,7 @@ class DiminaActivity : ComponentActivity() {
     private fun setInitialStyle(config: MergedPageConfig, tabStatusBarVisible: Boolean? = null) {
         applyStatusBarVisibility(tabStatusBarVisible ?: appConfig.app.initialStatusBarVisible)
         // Set navigation bar visibility based on navigationStyle
-        showNavigationBar.value = config.navigationStyle != "custom"
+        showNavigationBar.value = embedded == null && config.navigationStyle != "custom"
 
         // hideHomeButton() 只隐藏调用它的那个页面的 home 按钮；这个 Activity 背后
         // 的页面身份一变就会重置
@@ -864,6 +1008,7 @@ class DiminaActivity : ComponentActivity() {
     }
 
     private fun updateSystemNavigationBarColor(color: String) {
+        if (embedded != null) return
         val navigationBarColor = parseCssColor(color)
         @Suppress("DEPRECATION")
         window.navigationBarColor = navigationBarColor.toArgb()
@@ -1037,10 +1182,68 @@ class DiminaActivity : ComponentActivity() {
     }
 
     private fun performUserBack() {
-        if (miniProgram.root) hideMiniProgram() else finish()
+        when {
+            !miniProgram.root -> finish()
+            embedded != null && miniProgram.openerAppId != null -> exitMiniProgram()
+            else -> hideMiniProgram()
+        }
     }
 
-    private fun handleUserBackPress() {
+    internal enum class NativeOverlay { SCANNER, MAP, MODAL }
+
+    private val overlayOrder = mutableListOf<NativeOverlay>()
+
+    internal fun overlayShown(overlay: NativeOverlay) {
+        if (embedded == null) return
+        overlayOrder.remove(overlay)
+        overlayOrder.add(overlay)
+    }
+
+    internal fun dismissEmbeddedOverlay(): Boolean {
+        // Native surfaces are added above Compose in presentation order. They
+        // can also have been dismissed by touch since the last Back.
+        for (overlay in overlayOrder.asReversed()) {
+            when (overlay) {
+                NativeOverlay.SCANNER -> if (scanCodeLauncher.dismissPanel()) return true
+                NativeOverlay.MAP -> if (locationPicker.isOpen || locationViewer.isOpen) {
+                    dismissLocationDialogs()
+                    return true
+                }
+                NativeOverlay.MODAL -> if (embeddedInteractions?.dismissModalOnBack() == true) return true
+            }
+        }
+        // The sheet is drawn above the preview, including its own Save menu.
+        if (actionSheet.value != null) {
+            dismissActionSheet(-1)
+            return true
+        }
+        if (pendingAlertBeforeUnloadMessage.value != null) {
+            pendingAlertBeforeUnloadMessage.value = null
+            return true
+        }
+        if (embeddedPreview.value != null) {
+            embeddedPreview.value = null
+            return true
+        }
+        return false
+    }
+
+    private fun dismissActionSheet(index: Int, request: SheetRequest? = actionSheet.value) {
+        if (request == null || actionSheet.value !== request) return
+        actionSheet.value = null
+        request.callback(index)
+    }
+
+    private fun clearEmbeddedOverlays() {
+        if (embedded == null) return
+        pendingAlertBeforeUnloadMessage.value = null
+        dismissActionSheet(-1)
+        embeddedPreview.value = null
+        scanCodeLauncher.releasePage()
+        embeddedInteractions?.releasePage()
+    }
+
+    fun handleUserBackPress() {
         val alertMessage = activePageAlertBeforeUnloadMessage()
         if (!alertMessage.isNullOrEmpty()) {
             pendingAlertBeforeUnloadMessage.value = alertMessage
@@ -1068,6 +1271,23 @@ class DiminaActivity : ComponentActivity() {
         val targetIndex = getTabBarIndex(pathInfo.pagePath)
         if (targetIndex < 0) {
             return false
+        }
+
+        if (embedded != null) {
+            runOnUiThread {
+                if (!embedded.isTop(this)) return@runOnUiThread
+                val pages = activityRegistry.snapshot(miniProgram.appId)
+                val root = pages.firstOrNull()
+                if (root == null || !root.miniProgram.root) {
+                    relaunchStack(url)
+                    return@runOnUiThread
+                }
+                // Popping a card resumes its root synchronously. Select the
+                // destination first so the outgoing tab never briefly reappears.
+                root.switchTabInRoot(targetIndex, pathInfo)
+                if (root !== this) navigateBack(pages.size - 1)
+            }
+            return true
         }
 
         if (!miniProgram.root) {
@@ -1106,7 +1326,10 @@ class DiminaActivity : ComponentActivity() {
         useTabBarContainer.value = true
         ensureTabLoaded(targetIndex, pathInfo)
         val targetState = tabPageStates[targetIndex] ?: return
-        if (!wasUsingTabBarContainer || previousIndex != targetIndex) dismissLocationDialogs()
+        if (!wasUsingTabBarContainer || previousIndex != targetIndex) {
+            dismissLocationDialogs()
+            clearEmbeddedOverlays()
+        }
 
         if (!wasUsingTabBarContainer && previousBridge != null) {
             miniApp.removeBridge(miniProgram.appId, previousBridge)?.destroy()
@@ -1123,8 +1346,11 @@ class DiminaActivity : ComponentActivity() {
         setInitialStyle(targetState.configInfo, targetState.statusBarVisible)
         activateTabState(targetIndex)
 
-        if (!wasUsingTabBarContainer || previousIndex != targetIndex) {
+        if ((!wasUsingTabBarContainer || previousIndex != targetIndex) &&
+            (embedded == null || embedded.isActive(this))
+        ) {
             targetState.bridge?.pageShow()
+            targetState.bridge?.notifyViewport()
         }
     }
 
@@ -1389,6 +1615,7 @@ class DiminaActivity : ComponentActivity() {
     }
 
     private fun applyStatusBarVisibility(visible: Boolean) {
+        if (embedded != null) return
         val controller = WindowInsetsControllerCompat(window, window.decorView)
         val statusBars = WindowInsetsCompat.Type.statusBars()
         if (visible) controller.show(statusBars) else controller.hide(statusBars)
@@ -1404,6 +1631,7 @@ class DiminaActivity : ComponentActivity() {
      * 设置状态栏样式
      */
     private fun updateActionColorStyle(color: String) {
+        if (embedded != null) return
         val isWhiteTextStyle = isWhiteNavigationTextStyle(color)
         if (isWhiteTextStyle) {
             navigationBarTextColor.value = Color.White
@@ -1622,7 +1850,7 @@ class DiminaActivity : ComponentActivity() {
                 BridgeOptions(
                     pathInfo = state.pathInfo,
                     scene = miniProgram.scene,
-                    jscore = miniApp.getJsCore(miniProgram.appId, this@DiminaActivity),
+                    jscore = miniApp.getJsCore(miniProgram.appId, this@DiminaPage),
                     webview = webView,
                     isRoot = miniProgram.root,
                     root = state.root,
@@ -1637,11 +1865,14 @@ class DiminaActivity : ComponentActivity() {
             state.bridge = tabBridge
             miniApp.addBridge(miniProgram.appId, tabBridge)
             withTabWebViewPageLoaded(index) {
-                if (!state.bridgeStarted) {
+                fun startTab() {
+                    if (state.bridgeStarted || pageResourcesReleased || state.bridge !== tabBridge) return
                     LogUtils.d(tag, "Tab page loaded, starting bridge: index=$index")
                     state.bridgeStarted = true
                     tabBridge.start()
                 }
+                // A pooled WebView can signal readiness during composition.
+                if (embedded == null) startTab() else webView.doOnLayout { startTab() }
             }
         }
 
@@ -1743,6 +1974,7 @@ class DiminaActivity : ComponentActivity() {
     private fun releasePageResources(reason: PageStateTeardown) {
         if (pageResourcesReleased || !isMiniProgramInitialized) return
         pageResourcesReleased = true
+        clearEmbeddedOverlays()
         miniApp.releaseActivityLocationRequests(miniProgram.appId, this)
         locationPicker.close()
         locationViewer.dismiss()
@@ -1775,7 +2007,7 @@ class DiminaActivity : ComponentActivity() {
         }
     }
 
-    private fun prepareForColdRestart() {
+    fun prepareForColdRestart() {
         // 这批 Activity 的 onDestroy 可能晚于新 Activity 创建，由重启协调者统一
         // clear MiniApp，避免旧页面再次清掉刚创建的新 JS 运行时。
         preserveMiniAppOnDestroy = true
@@ -1831,27 +2063,27 @@ class DiminaActivity : ComponentActivity() {
      * 系统前后台变化由 onStart/onStop 驱动；跨小程序 API 则在 owner 交接时显式更新同一份
      * [visibilityTracker]。onPause 不作为 App 后台判据，避免权限弹窗或系统面板误杀连接。
      */
-    override fun onStart() {
-        super.onStart()
+    fun onStart() {
+        pageLifecycle?.currentState = Lifecycle.State.STARTED
         if (!destroyedByHost && isMiniProgramInitialized && visibilityTracker.onActivityVisible(miniProgram.appId, this)) {
             dispatchMiniProgramShow()
         }
         suspendedForMiniProgramNavigation = false
     }
 
-    override fun onStop() {
+    fun onStop() {
         if (isMiniProgramInitialized && visibilityTracker.onActivityHidden(miniProgram.appId, this)) {
             dispatchMiniProgramHide()
         }
-        super.onStop()
+        pageLifecycle?.currentState = Lifecycle.State.CREATED
     }
 
-    private val isPageResumed: Boolean
+    val isPageResumed: Boolean
         get() = lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
 
-    override fun onResume() {
-        super.onResume()
-        if (destroyedByHost) return
+    fun onResume() {
+        pageLifecycle?.currentState = Lifecycle.State.RESUMED
+        if (destroyedByHost || !isMiniProgramInitialized) return
         if (::appConfig.isInitialized) applyStatusBarVisibility(statusBarVisible)
         if (suspendedForMiniProgramNavigation) {
             if (visibilityTracker.onActivityVisible(miniProgram.appId, this)) {
@@ -1867,29 +2099,29 @@ class DiminaActivity : ComponentActivity() {
         receivesKeyboardInsets = true
         getActiveBridge()?.let {
             it.pageShow()
+            it.notifyViewport()
         }
     }
 
-    override fun onPause() {
+    fun onPause() {
         receivesKeyboardInsets = false
         publishKeyboardHeight(0)
         getActiveBridge()?.let {
             it.pageHide()
         }
-        super.onPause()
+        pageLifecycle?.currentState = Lifecycle.State.STARTED
     }
 
-    override fun onDestroy() {
+    fun onDestroy() {
+        closing = true
         initializationJob?.cancel()
         if (!isMiniProgramInitialized) {
-            super.onDestroy()
+            pageLifecycle?.currentState = Lifecycle.State.DESTROYED
             return
         }
-        if (isMiniProgramInitialized) {
-            activityRegistry.unregister(miniProgram.appId, this)
-            if (activityRegistry.lastRegistered(miniProgram.appId) == null) {
-                returnTasks.remove(miniProgram.appId)
-            }
+        activityRegistry.unregister(miniProgram.appId, this)
+        if (activityRegistry.lastRegistered(miniProgram.appId) == null) {
+            returnTasks.remove(miniProgram.appId)
         }
 
         releasePageResources(pageStateTeardownReason)
@@ -1900,7 +2132,7 @@ class DiminaActivity : ComponentActivity() {
         } else if (!preserveMiniAppOnDestroy && miniApp.isBridgeListEmpty()) {
             miniApp.clearAll()
         }
-        super.onDestroy()
+        pageLifecycle?.currentState = Lifecycle.State.DESTROYED
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
@@ -1910,7 +2142,7 @@ class DiminaActivity : ComponentActivity() {
         isLoading: State<Boolean>,
         modifier: Modifier = Modifier,
     ) {
-        if (pageLoadFailed.value) {
+        if (embedded == null && pageLoadFailed.value) {
             AlertDialog(
                 onDismissRequest = ::leaveFailedPage,
                 text = { Text(stringResource(R.string.dimina_page_load_failed)) },
@@ -1921,7 +2153,7 @@ class DiminaActivity : ComponentActivity() {
                 },
             )
         }
-        pendingAlertBeforeUnloadMessage.value?.let { alertMessage ->
+        if (embedded == null) pendingAlertBeforeUnloadMessage.value?.let { alertMessage ->
             AlertDialog(
                 onDismissRequest = { pendingAlertBeforeUnloadMessage.value = null },
                 text = { Text(text = alertMessage) },
@@ -1941,19 +2173,13 @@ class DiminaActivity : ComponentActivity() {
                 },
             )
         }
-        if (showActionSheet.value) {
+        actionSheet.value?.let { request ->
             ActionSheet(
-                title = actionSheetTitle,
-                buttonLabelsColor = actionTextColor,
-                buttonLabels = actionSheetOptions,
-                onButtonClick = { index ->
-                    actionSheetCallback?.invoke(index)
-                    showActionSheet.value = false
-                },
-                onDismiss = {
-                    actionSheetCallback?.invoke(-1)
-                    showActionSheet.value = false
-                }
+                title = request.title,
+                buttonLabelsColor = request.itemColor,
+                buttonLabels = request.options,
+                onButtonClick = { dismissActionSheet(it, request) },
+                onDismiss = { dismissActionSheet(-1, request) }
             )
         }
         if (showMiniProgramMenu.value) {
@@ -1982,7 +2208,7 @@ class DiminaActivity : ComponentActivity() {
             onSelected = { uris ->
                 // Convert URIs to file paths
                 val paths =
-                    uris.mapNotNull { uri -> PathUtils.uriToTempFile(this@DiminaActivity, uri, miniProgram.appId) }
+                    uris.mapNotNull { uri -> PathUtils.uriToTempFile(this@DiminaPage, uri, miniProgram.appId) }
                 // Invoke the callback with the selected image paths
                 imageChooseCallback?.invoke(paths)
                 // Reset the callback and hide the picker
@@ -1996,7 +2222,9 @@ class DiminaActivity : ComponentActivity() {
         val navBarBgColor = parseCssColor(navigationBarBackgroundColor.value)
         val isCustomNavigation = !showNavigationBar.value
         val tabBarConfig = tabBarConfigState.value
-        val shouldShowTabBar = !isLoading.value &&
+        // Measure the actual tab content before the embedded App.onLaunch.
+        // Removing the bar while loading would emit a spurious first resize.
+        val shouldShowTabBar = (embedded != null || !isLoading.value) &&
             tabBarConfig != null &&
             tabBarVisible.value &&
             getTabBarIndex(currentPagePath.value) >= 0
@@ -2097,6 +2325,7 @@ class DiminaActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .then(if (embedded == null) Modifier else Modifier.embeddedViewport(::updateViewport))
                     ) {
                         if (useTabBarContainer.value) {
                             loadedTabIndices.value.sorted().forEach { tabIndex ->
@@ -2147,7 +2376,7 @@ class DiminaActivity : ComponentActivity() {
                             badges = tabBarBadges.value,
                             redDots = tabBarRedDots.value,
                             onSelected = { index ->
-                                visibleTabBarConfig.list.getOrNull(index)?.let { item ->
+                                if (!isLoading.value) visibleTabBarConfig.list.getOrNull(index)?.let { item ->
                                     switchTab(item.pagePath)
                                     runOnUiThread {
                                         getActiveBridge()?.onTabItemTap(index, item.pagePath, item.text)
@@ -2170,7 +2399,7 @@ class DiminaActivity : ComponentActivity() {
                 )
             }
 
-            if (!isLoading.value && com.didi.dimina.Dimina.getInstance().shouldShowCapsule()) {
+            if (embedded == null && !isLoading.value && com.didi.dimina.Dimina.getInstance().shouldShowCapsule()) {
                 val configuration = LocalConfiguration.current
                 val (windowInfo, menuRect) = remember(
                     configuration.screenWidthDp,
@@ -2178,7 +2407,7 @@ class DiminaActivity : ComponentActivity() {
                     configuration.orientation,
                     statusBarHeight,
                 ) {
-                    val currentWindowInfo = Utils.getMiniProgramSystemInfo(this@DiminaActivity)
+                    val currentWindowInfo = Utils.getMiniProgramSystemInfo(hostActivity)
                     currentWindowInfo to MenuButtonLayout.calculate(
                         windowWidth = currentWindowInfo.getInt("windowWidth"),
                         statusBarHeight = currentWindowInfo.getInt("statusBarHeight"),
@@ -2219,6 +2448,10 @@ class DiminaActivity : ComponentActivity() {
     fun hideMiniProgram() {
         if (!isMiniProgramForeground() || isFinishing) return
         dismissLocationDialogs()
+        if (embedded != null) {
+            embedded.hide()
+            return
+        }
         if (!Dimina.getInstance().isMultiTaskEnabled()) {
             // Shared-task pages must be popped; moving this task back would hide the host too.
             exitMiniProgram()
@@ -2228,7 +2461,7 @@ class DiminaActivity : ComponentActivity() {
         window.decorView.clearFocus()
         // Queue options before another task can receive onStart.
         queueOpenerReturn(null)
-        moveTaskToBack(true)
+        hostActivity.moveTaskToBack(true)
         bringReturnTaskToFront()
     }
 
@@ -2240,6 +2473,10 @@ class DiminaActivity : ComponentActivity() {
     }
 
     private fun closeMiniProgram() {
+        if (embedded != null) {
+            embedded.closeProgram(miniProgram.appId)
+            return
+        }
         activityRegistry.closeAll(miniProgram.appId) { activity ->
             // 退出对齐微信的「小程序切入后台」：只派发 App.onHide，整栈页面都不收 onUnload。
             activity.pageStateTeardownReason = PageStateTeardown.EXIT
@@ -2252,11 +2489,20 @@ class DiminaActivity : ComponentActivity() {
         }
     }
 
+    fun openPage(program: MiniProgram, channel: String?) {
+        if (embedded == null) {
+            miniApp.openApp(hostActivity, program, channel)
+        } else {
+            runOnUiThread { if (!isFinishing && !isDestroyed) embedded.push(this, program, channel) }
+        }
+    }
+
     /** Opens a resolved bundled mini program as a new root above this one. */
     fun navigateToMiniProgram(target: MiniProgram) {
+        if (embedded != null && !embedded.isTop(this)) return
         suspendForMiniProgramNavigation()
         try {
-            miniApp.openApp(this, target)
+            openPage(target, null)
         } catch (error: Exception) {
             resumeAfterMiniProgramNavigationFailure()
             throw error
@@ -2268,6 +2514,7 @@ class DiminaActivity : ComponentActivity() {
      * [MiniApp] supplies exactly one fresh App.onShow payload when its top Activity resumes.
      */
     fun navigateBackMiniProgram(extraData: JSONObject): Boolean {
+        if (embedded != null && !embedded.isTop(this)) return false
         if (!queueOpenerReturn(extraData)) return false
         suspendForMiniProgramNavigation()
         closeMiniProgram()
@@ -2275,7 +2522,7 @@ class DiminaActivity : ComponentActivity() {
     }
 
     fun exitMiniProgram() {
-        val restoreReturnTask = Dimina.getInstance().isMultiTaskEnabled() && isMiniProgramForeground() && !isFinishing
+        val restoreReturnTask = embedded == null && Dimina.getInstance().isMultiTaskEnabled() && isMiniProgramForeground() && !isFinishing
         // exit has no return extraData, but revealing a live opener is still scene 1038
         // ("returned from another mini program"). Queue it before closing this Activity;
         // MiniApp consumes the payload exactly once when the opener resumes.
@@ -2314,9 +2561,9 @@ class DiminaActivity : ComponentActivity() {
      * bootstrap lands - the pending intent is not lost, it is left for
      * [reconcileAppVisibilityWithCore] to replay once a real JsCore exists.
      */
-    private var retainedByHost = false
+    var retainedByHost = false
 
-    private fun dispatchMiniProgramShow() {
+    fun dispatchMiniProgramShow() {
         retainedByHost = false
         miniApp.retentionVisibility(miniProgram.appId, true)
         val jsCore = miniApp.peekJsCore(miniProgram.appId)
@@ -2398,27 +2645,30 @@ class DiminaActivity : ComponentActivity() {
     }
 
     fun applyUpdate() {
+        if (pageResourcesReleased) return
+        val appId = miniProgram.appId
+        val runtime = currentBridgeCallContext?.bridge?.options?.jscore ?: miniApp.peekJsCore(appId) ?: return
         CoroutineScope(Dispatchers.IO).launch {
-            val activated = RemoteUpdateManager.activatePendingUpdate(
-                applicationContext,
-                miniProgram.appId,
-            )
-            if (!activated) {
-                miniApp.postUpdateStatus(miniProgram.appId, "updatefail")
-                return@launch
-            }
+            if (!miniApp.activatePendingUpdate(applicationContext, appId, runtime)) return@launch
 
             withContext(Dispatchers.Main) {
-                // Read the entry page from the newly activated app-config instead
-                // of carrying the old package's route into the new runtime.
-                val updatedMiniProgram = miniProgram.copy(root = true, path = null)
-                coldRestartMiniProgram(updatedMiniProgram)
+                if (miniApp.peekJsCore(appId) !== runtime) return@withContext
+                if (embedded == null) restartAfterUpdate()
+                else embedded.packageActivated(appId, runtime)
             }
         }
     }
 
+    internal fun restartAfterUpdate() {
+        // Read the new package's entry instead of the outgoing route.
+        coldRestartMiniProgram(miniProgram.copy(root = true, path = null))
+    }
+
     private fun coldRestartMiniProgram(program: MiniProgram) {
         if (isFinishing || isDestroyed) return
+        // A delayed request can arrive after another page or guest took
+        // ownership. Check before destroying a runtime that replace would reject.
+        if (embedded != null && !embedded.isTop(this)) return
         // Re-enter is an app-level reload, not wx.reLaunch: destroy the shared
         // JS runtime and transient API resources so the new root Activity runs
         // the complete initialization and loading flow again.
@@ -2428,7 +2678,11 @@ class DiminaActivity : ComponentActivity() {
         miniApp.clear(miniProgram.appId)
         // Start while the source Activity still belongs to a live task. Finishing the
         // entire stack first lets Android allocate a new task and leave the old card behind.
-        DiminaActivity.launch(this, program)
+        if (embedded != null) {
+            embedded.replace(this, program, restart = true)
+            return
+        }
+        DiminaActivity.launch(hostActivity, program)
         activityRegistry.closeAll(miniProgram.appId) { it.finish() }
     }
 
@@ -2439,7 +2693,7 @@ class DiminaActivity : ComponentActivity() {
         return appConfig.app.entryPagePath ?: appConfig.app.pages.firstOrNull()
     }
 
-    private fun getLaunchReferrerInfo(): JSONObject? {
+    fun getLaunchReferrerInfo(): JSONObject? {
         val openerAppId = miniProgram.openerAppId ?: return null
         val extraData = miniProgram.referrerExtraData
             ?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -2469,7 +2723,11 @@ class DiminaActivity : ComponentActivity() {
             // Request the replacement while the source still belongs to a live task. Its
             // onCreate runs after this UI turn, so old pageUnload messages reach the shared
             // service queue before the replacement can enqueue its first page messages.
-            DiminaActivity.launch(this, miniProgram.copy(root = true, path = url))
+            if (embedded != null) {
+                embedded.replace(this, miniProgram.copy(root = true, path = url), restart = false)
+                return@runOnUiThread
+            }
+            DiminaActivity.launch(hostActivity, miniProgram.copy(root = true, path = url))
             activityRegistry.closeAll(miniProgram.appId) { activity ->
                 activity.preserveMiniAppOnDestroy = true
                 activity.initializationJob?.cancel()
@@ -2818,6 +3076,7 @@ class DiminaActivity : ComponentActivity() {
             // 获取当前的 bridge
             getActiveBridge()?.let { currentBridge ->
                 dismissLocationDialogs()
+                clearEmbeddedOverlays()
                 val activeTabIndex = if (useTabBarContainer.value) selectedTabIndex.intValue else -1
                 val activeTabState = tabPageStates[activeTabIndex]
                 val pathInfo = Utils.queryPath(url)
@@ -2867,20 +3126,174 @@ class DiminaActivity : ComponentActivity() {
         return this.miniProgram
     }
 
+
+    fun destroyFromHost() {
+        destroyedByHost = true
+        initializationJob?.cancel()
+        webViewReadyCallbacks.clear()
+        pageReadyCallback = null
+        tabPageStates.values.forEach { state ->
+            state.webViewReadyCallbacks.clear()
+            state.pageReadyCallback = null
+        }
+        suspendForMiniProgramNavigation()
+        prepareForColdRestart()
+        // Remove only tasks rooted in Dimina; never remove the host's shared task.
+        if (isTaskRoot) finishAndRemoveTask() else finish()
+    }
+}
+
+/** The original full-screen host. A page has the same controller in both presentation modes. */
+class DiminaActivity : ComponentActivity() {
+    internal val page = DiminaPage(this)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val program = readCurrentMiniProgram(intent)
+        if (program == null) {
+            if (isTaskRoot) finishAndRemoveTask() else finish()
+            return
+        }
+        enableEdgeToEdge()
+        if (!page.onCreate(program, intent.getStringExtra(EVENT_CHANNEL_ID_KEY), window.decorView.rootView)) return
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = page.handleUserBackPress()
+        })
+        setContent { page.Content() }
+        page.startLoading()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        readCurrentMiniProgram(intent)?.let { page.onNewIntent(intent, it) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        page.onStart()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        page.onResume()
+    }
+
+    override fun onPause() {
+        page.onPause()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        page.onStop()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        page.onDestroy()
+        super.onDestroy()
+    }
+
+    internal fun isInteractivePageWebView(source: WebView) = page.isInteractivePageWebView(source)
+
+    // Retain the SDK's Activity API, including the existing JVM method signatures.
+    fun adjustViewPosition(bottom: Double) = page.adjustViewPosition(bottom)
+    fun handleChooseMedia(
+        type: MediaType,
+        count: Int,
+        allowAlbum: Boolean,
+        allowCamera: Boolean,
+        captureOptions: VideoCaptureOptions = VideoCaptureOptions(),
+        callback: (List<String>) -> Unit,
+    ) = page.handleChooseMedia(type, count, allowAlbum, allowCamera, captureOptions, callback)
+    fun handleChooseMessageFile(
+        intent: Intent,
+        callback: (Boolean, List<Uri>) -> Unit,
+    ): Boolean = page.handleChooseMessageFile(intent, callback)
+    fun showActionSheet(
+        options: List<String>,
+        itemColor: String = "#000000",
+        alertText: String = "",
+        callback: (Int) -> Unit,
+    ) = page.showActionSheet(options, itemColor, alertText, callback)
+    fun handleAddContact(callback: (Boolean) -> Unit) = page.handleAddContact(callback)
+    fun handleChooseContact(callback: (Boolean, JSONObject) -> Unit) = page.handleChooseContact(callback)
+    fun handleScanCode(options: ScanCodeOptions, callback: (Boolean, JSONObject) -> Unit) = page.handleScanCode(options, callback)
+    fun handleBluetoothPermission(callback: (Boolean) -> Unit) = page.handleBluetoothPermission(callback)
+    fun handleNearbyWifiPermission(callback: (Boolean) -> Unit) = page.handleNearbyWifiPermission(callback)
+    fun handleAuthorization(permissions: Array<String>, callback: (Boolean) -> Unit) = page.handleAuthorization(permissions, callback)
+    fun handleOpenAppSettings(callback: () -> Unit): Boolean = page.handleOpenAppSettings(callback)
+    fun getSoftKeyboardHeight(rootView: View, callback: (Int) -> Unit) = page.getSoftKeyboardHeight(rootView, callback)
+    fun isTabBarPageUrl(url: String): Boolean = page.isTabBarPageUrl(url)
+    fun hideHomeButton() = page.hideHomeButton()
+    fun showNavigationBarLoading() = page.showNavigationBarLoading()
+    fun hideNavigationBarLoading() = page.hideNavigationBarLoading()
+    fun enableAlertBeforeUnload(message: String) = page.enableAlertBeforeUnload(message)
+    fun disableAlertBeforeUnload() = page.disableAlertBeforeUnload()
+    fun pageStackSize(): Int = page.pageStackSize()
+    fun navigateBack(delta: Int = 1): Boolean = page.navigateBack(delta)
+    fun switchTab(url: String): Boolean = page.switchTab(url)
+    fun cancelActiveWebViewTouch() = page.cancelActiveWebViewTouch()
+    fun getTabBarItemCount(): Int = page.getTabBarItemCount()
+    fun setTabBarStyle(
+        color: String?,
+        selectedColor: String?,
+        backgroundColor: String?,
+        borderStyle: String?,
+    ) = page.setTabBarStyle(color, selectedColor, backgroundColor, borderStyle)
+    fun setTabBarItem(
+        index: Int,
+        text: String?,
+        iconPath: String?,
+        selectedIconPath: String?,
+    ) = page.setTabBarItem(index, text, iconPath, selectedIconPath)
+    fun showTabBar() = page.showTabBar()
+    fun hideTabBar() = page.hideTabBar()
+    fun setTabBarBadge(index: Int, text: String) = page.setTabBarBadge(index, text)
+    fun removeTabBarBadge(index: Int) = page.removeTabBarBadge(index)
+    fun showTabBarRedDot(index: Int) = page.showTabBarRedDot(index)
+    fun hideTabBarRedDot(index: Int) = page.hideTabBarRedDot(index)
+    fun setNavigationBarTitle(title: String) = page.setNavigationBarTitle(title)
+    fun setNavigationBarColor(frontColor:String, backgroundColor: String) = page.setNavigationBarColor(frontColor, backgroundColor)
+    fun pageScrollTo(scrollTop: Int, duration: Int) = page.pageScrollTo(scrollTop, duration)
+    fun <T> runWithBridgeContext(sourceBridge: Bridge, action: () -> T): T = page.runWithBridgeContext(sourceBridge, action)
+    fun handleNativeComponentAction(apiName: String, params: JSONObject): Boolean = page.handleNativeComponentAction(apiName, params)
+    fun dispatchNativeComponentTouch(params: JSONObject, sourceBridge: Bridge? = null): Boolean = page.dispatchNativeComponentTouch(params, sourceBridge)
+    fun clearNativeComponents(sourceBridge: Bridge? = null) = page.clearNativeComponents(sourceBridge)
+    fun onDomReady() = page.onDomReady()
+    @Composable
+    fun DiminaContent(
+        miniProgram: MiniProgram,
+        isLoading: State<Boolean>,
+        modifier: Modifier = Modifier,
+    ) = page.DiminaContent(miniProgram, isLoading, modifier)
+    fun isMiniProgramForeground(): Boolean = page.isMiniProgramForeground()
+    suspend fun loadMapOverlayImage(source: String): android.graphics.Bitmap = page.loadMapOverlayImage(source)
+    fun hideMiniProgram() = page.hideMiniProgram()
+    fun navigateToMiniProgram(target: MiniProgram) = page.navigateToMiniProgram(target)
+    fun navigateBackMiniProgram(extraData: JSONObject): Boolean = page.navigateBackMiniProgram(extraData)
+    fun exitMiniProgram() = page.exitMiniProgram()
+    fun restartMiniProgram(path: String) = page.restartMiniProgram(path)
+    fun applyUpdate() = page.applyUpdate()
+    fun reLaunchTo(url: String) = page.reLaunchTo(url)
+    @Composable
+    fun LoadingAnimation(miniProgram: MiniProgram) = page.LoadingAnimation(miniProgram)
+    fun updatePath(url: String) = page.updatePath(url)
+    fun getMiniProgram(): MiniProgram = page.getMiniProgram()
+
     companion object {
         const val MINI_PROGRAM_KEY = "mini_program"
         private const val EVENT_CHANNEL_ID_KEY = "dimina_event_channel_id"
-        private val activityRegistry = MiniProgramActivityRegistry<DiminaActivity>()
+        internal val activityRegistry = MiniProgramActivityRegistry<DiminaPage>()
 
         /** 小程序前后台判据的唯一真相源，见 [DiminaActivity.onStart]/[DiminaActivity.onStop]。 */
-        private val visibilityTracker = MiniProgramVisibilityTracker<DiminaActivity>()
+        internal val visibilityTracker = MiniProgramVisibilityTracker<DiminaPage>()
 
         private const val HOST_GENERATION_KEY = "dimina_host_generation"
         private const val HOST_SESSION_KEY = "dimina_host_session"
         private val hostSession = java.util.UUID.randomUUID().toString()
         private var hostGeneration = 0L
-        private val pendingLaunches = mutableSetOf<String>()
-        private val returnTasks = mutableMapOf<String, Int>()
+        internal val pendingLaunches = mutableSetOf<String>()
+        internal val returnTasks = mutableMapOf<String, Int>()
 
         private fun isObsoleteHostLaunch(intent: Intent): Boolean {
             // TaskInfo.baseIntent may use the boot ClassLoader. On Android 12, even a
@@ -2905,7 +3318,10 @@ class DiminaActivity : ComponentActivity() {
         private fun readCurrentMiniProgram(intent: Intent?): MiniProgram? {
             if (intent == null) return null
             return try {
-                if (isObsoleteHostLaunch(intent)) null else getMiniProgramFromIntent(intent)
+                if (isObsoleteHostLaunch(intent)) null else getMiniProgramFromIntent(intent)?.takeUnless {
+                    // A task restored from Recents can predate the current card.
+                    findLiveActivity(it.appId)?.embedded != null
+                }
             } catch (error: RuntimeException) {
                 LogUtils.w("DiminaActivity", "Skipping unreadable mini program launch: ${error.message}")
                 null
@@ -2937,7 +3353,7 @@ class DiminaActivity : ComponentActivity() {
             if (activity?.pageLoadFailed?.value == true && activity.isPageResumed) return true
             if (!Dimina.getInstance().isMultiTaskEnabled()) {
                 // A shared host task cannot be selected by moving the whole task forward.
-                return context === activity
+                return context === activity?.hostActivity
             }
             val manager = context.getSystemService(ActivityManager::class.java)
             val tasks = manager.appTasks
@@ -2978,7 +3394,7 @@ class DiminaActivity : ComponentActivity() {
             return true
         }
 
-        private fun findLiveActivity(appId: String): DiminaActivity? =
+        private fun findLiveActivity(appId: String): DiminaPage? =
             activityRegistry.lastMatching(appId) { !it.isFinishing && !it.isDestroyed }
 
         internal fun openMiniProgram(context: Activity, program: MiniProgram, eventChannelId: String? = null) {
@@ -2988,6 +3404,7 @@ class DiminaActivity : ComponentActivity() {
                 return
             }
             val existing = findLiveActivity(program.appId)
+            check(existing?.embedded == null) { "Mini program is attached to an embedded container" }
             if (existing?.taskId != context.taskId) returnTasks[program.appId] = context.taskId
             if (existing != null && !existing.isFinishing && !existing.isDestroyed) {
                 activityRegistry.snapshot(program.appId).forEach { activity ->
@@ -3048,6 +3465,10 @@ class DiminaActivity : ComponentActivity() {
             flag: Int?,
             eventChannelId: String?,
         ) {
+            // Direct Activity launches and non-root page launches bypass task reuse.
+            check(findLiveActivity(miniProgram.appId)?.embedded == null) {
+                "Mini program is attached to an embedded container"
+            }
             val intent = Intent(context, DiminaActivity::class.java).apply {
                 if (miniProgram.root) {
                     MiniProgramTaskIdentity.attach(this, miniProgram.appId, hostSession, hostGeneration)
@@ -3085,22 +3506,15 @@ class DiminaActivity : ComponentActivity() {
             pendingLaunches.clear()
             returnTasks.clear()
             activityRegistry.closeEveryApp { activity ->
-                activity.destroyedByHost = true
-                activity.initializationJob?.cancel()
-                activity.webViewReadyCallbacks.clear()
-                activity.pageReadyCallback = null
-                activity.tabPageStates.values.forEach { state ->
-                    state.webViewReadyCallbacks.clear()
-                    state.pageReadyCallback = null
-                }
-                activity.suspendForMiniProgramNavigation()
-                activity.prepareForColdRestart()
-                // Remove only tasks rooted in Dimina; never remove the host's shared task.
-                if (activity.isTaskRoot) activity.finishAndRemoveTask() else activity.finish()
+                activity.destroyFromHost()
             }
         }
 
         internal fun closeForUninstall(appId: String) {
+            activityRegistry.lastRegistered(appId)?.embedded?.let {
+                it.closeProgram(appId, uninstall = true)
+                return
+            }
             activityRegistry.closeAll(appId) { activity ->
                 activity.prepareForColdRestart()
                 activity.finish()

@@ -20,9 +20,12 @@ public class KeyboardAPI: DMPContainerApi {
     // Hide keyboard
     @BridgeMethod(HIDE_KEYBOARD)
     var hideKeyboard: DMPBridgeMethodHandler = { param, env, callback in
-        // 让当前第一响应者放弃响应状态来隐藏键盘
-        DispatchQueue.main.async {
-            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        InteractionAPI.present(env) { navigation in
+            if let navigation {
+                navigation.view.endEditing(true)
+            } else {
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
         }
 
         let result = DMPMap()

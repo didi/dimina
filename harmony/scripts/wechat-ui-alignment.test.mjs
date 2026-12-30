@@ -91,6 +91,25 @@ test('Toast keeps duration in milliseconds, defaults to 1500ms, dismisses loadin
   assert.deepEqual(hideEvents, [['success', 'hideToast:ok'], ['complete', 'hideToast:ok']])
 })
 
+test('the unsupported share toast stays on the calling card, while fullscreen keeps the system toast (#475)', () => {
+  const local = [], system = []
+  const component = load('Bridges/Share/DMPShareComponent.ets', {
+    '@kit.ArkTS': { List: class {} },
+    '@kit.ArkUI': { promptAction: { showToast: options => system.push(options.message) } },
+  })
+  const { DMPContainerBridgesModuleShare: Share } = load('Bridges/Share/DMPContainerBridgesModule+Share.ets', {
+    '../DMPContainerBridgesModule': base, './DMPShareComponent': component,
+  })
+  const page = { showEmbeddedToast: title => local.push(title) }
+  const card = new Share({ embeddedHost: {}, navigatorManager: { getActivePageRecord: () => page } })
+  card.shareWeixinAppmsg(new map.DMPMap(), () => {})
+  card.showShareEntrance(new map.DMPMap(), () => {})
+  assert.deepEqual(system, [])
+  assert.deepEqual(local, ['暂不支持微信分享', '暂不支持微信分享'])
+  new Share({}).shareWeixinAppmsg(new map.DMPMap(), () => {})
+  assert.deepEqual(system, ['暂不支持微信分享'])
+})
+
 test('Loading records showLoadingMask from params', () => {
   const { default: Loading } = load('Bridges/DMPContainerBridgesModule+Loading.ets', {
     '../Utils/DMPMap': map,
@@ -218,6 +237,100 @@ test('Popup showModal editable forwards placeholderText and returns edited conte
     content: '用户输入内容',
     errMsg: 'showModal:ok',
   })
+})
+
+function embeddedUiFixture() {
+  const { DMPPageRecord } = load('Navigator/DMPPageRecord.ets', {}, { Observed: type => type, setTimeout, clearTimeout })
+  const { ActionSheetController } = load('Bridges/Widget/DMPActionSheetController.ets')
+  const page = new DMPPageRecord(1, 0, 'pages/card', 1, {})
+  page.actionSheetController = new ActionSheetController()
+  page.actionSheetController.setOnShowCallback(data => { page.embeddedSheet = data })
+  const blocked = []
+  const app = {
+    embeddedHost: {}, currentWebViewId: 1,
+    navigatorManager: {
+      getPageRecordById: id => id === page.webViewId ? page : undefined,
+      getActivePageRecord: () => page,
+    },
+    render: { getController: () => ({ webContainer: { setModalInteractionBlocked: value => blocked.push(value) } }) },
+  }
+  const deps = {
+    '../Utils/DMPMap': map, './DMPContainerBridgesModule': base, './DMPTSUtil': {},
+    './Widget/DialogManager': {}, '@ohos.promptAction': {}, '@kit.BasicServicesKit': { deviceInfo: { sdkApiVersion: 18 } },
+  }
+  const { DMPContainerBridgesModulePopUp: Modal } = load('Bridges/DMPContainerBridgesModule+Popup.ets', deps)
+  const { DMPContainerBridgesModuleActionSheet: Sheet } = load('Bridges/DMPContainerBridgesModule+ActionSheet.ets', deps)
+  const { DMPContainerBridgesModuleToast: Toast } = load('Bridges/DMPContainerBridgesModule+Toast.ets', deps, { setTimeout, clearTimeout })
+  const { default: Loading } = load('Bridges/DMPContainerBridgesModule+Loading.ets', deps, { clearTimeout })
+  return { page, app, blocked, modal: new Modal(app), sheet: new Sheet(app), toast: new Toast(app), loading: new Loading(app) }
+}
+
+test('a duplicate action sheet cannot replace the live callback and a stale modal tap cannot close the next one (#475)', () => {
+  const { page, modal, sheet, blocked } = embeddedUiFixture()
+  const outcomes = []
+  const callback = name => (res, type) => { if (type !== 'complete') outcomes.push([name, type]) }
+  const options = new map.DMPMap({ itemList: ['1'] })
+  sheet.showActionSheet(options, callback('original'), 1)
+  sheet.showActionSheet(options, callback('second'), 1)
+  page.dismissEmbeddedSheet(0)
+  assert.deepEqual(outcomes, [['second', 'fail'], ['original', 'success']])
+  outcomes.length = 0
+  modal.showModal(new map.DMPMap(), callback('first'), 1)
+  const first = page.embeddedModal
+  first.confirm()
+  modal.showModal(new map.DMPMap(), callback('next'), 1)
+  first.confirm()
+  assert.ok(page.consumeEmbeddedBack())
+  assert.deepEqual(outcomes, [['first', 'success'], ['next', 'success']])
+  assert.deepEqual(blocked, [true, false, true, false])
+})
+
+test('embedded teardown settles prompts once and clears pending toast timers (#475)', () => {
+  const { page, modal, sheet, toast, loading, blocked } = embeddedUiFixture()
+  const outcomes = []
+  const done = (res, type) => { if (type !== 'complete') outcomes.push(res.get('errMsg')) }
+  toast.showToast(new map.DMPMap({ title: 'first', mask: true }), () => {}, 1)
+  loading.showLoading(new map.DMPMap({ title: 'wait', mask: true }), () => {}, 1)
+  assert.equal(page.embeddedToast, undefined)
+  toast.showToast(new map.DMPMap({ title: 'second' }), () => {}, 1)
+  assert.equal(page.isShowLoading, false)
+  assert.equal(page.showLoadingMask, false)
+  modal.showModal(new map.DMPMap(), done, 1)
+  const stale = page.embeddedModal
+  sheet.showActionSheet(new map.DMPMap({ itemList: ['tap'] }), done, 1)
+  page.clearEmbeddedPrompts()
+  page.clearEmbeddedPrompts()
+  stale.confirm()
+  assert.deepEqual(outcomes.sort(), ['showActionSheet:fail cancel', 'showModal:fail'])
+  assert.equal(page.embeddedToast, undefined)
+  assert.equal(page.embeddedToastTimer, undefined)
+  assert.equal(page.consumeEmbeddedBack(), false)
+  assert.deepEqual(blocked, [true, false])
+})
+
+test('embedded clipboard feedback stays with the initiating page and respects disableToast (#475)', async () => {
+  const { app, page, toast } = embeddedUiFixture()
+  let globalToasts = 0
+  const { DMPContainerBridgesModuleClipBoard: Clipboard } = load('Bridges/DMPContainerBridgesModule+Clipboard.ets', {
+    '../Utils/DMPMap': map, './DMPContainerBridgesModule': base, './DMPTSUtil': {},
+    '@ohos.pasteboard': { getSystemPasteboard: () => ({ setData: async () => {} }), createData() {} },
+    '@ohos.systemDateTime': {}, '../EventTrack/DMPLogger': { DMPLogger: { i() {}, e() {} } },
+    '@kit.ArkUI': { promptAction: { showToast: () => { globalToasts++ } } },
+    '../Utils/DMPContextUtils': {}, '../Utils/DMPPermissionUtils': {}, '@kit.BasicServicesKit': {},
+  })
+  const clipboard = new Clipboard(app)
+  const copy = (disableToast = false) => new Promise(resolve =>
+    clipboard.setClipboardData(new map.DMPMap({ data: 'text', disableToast }), (_, type) => {
+      if (type !== 'complete') resolve(type)
+    }, 1))
+  assert.equal(await copy(), 'success')
+  assert.equal(globalToasts, 0)
+  assert.equal(page.embeddedToast, '内容已复制')
+  toast.hideToast(new map.DMPMap(), () => {}, 1)
+  await copy(true)
+  assert.equal(page.embeddedToast, undefined)
+  await new Clipboard({}).setClipboardData(new map.DMPMap({ data: 'text' }), () => {})
+  assert.equal(globalToasts, 1)
 })
 
 test('miniapp status bar follows tabs and pages, serializes writes, and restores the host window', async () => {

@@ -1,10 +1,12 @@
 package com.didi.dimina.api
 
 import com.didi.dimina.api.ext.ExtBridgeApi
+import com.didi.dimina.api.ui.InteractionApi
 import com.didi.dimina.api.ext.ExtModuleHandler
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -65,14 +67,37 @@ class ApiRegistry {
         responseCallback: (String) -> Unit,
         onUnhandled: (() -> Unit)?,
         extBridge: Boolean? = null,
+    ): APIResult = invoke(activity.page, appId, apiName, params, responseCallback, onUnhandled, extBridge)
+
+    internal fun invoke(
+        activity: DiminaPage,
+        appId: String,
+        apiName: String,
+        params: JSONObject,
+        responseCallback: (String) -> Unit,
+        onUnhandled: (() -> Unit)?,
+        extBridge: Boolean? = null,
     ): APIResult {
         if (extBridge == true) {
             return extBridgeApi.handleAction(activity, appId, apiName, params, responseCallback)
         }
 
+        if (activity.embedded != null && (apiName == "onWindowResize" || apiName == "offWindowResize")) {
+            activity.embedded.subscribe(appId, if (apiName == "onWindowResize") params.optString("callbackId", params.optString("success")) else null)
+            return NoneResult()
+        }
+
         // 1. 优先命中已注册的标准 API
         apiHandlers[apiName]?.let { handler ->
-            return handler.handleAction(activity, appId, apiName, params, responseCallback)
+            // Keep the Activity override for third-party handlers on the original host.
+            val host = activity.hostActivity
+            return when {
+                handler is InteractionApi && activity.embeddedInteractions != null ->
+                    activity.embeddedInteractions.handleAction(activity, appId, apiName, params, responseCallback)
+                activity.embedded == null && host is DiminaActivity -> handler.handleAction(host, appId, apiName, params, responseCallback)
+                handler is BaseApiHandler -> handler.handleAction(activity, appId, apiName, params, responseCallback)
+                else -> ApiUtils.createUnsupportedErrorResponse(apiName)
+            }
         }
 
         // 2. 兼容旧 JSSDK 中通过 params.module 标识的扩展调用。

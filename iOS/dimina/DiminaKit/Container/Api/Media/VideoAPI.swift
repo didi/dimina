@@ -45,7 +45,7 @@ public class VideoAPI: DMPContainerApi {
         
         // 如果sourceTypes包含多种选择，则显示ActionSheet让用户选择
         if sourceType.count > 1 {
-            DispatchQueue.main.async {
+            InteractionAPI.present(env, onInactive: callback) { embedded in
                 // 准备ActionSheet选项
                 var options: [String] = []
                 var optionTypes: [String] = []
@@ -61,7 +61,7 @@ public class VideoAPI: DMPContainerApi {
                 }
                 
                 // 显示ActionSheet
-                ActionSheetManager.shared.showActionSheet(itemList: options) { selectedIndex in
+                (embedded?.actionSheet ?? ActionSheetManager.shared).showActionSheet(itemList: options) { selectedIndex in
                     if selectedIndex >= 0 && selectedIndex < optionTypes.count {
                         let selectedType = optionTypes[selectedIndex]
                         
@@ -101,7 +101,7 @@ public class VideoAPI: DMPContainerApi {
         
         // 如果sourceTypes包含多种选择，则显示ActionSheet让用户选择
         if sourceType.count > 1 {
-            DispatchQueue.main.async {
+            InteractionAPI.present(env, onInactive: callback) { embedded in
                 // 准备ActionSheet选项
                 var options: [String] = []
                 var optionTypes: [String] = []
@@ -117,7 +117,7 @@ public class VideoAPI: DMPContainerApi {
                 }
                 
                 // 显示ActionSheet
-                ActionSheetManager.shared.showActionSheet(itemList: options) { selectedIndex in
+                (embedded?.actionSheet ?? ActionSheetManager.shared).showActionSheet(itemList: options) { selectedIndex in
                     if selectedIndex >= 0 && selectedIndex < optionTypes.count {
                         let selectedType = optionTypes[selectedIndex]
                         

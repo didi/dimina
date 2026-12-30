@@ -9,7 +9,7 @@ import android.text.TextUtils
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -25,7 +25,7 @@ class VibrateAPI : BaseApiHandler() {
     override val apiNames = setOf(VIBRATE_SHORT, VIBRATE_LONG)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -79,7 +79,7 @@ class VibrateAPI : BaseApiHandler() {
         }
         return pattern
     }
-    private fun vibrate(activity: DiminaActivity, effect: VibrationEffect) {
+    private fun vibrate(activity: DiminaPage, effect: VibrationEffect) {
         // Get Vibrator service
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vibratorManager = activity.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager

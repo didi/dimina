@@ -37,6 +37,7 @@ import com.amap.api.location.AMapLocationClient
 import com.amap.api.services.core.ServiceSettings
 import com.didi.dimina.map.Gcj02LocationProvider
 import com.didi.dimina.map.LocationCoordinate
+import com.didi.dimina.map.EmbeddedMapHost
 import com.didi.dimina.map.LocationPickerProvider
 import com.didi.dimina.map.LocationSelection
 import com.didi.dimina.map.MapEvents
@@ -52,8 +53,26 @@ class AMapProvider(private val apiKey: String, private val hasPrivacyConsent: ()
         return AMapInstance(activity, events)
     }
 
+    override fun createEmbedded(host: EmbeddedMapHost, events: MapEvents): MapInstance {
+        initializeMap(host.activity)
+        return AMapInstance(host.activity, events, host)
+    }
+
     override fun chooseLocation(
         activity: Activity,
+        initialLocation: LocationCoordinate?,
+        completion: (Result<LocationSelection>) -> Unit,
+    ): Runnable = openPicker(activity, null, initialLocation, completion)
+
+    override fun chooseLocationEmbedded(
+        host: EmbeddedMapHost,
+        initialLocation: LocationCoordinate?,
+        completion: (Result<LocationSelection>) -> Unit,
+    ): Runnable = openPicker(host.activity, host, initialLocation, completion)
+
+    private fun openPicker(
+        activity: Activity,
+        host: EmbeddedMapHost?,
         initialLocation: LocationCoordinate?,
         completion: (Result<LocationSelection>) -> Unit,
     ): Runnable {
@@ -64,7 +83,7 @@ class AMapProvider(private val apiKey: String, private val hasPrivacyConsent: ()
         AMapLocationClient.updatePrivacyShow(activity, true, true)
         AMapLocationClient.updatePrivacyAgree(activity, true)
         AMapLocationClient.setApiKey(apiKey)
-        return AMapLocationPicker(activity, initialLocation, completion).show()
+        return AMapLocationPicker(activity, initialLocation, completion, host).show()
     }
 
     override fun createLocationConverter(context: Context): (LocationCoordinate) -> LocationCoordinate {
@@ -88,7 +107,11 @@ class AMapProvider(private val apiKey: String, private val hasPrivacyConsent: ()
     }
 }
 
-private class AMapInstance(private val activity: Activity, private val events: MapEvents) : MapInstance {
+private class AMapInstance(
+    private val activity: Activity,
+    private val events: MapEvents,
+    private val embeddedHost: EmbeddedMapHost? = null,
+) : MapInstance {
     private val regionChanges = AMapRegionChanges()
     // TextureView participates in the host/WebView composition and ancestor clipping.
     private val mapView = object : TextureMapView(activity) {
@@ -166,7 +189,7 @@ private class AMapInstance(private val activity: Activity, private val events: M
     init {
         mapView.onCreate(Bundle())
         map = mapView.map
-        images = AMapMapImages(activity, map)
+        images = AMapMapImages(activity, map, embeddedHost)
         mapView.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
             val width = right - left
             val height = bottom - top
@@ -279,6 +302,10 @@ private class AMapInstance(private val activity: Activity, private val events: M
 
     private fun ensureLocationPermission(callback: (Boolean) -> Unit) {
         if (hasLocationPermission()) { callback(true); return }
+        if (embeddedHost != null) {
+            embeddedHost.requestLocationPermission { callback(hasLocationPermission()) }
+            return
+        }
         val host = activity as? DiminaActivity
         if (host == null) { callback(false); return }
         host.handleAuthorization(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) {

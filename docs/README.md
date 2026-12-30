@@ -10,7 +10,7 @@ Dimina（星河小程序）由 DMCC 编译器、逻辑层与渲染层运行时�
 
 | 场景 | 推荐文档 | 说明 |
 | --- | --- | --- |
-| 将已有小程序接入宿主 | [小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration) | 从源码编译、制作资源包到首次启动 |
+| 将已有小程序接入宿主 | [小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration) | 从源码编译、制作资源包到首次启动，也可选择[嵌入原生页面](https://didi.github.io/dimina/docs.html?doc=integration#嵌入原生页面) |
 | 核对已支持的组件与 API | [能力参考](https://didi.github.io/dimina/docs.html?doc=api-reference) | 模板标签、内置组件、API 与平台差异基线 |
 | 排查接入失败与外观定制 | [接入与排查](https://didi.github.io/dimina/docs.html?doc=troubleshooting) | 启动诊断、调试入口与宿主外观适配 |
 | 从 Flutter 宿主启动小程序 | [Flutter 宿主接入](https://didi.github.io/dimina/docs.html?doc=flutter) | 原生全屏容器接入，附 [Flutter 示例工程](https://didi.github.io/dimina/docs.html?doc=flutter-example) |

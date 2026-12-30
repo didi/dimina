@@ -4,7 +4,7 @@ import android.view.WindowManager
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 class ScreenApi : BaseApiHandler() {
@@ -15,7 +15,7 @@ class ScreenApi : BaseApiHandler() {
     override val apiNames = setOf(SET_KEEP_SCREEN_ON)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -26,7 +26,10 @@ class ScreenApi : BaseApiHandler() {
                 put("errMsg", "$SET_KEEP_SCREEN_ON:fail invalid keepScreenOn")
             }, completeCarriesResult = true)
         }
-        if (params.optBoolean("keepScreenOn")) {
+        val enabled = params.optBoolean("keepScreenOn")
+        if (activity.embedded != null) {
+            activity.runOnUiThread { activity.embedded.surfaceFor(activity)?.keepScreenOn = enabled }
+        } else if (enabled) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)

@@ -3,7 +3,7 @@ package com.didi.dimina.api.ui
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 class NativeComponentApi : BaseApiHandler() {
@@ -16,7 +16,7 @@ class NativeComponentApi : BaseApiHandler() {
     )
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,

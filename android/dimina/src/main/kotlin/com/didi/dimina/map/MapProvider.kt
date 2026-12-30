@@ -2,13 +2,35 @@ package com.didi.dimina.map
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.View
+import android.view.ViewGroup
 import androidx.annotation.MainThread
+import androidx.lifecycle.LifecycleOwner
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
+
+/** Page-scoped capabilities for providers in an ordinary host Activity. */
+class EmbeddedMapHost internal constructor(private val page: DiminaPage) : LifecycleOwner by page {
+    val activity: Activity get() = page.hostActivity
+    val container: ViewGroup get() = checkNotNull(page.embedded?.surfaceFor(page)) { "Map page closed" }
+
+    @MainThread
+    fun requestLocationPermission(callback: (Boolean) -> Unit) {
+        if (page.isFinishing || page.isDestroyed) return callback(false)
+        page.handleAuthorization(arrayOf(
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            android.Manifest.permission.ACCESS_FINE_LOCATION,
+        ), callback)
+    }
+
+    suspend fun loadMapOverlayImage(source: String): Bitmap = page.loadMapOverlayImage(source)
+}
 
 /** Vendor-independent native map contract. All methods and callbacks run on the UI thread. */
 interface MapProvider {
     fun create(activity: Activity, events: MapEvents): MapInstance
+    fun createEmbedded(host: EmbeddedMapHost, events: MapEvents): MapInstance = create(host.activity, events)
 }
 
 data class LocationCoordinate(val latitude: Double, val longitude: Double) {
@@ -31,6 +53,12 @@ interface LocationPickerProvider : MapProvider {
         initialLocation: LocationCoordinate?,
         completion: (Result<LocationSelection>) -> Unit,
     ): Runnable
+
+    fun chooseLocationEmbedded(
+        host: EmbeddedMapHost,
+        initialLocation: LocationCoordinate?,
+        completion: (Result<LocationSelection>) -> Unit,
+    ): Runnable = chooseLocation(host.activity, initialLocation, completion)
 }
 
 /** Optional conversion of system WGS-84 coordinates to the provider's GCJ-02 map coordinates. */
@@ -75,6 +103,13 @@ object MapProviders {
     @MainThread
     fun create(activity: Activity, events: MapEvents): MapInstance =
         (activeProvider ?: error("Native map provider is not configured")).create(activity, events)
+
+    @MainThread
+    internal fun create(page: DiminaPage, events: MapEvents): MapInstance {
+        if (page.embedded == null) return create(page.hostActivity, events)
+        return (activeProvider ?: error("Native map provider is not configured"))
+            .createEmbedded(EmbeddedMapHost(page), events)
+    }
 
     internal fun locationPicker(): LocationPickerProvider? = activeProvider as? LocationPickerProvider
 

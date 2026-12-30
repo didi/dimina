@@ -3,9 +3,8 @@ package com.didi.dimina.api.ui
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.SyncResult
-import com.didi.dimina.common.Utils
 import com.didi.dimina.engine.qjs.JSValue
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -19,7 +18,7 @@ class MenuApi : BaseApiHandler() {
     override val apiNames = setOf(GET_MENU_BUTTON_BOUNDING_CLIENT_RECT)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -27,7 +26,7 @@ class MenuApi : BaseApiHandler() {
     ): APIResult {
         return when (apiName) {
             GET_MENU_BUTTON_BOUNDING_CLIENT_RECT -> {
-                SyncResult(JSValue.createObject(Utils.getMenuButtonBoundingClientRect(activity).toString()))
+                SyncResult(JSValue.createObject(activity.menuRect().toString()))
             }
 
             else -> super.handleAction(activity, appId, apiName, params, responseCallback)

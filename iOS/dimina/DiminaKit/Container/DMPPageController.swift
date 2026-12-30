@@ -15,7 +15,7 @@ import WebKit
 public class DMPPageController: UIViewController {
 
     // Weak reference to the navigator
-    private weak var navigator: DMPNavigator?
+    private(set) weak var navigator: DMPNavigator?
 
     // Page properties
     private let pagePath: String
@@ -56,6 +56,8 @@ public class DMPPageController: UIViewController {
     private var isWebViewDestroyed = false
     private var hasDispatchedPageUnload = false
     private var hasStartedLoading = false
+    private var lastViewportSize: CGSize?
+    private weak var embeddedPreview: UIViewController?
     private var hasShownLaunchLoading = false
     private var pageLoadFailed = false
     private var navigationStatusBarStyle: UIStatusBarStyle = .darkContent
@@ -172,8 +174,8 @@ public class DMPPageController: UIViewController {
     }
 
     @objc private func keyboardFrameChanged(_ notification: Notification) {
-        guard let window = viewIfLoaded?.window, window.isKeyWindow,
-              navigationController?.topViewController === self,
+        guard !isWebViewDestroyed, let window = viewIfLoaded?.window, window.isKeyWindow,
+              let navigator, navigator.isActiveNavigationOwner(), navigator.activePageController() === self,
               notification.userInfo?[UIResponder.keyboardIsLocalUserInfoKey] as? Bool != false
         else { return }
         let screen = window.screen
@@ -181,14 +183,17 @@ public class DMPPageController: UIViewController {
 
         let webViewId = webview.getWebViewId()
         if notification.name == UIResponder.keyboardWillHideNotification {
-            app?.notifyKeyboardHeight(0, webViewId: webViewId)
+            app?.clearKeyboardHeight(webViewId: webViewId)
             return
         }
         guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
         let overlap = view.bounds.intersection(view.convert(frame, from: screen.coordinateSpace))
         let height = overlap.isNull ? 0 : Int(overlap.height.rounded())
-        if height == 0 || containsFirstResponder(webview.getWebView()) {
+        if height > 0 && containsFirstResponder(webview.getWebView()) {
             app?.notifyKeyboardHeight(height, webViewId: webViewId)
+        } else {
+            // The keyboard can stay visible while focus moves to the host.
+            app?.clearKeyboardHeight(webViewId: webViewId)
         }
     }
 
@@ -198,6 +203,7 @@ public class DMPPageController: UIViewController {
 
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
+        updateEmbeddedViewport()
         navigator?.updateCapsuleLayout()
         if let customNavigationBar = customNavigationBar, !customNavigationBar.isHidden {
             view.bringSubviewToFront(customNavigationBar)
@@ -212,6 +218,57 @@ public class DMPPageController: UIViewController {
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         startLoadingIfNeeded()
+        updateEmbeddedViewport()
+    }
+
+    /// SDK previews belong to the current page. A UIKit full-screen presentation
+    /// would otherwise cover the host and any other embedded mini programs.
+    func presentEmbeddedPreview(_ controller: UIViewController) -> Bool {
+        guard let navigator, navigator.isEmbedded, navigator.isActiveNavigationOwner(),
+              navigator.activePageController() === self, embeddedPreview == nil,
+              viewIfLoaded?.window != nil, !isWebViewDestroyed else { return false }
+        view.endEditing(true)
+        embeddedPreview = controller
+        addChild(controller)
+        controller.view.frame = view.bounds
+        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        controller.view.clipsToBounds = true
+        controller.beginAppearanceTransition(true, animated: false)
+        view.addSubview(controller.view)
+        controller.didMove(toParent: self)
+        controller.endAppearanceTransition()
+        return true
+    }
+
+    func dismissEmbeddedPreview() {
+        guard let controller = embeddedPreview else { return }
+        embeddedPreview = nil
+        controller.willMove(toParent: nil)
+        controller.beginAppearanceTransition(false, animated: false)
+        controller.view.removeFromSuperview()
+        controller.removeFromParent()
+        controller.endAppearanceTransition()
+    }
+
+    func updateEmbeddedViewport() {
+        guard let app, let navigator, navigator.isActiveNavigationOwner(),
+              let card = navigator.navigationController as? DMPEmbeddedNavigationController, card.isPresentedInHost,
+              navigator.activePageController() === self, !isWebViewDestroyed,
+              let view = viewIfLoaded, view.window != nil, !view.bounds.isEmpty else { return }
+        let bounds = view.bounds
+        // A host may insert the child after its own appearance transition.
+        // UIKit doesn't always forward viewDidAppear in that case.
+        startLoadingIfNeeded()
+        // Keep the initial measurement until domReady. A layout change while
+        // scripts are loading must not disappear into a non-existent Page.
+        let id = webview.getWebViewId()
+        let resized = lastViewportSize.map { $0 != bounds.size } ?? false
+        if resized {
+            guard app.getCurrentWebViewId() == id,
+                  navigator.pageRecord(webViewId: id)?.embeddedDomReady == true else { return }
+        }
+        lastViewportSize = bounds.size
+        app.container?.updateEmbeddedViewport(webViewId: id, size: bounds.size, pageResized: resized)
     }
 
     private func startLoadingIfNeeded() {
@@ -580,7 +637,7 @@ public class DMPPageController: UIViewController {
         customNavigationLoadingIndicator?.color = textColor
         updateCustomBackButton(darkStyle: darkStyle)
         updateCustomHomeButton(darkStyle: darkStyle)
-        if let navigator, navigator.isActiveNavigationOwner(),
+        if let navigator, !navigator.isEmbedded, navigator.isActiveNavigationOwner(),
            let top = navigator.navigationController?.topViewController,
            top === self || (top as? DMPTabBarContainerController)?.currentPageController === self {
             navigator.updateCapsuleAppearance(whiteForeground: darkStyle)
@@ -968,6 +1025,7 @@ public class DMPPageController: UIViewController {
             }
         }
 
+        if navigator?.isEmbedded == true { isCustomNavigationStyle = true }
         updateNavigationTitle(title)
         updateNavigationColor(backgroundColor: backgroundColor, textColor: textColor, darkStyle: darkStyle)
         updateNavigationBarLoading(pageRecord?.navigationBarLoading ?? false)
@@ -1067,7 +1125,8 @@ public class DMPPageController: UIViewController {
            let alertMessage = record.alertBeforeUnloadMessage,
            !alertMessage.isEmpty
         {
-            ModalManager.shared.showModal(
+            let embedded = navigationController as? DMPEmbeddedNavigationController
+            (embedded?.modal ?? ModalManager.shared).showModal(
                 title: "",
                 content: alertMessage,
                 showCancel: true,
@@ -1098,6 +1157,7 @@ public class DMPPageController: UIViewController {
 
     public override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        dismissEmbeddedPreview()
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
         NotificationCenter.default.removeObserver(self, name: UIResponder.keyboardWillHideNotification, object: nil)
         app?.clearKeyboardHeight(webViewId: webview.getWebViewId())

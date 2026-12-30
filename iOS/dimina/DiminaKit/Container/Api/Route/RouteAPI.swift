@@ -517,7 +517,7 @@ public class RouteAPI: DMPContainerApi {
             )
             return nil
         }
-        guard !DMPAppManager.sharedInstance().isMiniProgramOperationInFlight() else {
+        guard !DMPAppManager.sharedInstance().isMiniProgramOperationInFlight(for: app) else {
             invokeFailure(
                 api: api,
                 callback: callback,

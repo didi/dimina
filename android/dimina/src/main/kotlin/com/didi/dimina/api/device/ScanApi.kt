@@ -4,7 +4,7 @@ import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -19,7 +19,7 @@ class ScanApi : BaseApiHandler() {
     override val apiNames = setOf(SCAN_CODE)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -29,19 +29,16 @@ class ScanApi : BaseApiHandler() {
             SCAN_CODE -> {
                 val options = ScanCodeOptions.from(params)
                 if (options.scanTypes.isEmpty()) {
-                    ApiUtils.invokeFail(params, JSONObject().apply {
-                        put("errMsg", "$SCAN_CODE:fail invalid scanType")
-                    }, responseCallback)
-                    ApiUtils.invokeComplete(params, responseCallback)
+                    val failure = JSONObject().put("errMsg", "$SCAN_CODE:fail invalid scanType")
+                    ApiUtils.invokeFail(params, failure, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, failure)
                     return NoneResult()
                 }
                 activity.handleScanCode(options) { success, result ->
-                    if (success) {
-                        ApiUtils.invokeSuccess(params, result, responseCallback)
-                    } else {
-                        ApiUtils.invokeFail(params, normalizeFailure(result), responseCallback)
-                    }
-                    ApiUtils.invokeComplete(params, responseCallback)
+                    val response = if (success) result else normalizeFailure(result)
+                    if (success) ApiUtils.invokeSuccess(params, response, responseCallback)
+                    else ApiUtils.invokeFail(params, response, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, response)
                 }
                 NoneResult()
             }

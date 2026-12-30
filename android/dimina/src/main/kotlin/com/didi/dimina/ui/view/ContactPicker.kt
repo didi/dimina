@@ -6,6 +6,7 @@ import android.provider.ContactsContract
 import android.app.Activity
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.ActivityResultCaller
 import androidx.activity.result.contract.ActivityResultContracts
 import org.json.JSONObject
 
@@ -15,7 +16,9 @@ import org.json.JSONObject
  * ContactPicker handles all contact-related permission requests and operations.
  * It encapsulates the permission launchers and contact selection functionality.
  */
-class ContactPicker(private val activity: ComponentActivity) {
+class ContactPicker internal constructor(private val activity: ComponentActivity, private val caller: ActivityResultCaller) {
+    constructor(activity: ComponentActivity) : this(activity, activity)
+
     
     // Permission launchers
     private lateinit var contactPermissionLauncher: ActivityResultLauncher<String>
@@ -34,7 +37,7 @@ class ContactPicker(private val activity: ComponentActivity) {
     }
     
     private fun initializePermissionLaunchers() {
-        contactPermissionLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        contactPermissionLauncher = caller.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
                 launchChooseContact()
             } else {
@@ -45,7 +48,7 @@ class ContactPicker(private val activity: ComponentActivity) {
             }
         }
         
-        chooseContactLauncher = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        chooseContactLauncher = caller.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode == Activity.RESULT_OK) {
                 val contactUri = result.data?.data ?: return@registerForActivityResult
                 val contentResolver = activity.contentResolver
@@ -92,7 +95,7 @@ class ContactPicker(private val activity: ComponentActivity) {
             contactApiCallback = null
         }
         
-        writeContactPermissionLauncher = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        writeContactPermissionLauncher = caller.registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             addContactResultCallback?.invoke(granted)
             addContactResultCallback = null
         }

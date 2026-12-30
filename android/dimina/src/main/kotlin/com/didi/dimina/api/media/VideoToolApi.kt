@@ -16,7 +16,7 @@ import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.MediaFileUtils
 import com.didi.dimina.common.PathUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,7 +33,7 @@ class VideoToolApi : BaseApiHandler() {
     override val apiNames = setOf(GET_VIDEO_INFO, SAVE_VIDEO_TO_PHOTOS_ALBUM, COMPRESS_VIDEO)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -46,7 +46,7 @@ class VideoToolApi : BaseApiHandler() {
     }
 
     private fun getVideoInfo(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,
@@ -64,7 +64,7 @@ class VideoToolApi : BaseApiHandler() {
     }
 
     private fun saveVideo(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,
@@ -110,7 +110,7 @@ class VideoToolApi : BaseApiHandler() {
     }
 
     private fun compressVideo(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,

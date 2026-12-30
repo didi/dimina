@@ -100,7 +100,7 @@ test('missing, detached, closed and failing WebViews produce explicit query fail
 })
 
 function wrapperFixture() {
-  const posted = [], timers = new Map(), calls = [], deadlines = []
+  const posted = [], timers = new Map(), calls = [], deadlines = [], rendered = []
   let terminated = 0, timerId = 0
   class Worker {
     registerGlobalCallObject() {}
@@ -115,12 +115,22 @@ function wrapperFixture() {
     '@kit.ArkTS': { worker: { ThreadWorker: Worker }, util: { TextDecoder: { create: () => ({ decodeToString: bytes => new TextDecoder().decode(bytes) }) } } },
     '../DApp/DMPAppManager': { DMPAppManager: { sharedInstance: () => ({ getApp: () => ({ render: { canvasNodeSync: async (body, deadline) => { calls.push(body.toJSON()); deadlines.push(deadline); return '{"queries":{"location":2}}' } } }) }) } },
     '../Utils/DMPMap': { DMPMap }, '../DApp/DMPApp': {}, '../EventTrack/DMPLogger': { DMPLogger: noLog },
-    '../EventTrack/Tags': { Tags: {} }, './DMPChannelProxyNext': {}, './DMPSendableObjects': messages,
+    '../EventTrack/Tags': { Tags: {} }, './DMPChannelProxyNext': {
+      DMPChannelProxyNext: { ServiceToRenderWithAppIndex: (...args) => rendered.push(args) },
+    }, './DMPSendableObjects': messages,
     './DMPWorkerCaller': { DMPWorkerCaller: class {} }, './DMPWorkerFlushBarrier': barrier,
     '@ohos.app.ability.common': {}, '../Utils/DMPContextUtils': {}, '../Bundle/Util/DMPFileUrlConvertor': {},
   }, { setTimeout: callback => { const id = ++timerId; timers.set(id, callback); return id }, clearTimeout: id => timers.delete(id) })
-  return { wrapper: new DMPWorkerWrapper(7), posted, calls, deadlines, timers, terminated: () => terminated }
+  return { wrapper: new DMPWorkerWrapper(7), posted, calls, deadlines, timers, rendered, terminated: () => terminated }
 }
+
+test('a debug log level matching a card ID does not deliver text to its renderer', () => {
+  const { wrapper, rendered } = wrapperFixture()
+  const bytes = text => new TextEncoder().encode(text).buffer
+  wrapper.w.onmessage({ data: new messages.WorkerResponse(2, bytes('card closed'), 'sendLogToContainer') })
+  wrapper.w.onmessage({ data: new messages.WorkerResponse(2, bytes('{"type":"render"}')) })
+  assert.deepEqual(rendered, [['{"type":"render"}', 2, 7]])
+})
 
 test('container returns real feedback and rejects an expired query before executing GPU commands', async () => {
   const f = wrapperFixture()

@@ -13,17 +13,32 @@ internal class MiniProgramWebView(context: Context) : WebView(context) {
     var renderMessages: RenderMessageQueue? = null
 
     fun clearRenderBridge() {
+        resetEmbeddedInput()
         renderBridgeCleanup?.invoke()
         renderBridgeCleanup = null
     }
     private var focusGeneration = 0
     private var keyboardPending = false
+    var embedded = false
+    // Each tab owns its DOM focus. A field at the card edge requests zero
+    // bottom spacing, whereas adjust-position=false sends no request at all.
+    var embeddedInputBottom: Double? = null
+
+    fun resetEmbeddedInput() {
+        if (!embedded || embeddedInputBottom == null) return
+        embeddedInputBottom = null
+        translationY = 0f
+    }
+
+    // A host editor or another card can own focus in the same window.
+    private fun mayTakeFocus(): Boolean = !embedded || hasFocus() || rootView.findFocus() == null
+
     var isPageActive = false
         set(value) {
             if (field == value) return
             field = value
             if (value) {
-                if (isAttachedToWindow) requestFocus()
+                if (isAttachedToWindow && mayTakeFocus()) requestFocus()
                 showPendingKeyboard()
             } else {
                 cancelPendingKeyboard()
@@ -36,6 +51,7 @@ internal class MiniProgramWebView(context: Context) : WebView(context) {
             fun focusChanged(editing: Boolean) {
                 post {
                     focusGeneration++
+                    if (!editing) resetEmbeddedInput()
                     keyboardPending = editing && isPageActive
                     showPendingKeyboard()
                 }
@@ -72,6 +88,7 @@ internal class MiniProgramWebView(context: Context) : WebView(context) {
     }
 
     private fun cancelPendingKeyboard() {
+        resetEmbeddedInput()
         focusGeneration++
         keyboardPending = false
     }
@@ -84,7 +101,7 @@ internal class MiniProgramWebView(context: Context) : WebView(context) {
             if (generation != focusGeneration || !keyboardPending || !isPageActive ||
                 !isAttachedToWindow || !hasWindowFocus() || !isShown) return@evaluateJavascript
             keyboardPending = false
-            if (editing == "true") {
+            if (editing == "true" && mayTakeFocus()) {
                 requestFocus()
                 SoftwareKeyboardControllerCompat(this).show()
             }
@@ -95,7 +112,7 @@ internal class MiniProgramWebView(context: Context) : WebView(context) {
         super.onAttachedToWindow()
         // Without native focus, Chromium can change activeElement without dispatching focusin.
         // Only the selected page owns focus; pooled and background tab WebViews must not take it.
-        if (isPageActive) requestFocus()
+        if (isPageActive && mayTakeFocus()) requestFocus()
         showPendingKeyboard()
     }
 

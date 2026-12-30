@@ -186,6 +186,7 @@ function resourceNavigationFixture() {
   const app = navigator.app
   const diagnostics = { DMPRuntimeDiagnostics: { launch() {} } }
   const container = load('Container/DMPContainer.ets', {
+    '../Bridges/DMPTSUtil': {}, './DMPEmbeddedHost': {},
     '../Bridges/DMPBridges': {}, '../EventTrack/DMPRuntimeDiagnostics': diagnostics,
     '../Service/DMPChannelProxyNext': {}, '../Utils/DMPMap': { DMPMap },
     '../Utils/DMPContextUtils': {}, '../Utils/DMPHostEnvBuilder': {},

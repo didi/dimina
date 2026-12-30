@@ -8,6 +8,7 @@ import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
 import com.didi.dimina.Dimina
 import com.didi.dimina.api.ui.LoadingTestActivity
 import com.didi.dimina.bean.*
@@ -69,6 +70,10 @@ class CanvasBinaryTest {
                     bridge.init()
                 }
                 assertTrue("bundled Render loaded", loaded.await(15, TimeUnit.SECONDS))
+                // Query the installed WebView independently of the SDK handshake.
+                // Old providers only support string messages even with a current Render.
+                val arrayBufferSupported = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)
+                val expectBinary = arrayBufferSupported && !legacy
                 if (legacy) {
                     val changed = CountDownLatch(1)
                     scenario.onActivity { web.evaluateJavascript("delete globalThis.__diminaCanvasBinaryAcknowledgements") { changed.countDown() } }
@@ -84,7 +89,7 @@ class CanvasBinaryTest {
                 """.trimIndent())
                 assertTrue(create.toString(), create.booleanValue)
                 val deadline = System.currentTimeMillis() + 5000
-                while (!legacy && !core.isCanvasBinaryReady(page) && System.currentTimeMillis() < deadline) Thread.sleep(2)
+                while (expectBinary && !core.isCanvasBinaryReady(page) && System.currentTimeMillis() < deadline) Thread.sleep(2)
                 val result = core.evaluate("""
                     (()=>{try{
                         const pixels=new Uint8Array(256*256*4).fill(255);
@@ -100,17 +105,25 @@ class CanvasBinaryTest {
                             const output=new Uint8Array(expected.length);gl.readPixels(0,0,256,256,gl.RGBA,gl.UNSIGNED_BYTE,output);
                             exact=exact&&output.every((value,index)=>value===expected[index]);
                         }
-                        return JSON.stringify({binary:descriptor.packed instanceof ArrayBuffer,compressed:descriptor.encoding==='rle32-v1',exact,ordered,error:gl.getError()});
+                        return JSON.stringify({binary:descriptor.packed instanceof ArrayBuffer,base64:typeof descriptor.base64==='string'&&descriptor.base64.length>0,
+                            compressed:descriptor.encoding==='rle32-v1',exact,ordered,error:gl.getError()});
                     }catch(e){return JSON.stringify({error:String(e),stack:e.stack})}})()
                 """.trimIndent())
                 val report = JSONObject(result.stringValue ?: "{}")
-                println("CANVAS_BINARY_REPORT=$report")
-                assertEquals(report.toString(), !legacy, report.optBoolean("binary"))
+                report.put("arrayBufferSupported", arrayBufferSupported)
+                    .put("acknowledgements", !legacy)
+                    .put("ready", core.isCanvasBinaryReady(page))
+                instrumentation.sendStatus(0, android.os.Bundle().apply {
+                    putString("stream", "\nCANVAS_BINARY_REPORT=$report\n")
+                })
+                assertEquals(report.toString(), expectBinary, report.getBoolean("ready"))
+                assertEquals(report.toString(), expectBinary, report.getBoolean("binary"))
+                assertEquals(report.toString(), !expectBinary, report.getBoolean("base64"))
                 assertTrue(report.toString(), report.optBoolean("compressed"))
                 assertTrue(report.toString(), report.optBoolean("exact"))
                 assertTrue(report.toString(), report.optBoolean("ordered"))
                 assertEquals(report.toString(), 0, report.getInt("error"))
-                if (!legacy) {
+                if (expectBinary) {
                     val delayed = CountDownLatch(1)
                     scenario.onActivity { web.evaluateJavascript("""
                         globalThis.__originalPortPost=MessagePort.prototype.postMessage;

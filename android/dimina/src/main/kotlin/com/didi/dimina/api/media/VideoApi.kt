@@ -6,13 +6,26 @@ import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.PathUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import com.didi.dimina.ui.view.MediaType
 import com.didi.dimina.ui.view.VideoCaptureOptions
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import android.media.MediaMetadataRetriever
+
+internal fun invalidMediaSelection(apiName: String, field: String) =
+    AsyncResult(JSONObject().put("errMsg", "$apiName:fail invalid $field"))
+
+internal fun cancelMediaSelection(
+    apiName: String,
+    params: JSONObject,
+    responseCallback: (String) -> Unit,
+) {
+    val failure = JSONObject().put("errMsg", "$apiName:fail cancel")
+    ApiUtils.invokeFail(params, failure, responseCallback)
+    ApiUtils.invokeComplete(params, responseCallback, failure)
+}
 
 /**
  * Author: Doslin
@@ -26,7 +39,7 @@ class VideoApi : BaseApiHandler() {
     override val apiNames = setOf(CHOOSE_MEDIA, CHOOSE_VIDEO)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -35,6 +48,7 @@ class VideoApi : BaseApiHandler() {
         return when (apiName) {
             CHOOSE_MEDIA -> {
                 val count = params.optInt("count", 9)
+                if (count <= 0) return invalidMediaSelection(apiName, "count")
                 val mediaType = params.optJSONArray("mediaType")?: JSONArray().apply {
                     put("image")
                     put("video")
@@ -56,17 +70,14 @@ class VideoApi : BaseApiHandler() {
                 val allowCamera =
                     (0 until sourceType.length()).any { sourceType.getString(it) == "camera" }
 
-                if (!allowAlbum && !allowCamera) {
-                    return AsyncResult(JSONObject().apply {
-                        put("errMsg", "$CHOOSE_VIDEO:fail invalid sourceType")
-                    })
-                }
+                if (!allowAlbum && !allowCamera) return invalidMediaSelection(apiName, "sourceType")
                 val types = (0 until mediaType.length()).mapNotNull { mediaType.optString(it).lowercase() }
                 val type = when {
-                    types.contains("image") && types.contains("video") -> MediaType.IMAGE_AND_VIDEO
+                    "mix" in types || ("image" in types && "video" in types) -> MediaType.IMAGE_AND_VIDEO
                     types.contains("image") -> MediaType.IMAGE
                     types.contains("video") -> MediaType.VIDEO
-                    else -> MediaType.NONE
+                    // NONE is the idle picker state and never delivers a result.
+                    else -> return invalidMediaSelection(apiName, "mediaType")
                 }
                 activity.handleChooseMedia(
                     type = type,
@@ -74,6 +85,9 @@ class VideoApi : BaseApiHandler() {
                     allowAlbum = allowAlbum,
                     allowCamera = allowCamera
                 ) { imagePaths ->
+                    if (activity.embedded != null && imagePaths.isEmpty()) {
+                        return@handleChooseMedia cancelMediaSelection(apiName, params, responseCallback)
+                    }
                     val tempFilePaths = JSONArray()
                     val tempFiles = JSONArray()
 
@@ -90,7 +104,7 @@ class VideoApi : BaseApiHandler() {
                         put("tempFiles", tempFiles)
                     }
                     ApiUtils.invokeSuccess(params, result, responseCallback)
-                    ApiUtils.invokeComplete(params, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, result)
                 }
                 NoneResult()
             }
@@ -109,11 +123,7 @@ class VideoApi : BaseApiHandler() {
                 val allowCamera =
                     (0 until sourceType.length()).any { sourceType.getString(it) == "camera" }
 
-                if (!allowAlbum && !allowCamera) {
-                    return AsyncResult(JSONObject().apply {
-                        put("errMsg", "$CHOOSE_MEDIA:fail invalid sourceType")
-                    })
-                }
+                if (!allowAlbum && !allowCamera) return invalidMediaSelection(apiName, "sourceType")
                 activity.handleChooseMedia(
                     type = MediaType.VIDEO,
                     count = 1,
@@ -123,10 +133,7 @@ class VideoApi : BaseApiHandler() {
                 ) { imagePaths ->
                     val virtualPath = imagePaths.firstOrNull()
                     if (virtualPath == null) {
-                        val failure = JSONObject().apply { put("errMsg", "$CHOOSE_VIDEO:fail cancel") }
-                        ApiUtils.invokeFail(params, failure, responseCallback)
-                        ApiUtils.invokeComplete(params, responseCallback, failure)
-                        return@handleChooseMedia
+                        return@handleChooseMedia cancelMediaSelection(apiName, params, responseCallback)
                     }
                     if (!compressed) {
                         completeChooseVideo(activity, appId, params, responseCallback, virtualPath)
@@ -175,7 +182,7 @@ class VideoApi : BaseApiHandler() {
     }
 
     private fun completeChooseVideo(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         responseCallback: (String) -> Unit,
@@ -202,7 +209,7 @@ class VideoApi : BaseApiHandler() {
         ApiUtils.invokeComplete(params, responseCallback, failure)
     }
 
-    private fun videoMetadata(activity: DiminaActivity, appId: String, path: String): JSONObject {
+    private fun videoMetadata(activity: DiminaPage, appId: String, path: String): JSONObject {
         val file = File(PathUtils.pathToReal(activity, path, appId))
         val retriever = MediaMetadataRetriever()
         return try {

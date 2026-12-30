@@ -31,7 +31,7 @@ import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -191,7 +191,7 @@ class BluetoothApi : BaseApiHandler() {
     }
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -240,7 +240,7 @@ class BluetoothApi : BaseApiHandler() {
     }
 
     private fun openAdapter(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         response: (String) -> Unit,
@@ -269,7 +269,7 @@ class BluetoothApi : BaseApiHandler() {
         return performOpen(activity, appId)
     }
 
-    private fun performOpen(activity: DiminaActivity, appId: String): AsyncResult {
+    private fun performOpen(activity: DiminaPage, appId: String): AsyncResult {
         val adapter = getAdapter(activity) ?: return failure("openBluetoothAdapter", 10009, "system not support")
         initializedApps.add(appId)
         ensureSystemReceiver(activity.applicationContext)
@@ -277,7 +277,7 @@ class BluetoothApi : BaseApiHandler() {
         else failure("openBluetoothAdapter", 10001, "not available")
     }
 
-    private fun closeAdapter(activity: DiminaActivity, appId: String): AsyncResult {
+    private fun closeAdapter(activity: DiminaPage, appId: String): AsyncResult {
         if (!initializedApps.contains(appId)) return failure("closeBluetoothAdapter", 10000, "not init")
         stopScanQuietly(activity, appId)
         connections.entries
@@ -303,7 +303,7 @@ class BluetoothApi : BaseApiHandler() {
         return success("closeBluetoothAdapter")
     }
 
-    private fun adapterState(activity: DiminaActivity, appId: String, apiName: String): AsyncResult {
+    private fun adapterState(activity: DiminaPage, appId: String, apiName: String): AsyncResult {
         ensureInitialized(appId, apiName)?.let { return it }
         val available = getAdapter(activity)?.isEnabled == true
         return AsyncResult(JSONObject()
@@ -312,7 +312,7 @@ class BluetoothApi : BaseApiHandler() {
             .put("errMsg", "$apiName:ok"))
     }
 
-    private fun startDiscovery(activity: DiminaActivity, appId: String, params: JSONObject, apiName: String): APIResult {
+    private fun startDiscovery(activity: DiminaPage, appId: String, params: JSONObject, apiName: String): APIResult {
         ensureAvailable(activity, appId, apiName)?.let { return it }
         if (scanningApps.contains(appId)) return success(apiName)
         val scanner = getAdapter(activity)?.bluetoothLeScanner ?: return failure(apiName, 10001, "not available")
@@ -350,7 +350,7 @@ class BluetoothApi : BaseApiHandler() {
         return success(apiName)
     }
 
-    private fun stopDiscovery(activity: DiminaActivity, appId: String, apiName: String): AsyncResult {
+    private fun stopDiscovery(activity: DiminaPage, appId: String, apiName: String): AsyncResult {
         ensureInitialized(appId, apiName)?.let { return it }
         stopScanQuietly(activity, appId)
         return success(apiName)
@@ -419,7 +419,7 @@ class BluetoothApi : BaseApiHandler() {
     }
 
     private fun createConnection(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         params: JSONObject,
         response: (String) -> Unit,
@@ -637,14 +637,14 @@ class BluetoothApi : BaseApiHandler() {
         return AsyncResult(JSONObject().put("mtu", connection.mtu).put("errMsg", "$apiName:ok"))
     }
 
-    private fun isPaired(activity: DiminaActivity, appId: String, params: JSONObject, apiName: String): AsyncResult {
+    private fun isPaired(activity: DiminaPage, appId: String, params: JSONObject, apiName: String): AsyncResult {
         ensureInitialized(appId, apiName)?.let { return it }
         val device = getAdapter(activity)?.getRemoteDevice(requireDeviceId(params))
             ?: return failure(apiName, 10002, "no device")
         return AsyncResult(JSONObject().put("paired", device.bondState == BluetoothDevice.BOND_BONDED).put("errMsg", "$apiName:ok"))
     }
 
-    private fun makePair(activity: DiminaActivity, appId: String, params: JSONObject, response: (String) -> Unit): APIResult {
+    private fun makePair(activity: DiminaPage, appId: String, params: JSONObject, response: (String) -> Unit): APIResult {
         val apiName = "makeBluetoothPair"
         ensureAvailable(activity, appId, apiName)?.let { return it }
         val device = getAdapter(activity)?.getRemoteDevice(requireDeviceId(params))
@@ -830,7 +830,7 @@ class BluetoothApi : BaseApiHandler() {
         return deviceId
     }
 
-    private fun ensureAvailable(activity: DiminaActivity, appId: String, apiName: String): AsyncResult? {
+    private fun ensureAvailable(activity: DiminaPage, appId: String, apiName: String): AsyncResult? {
         ensureInitialized(appId, apiName)?.let { return it }
         if (getAdapter(activity)?.isEnabled != true) return failure(apiName, 10001, "not available")
         return null

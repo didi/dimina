@@ -106,6 +106,19 @@ public class SystemAPI: DMPContainerApi {
 
     private static func displayInfo(for env: DMPBridgeEnv) -> [String: Any] {
         DMPUIManager.readWindow {
+            if let navigator = env.runtimeContainer?.getApp()?.getNavigator(), navigator.isEmbedded,
+               let host = navigator.navigationController?.view {
+                let bounds = navigator.activePageController()?.viewIfLoaded?.bounds ?? .zero
+                let viewport = bounds.isEmpty ? host.bounds.size : bounds.size
+                var info = DMPUIManager.shared.getDeviceDisplayInfo(gameView: host)
+                info["windowWidth"] = viewport.width
+                info["windowHeight"] = viewport.height
+                info["statusBarHeight"] = CGFloat.zero
+                info["screenTop"] = CGFloat.zero
+                info["safeArea"] = ["left": CGFloat.zero, "top": CGFloat.zero, "right": viewport.width,
+                                    "bottom": viewport.height, "width": viewport.width, "height": viewport.height]
+                return info
+            }
             guard let app = env.runtimeContainer?.getApp(), app.getBundleAppConfig()?.runtimeType == "game" else {
                 return DMPUIManager.shared.getDeviceDisplayInfo()
             }

@@ -13,7 +13,7 @@ function load(path, dependencies) {
     loader: 'ts', format: 'cjs', target: 'es2022',
   })
   const module = { exports: {} }
-  vm.runInNewContext(code, { module, exports: module.exports, require: name => {
+  vm.runInNewContext(code, { Promise, module, exports: module.exports, require: name => {
     assert.ok(name in dependencies, `Unexpected dependency: ${name}`)
     return dependencies[name]
   } })
@@ -40,6 +40,15 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
     callback(new DMPMap(), util.DMPBridgeCallbackType.Complete)
   }
   const networkModule = {
+    async navigateToMiniProgram(params, callback) {
+      await Promise.resolve()
+      if (params.get('appId')) {
+        succeed(callback)
+      } else {
+        callback(new DMPMap(), util.DMPBridgeCallbackType.Fail)
+        callback(new DMPMap(), util.DMPBridgeCallbackType.Complete)
+      }
+    },
     getNetworkType(params, callback) {
       nativeCalls.push(structuredClone(params.toJSON()))
       succeed(callback)
@@ -66,7 +75,7 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
     appModuleManager: {
       getExtBridgeModule: () => extensionModule,
       getModuleObjectByMethodNameAndModuleName: (name, module) =>
-        (name === 'getNetworkType' || name === 'canIUse') && module === 'DMPContainerBridgesModule' ? networkModule : null,
+        ['getNetworkType', 'canIUse', 'navigateToMiniProgram'].includes(name) && module === 'DMPContainerBridgesModule' ? networkModule : null,
     },
     service: { fromContainerNext: data => callbacks.push(data.get('body').id) },
     render: { fromWebviewNext: data => callbacks.push(data.get('body').id) },
@@ -81,6 +90,7 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
     './DMPContainerBridgesModule+Ext': ext,
   })
   const container = load('Container/DMPContainer.ets', {
+    '../Bridges/DMPTSUtil': util, './DMPEmbeddedHost': {},
     '../Bridges/DMPBridges': bridges, '../EventTrack/DMPRuntimeDiagnostics': diagnostics,
     '../Service/DMPChannelProxyNext': channel, '../Utils/DMPMap': { DMPMap },
     '../Utils/DMPContextUtils': {}, '../Utils/DMPHostEnvBuilder': {},
@@ -99,7 +109,7 @@ async function bridgeFixture(modules = ['TestDeviceModule']) {
   const port = {
     callGlobalCallObjectMethod(receiver, method, _timeout, ...args) {
       assert.equal(receiver, 'caller')
-      return caller[method](...args)
+      return structuredClone(caller[method](...args))
     },
   }
   let invoke
@@ -158,6 +168,18 @@ test('keeps ordinary requests in the Worker when their options contain a busines
   assert.equal(run('request', params, false), 'worker')
   assert.deepEqual(workerCalls, [params])
   assert.deepEqual(extensionCalls, [])
+})
+
+test('keeps async navigation on the UI thread and delivers both callbacks through the Worker', async () => {
+  const { run, callbacks } = await bridgeFixture()
+  const params = { success: 'success', fail: 'fail', complete: 'complete' }
+  assert.deepEqual(run('navigateToMiniProgram', { ...params, appId: 'guest' }), {})
+  assert.deepEqual(callbacks, [])
+  await Promise.resolve()
+  assert.deepEqual(callbacks, ['success', 'complete'])
+  assert.deepEqual(run('navigateToMiniProgram', params), {})
+  await Promise.resolve()
+  assert.deepEqual(callbacks, ['success', 'complete', 'fail', 'complete'])
 })
 
 test('passes business module options intact to main-thread builtins', async () => {

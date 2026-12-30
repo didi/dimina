@@ -46,11 +46,13 @@ import com.didi.dimina.common.Utils
 import com.didi.dimina.common.VersionUtils
 import com.didi.dimina.engine.qjs.JSValue
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Author: Doslin
@@ -114,8 +116,8 @@ class MiniApp private constructor() {
     private val fileApi = FileApi()
     private val updateCheckRegistry = UpdateCheckRegistry()
 
-    // Map to store JsCore instances for each MiniProgram
-    private val jsCoreMap = mutableMapOf<String, JsCore>()
+    // Package workers check ownership while the main thread can close or remount a card.
+    private val jsCoreMap = ConcurrentHashMap<String, JsCore>()
 
     // Map to store Bridge instances for each MiniProgram
     private val bridgeListMap = mutableMapOf<String, MutableList<Bridge>>()
@@ -206,7 +208,18 @@ class MiniApp private constructor() {
     fun peekJsCore(appId: String): JsCore? = jsCoreMap[appId]
 
     fun postUpdateStatus(appId: String, event: String) {
-        jsCoreMap[appId]?.postMessage("onUpdateStatusChange", mapOf("event" to event))
+        jsCoreMap[appId]?.let { postUpdateStatus(it, event) }
+    }
+
+    private fun postUpdateStatus(runtime: JsCore, event: String) {
+        runtime.postMessage("onUpdateStatusChange", mapOf("event" to event))
+    }
+
+    internal fun activatePendingUpdate(context: Context, appId: String, runtime: JsCore): Boolean {
+        val activated = RemoteUpdateManager.activatePendingUpdate(context, appId) { jsCoreMap[appId] === runtime }
+        // Never resolve the recipient by appId again after checking its identity.
+        if (!activated && jsCoreMap[appId] === runtime) postUpdateStatus(runtime, "updatefail")
+        return activated
     }
 
     fun startUpdateCheckIfNeeded(context: Context, miniProgram: MiniProgram) {
@@ -422,6 +435,18 @@ class MiniApp private constructor() {
         onUnhandled: (() -> Unit)?,
         extBridge: Boolean? = null,
         responseCallback: (String) -> Unit,
+    ): JSValue? = invokeAPI(appId, context.page, apiName, params, structuredResponseCallback,
+        onUnhandled, extBridge, responseCallback)
+
+    internal fun invokeAPI(
+        appId: String,
+        context: DiminaPage,
+        apiName: String,
+        params: JSONObject,
+        structuredResponseCallback: ((JSONObject) -> Unit)?,
+        onUnhandled: (() -> Unit)?,
+        extBridge: Boolean? = null,
+        responseCallback: (String) -> Unit,
     ): JSValue? {
 
         var isAsyncMethod = false
@@ -559,7 +584,7 @@ class MiniApp private constructor() {
     }
 
     @androidx.annotation.MainThread
-    internal fun releaseActivityLocationRequests(appId: String, activity: DiminaActivity) {
+    internal fun releaseActivityLocationRequests(appId: String, activity: DiminaPage) {
         locationApi.releaseActivity(appId, activity)
     }
 

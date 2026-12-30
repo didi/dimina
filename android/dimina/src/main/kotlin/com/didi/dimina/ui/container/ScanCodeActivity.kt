@@ -9,12 +9,12 @@ import android.graphics.Paint
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.didi.dimina.api.device.ScanCodeFormats
 import com.didi.dimina.api.device.ScanCodeOptions
 import com.didi.dimina.api.device.ScanCodePayload
@@ -23,134 +23,31 @@ import com.google.zxing.ResultPoint
 import com.journeyapps.barcodescanner.BarcodeView
 import com.journeyapps.barcodescanner.BarcodeCallback
 import com.journeyapps.barcodescanner.BarcodeResult
+import com.journeyapps.barcodescanner.CameraPreview
 import com.journeyapps.barcodescanner.DefaultDecoderFactory
+import org.json.JSONObject
 import kotlin.math.roundToInt
 
 class ScanCodeActivity : ComponentActivity() {
-    private lateinit var barcodeView: BarcodeView
-    private var finished = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        val formats = resolveFormats()
-        if (formats.isEmpty()) {
-            finishWithCancel("invalid scanType")
-            return
-        }
-
-        barcodeView = BarcodeView(this).apply {
-            decoderFactory = DefaultDecoderFactory(formats)
-            decodeContinuous(scanCallback)
-        }
-
-        setContentView(createContentView())
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::barcodeView.isInitialized) {
-            barcodeView.resume()
-        }
-    }
-
-    override fun onPause() {
-        if (::barcodeView.isInitialized) {
-            barcodeView.pause()
-        }
-        super.onPause()
-    }
-
-    private fun createContentView(): FrameLayout {
-        val root = FrameLayout(this)
-        root.addView(
-            barcodeView,
-            FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            ),
-        )
-
-        val closeButton = CloseButtonView(this).apply {
-            setOnClickListener { finishWithCancel("cancel") }
-        }
-        root.addView(
-            closeButton,
-            FrameLayout.LayoutParams(
-                CLOSE_BUTTON_SIZE_DP.dp(),
-                CLOSE_BUTTON_SIZE_DP.dp(),
-                Gravity.TOP or Gravity.START,
-            ).apply {
-                leftMargin = CLOSE_BUTTON_SIDE_MARGIN_DP.dp()
-                topMargin = statusBarInset() + CLOSE_BUTTON_TOP_MARGIN_DP.dp()
-            },
-        )
-
-        return root
-    }
-
-    private fun resolveFormats(): Collection<BarcodeFormat> {
-        val names = intent.getStringArrayListExtra(EXTRA_FORMAT_NAMES)?.toSet().orEmpty()
-        return names.mapNotNull { name ->
-            runCatching { BarcodeFormat.valueOf(name) }.getOrNull()
-        }
-    }
-
-    private val scanCallback = object : BarcodeCallback {
-        override fun barcodeResult(result: BarcodeResult?) {
-            if (finished || result == null || result.text.isNullOrEmpty()) {
-                return
+        val formats = intent.getStringArrayListExtra(EXTRA_FORMAT_NAMES).orEmpty()
+        val inset = ViewCompat.getRootWindowInsets(window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.statusBars())?.top ?: 0
+        setContentView(ScanCodePanel(this, this, formats, inset) { success, result ->
+            if (success) {
+                setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_RESULT_JSON, result.toString()))
+            } else {
+                setResult(Activity.RESULT_CANCELED, Intent().putExtra(EXTRA_ERROR_MESSAGE, result.optString("errMsg")))
             }
-
-            finished = true
-            barcodeView.pause()
-
-            val payload = ScanCodePayload.fromText(
-                text = result.text,
-                scanType = result.barcodeFormat.name,
-                rawBytes = result.rawBytes,
-            ).toJson(API_NAME)
-            setResult(
-                Activity.RESULT_OK,
-                Intent().putExtra(EXTRA_RESULT_JSON, payload.toString()),
-            )
             finish()
-        }
-
-        override fun possibleResultPoints(resultPoints: List<ResultPoint>) = Unit
-    }
-
-    private fun finishWithCancel(message: String) {
-        if (finished) {
-            return
-        }
-        finished = true
-        setResult(
-            Activity.RESULT_CANCELED,
-            Intent().putExtra(EXTRA_ERROR_MESSAGE, message),
-        )
-        finish()
-    }
-
-    private fun Int.dp(): Int {
-        return (this * resources.displayMetrics.density).roundToInt()
-    }
-
-    private fun statusBarInset(): Int {
-        return ViewCompat.getRootWindowInsets(window.decorView)
-            ?.getInsets(WindowInsetsCompat.Type.statusBars())
-            ?.top ?: 0
+        })
     }
 
     companion object {
         const val EXTRA_FORMAT_NAMES = "com.didi.dimina.extra.SCAN_FORMAT_NAMES"
         const val EXTRA_RESULT_JSON = "com.didi.dimina.extra.SCAN_RESULT_JSON"
         const val EXTRA_ERROR_MESSAGE = "com.didi.dimina.extra.SCAN_ERROR_MESSAGE"
-        private const val API_NAME = "scanCode"
-        private const val CLOSE_BUTTON_SIZE_DP = 44
-        private const val CLOSE_BUTTON_SIDE_MARGIN_DP = 16
-        private const val CLOSE_BUTTON_TOP_MARGIN_DP = 32
 
         fun createIntent(context: Context, options: ScanCodeOptions): Intent {
             return Intent(context, ScanCodeActivity::class.java).putStringArrayListExtra(
@@ -159,6 +56,82 @@ class ScanCodeActivity : ComponentActivity() {
             )
         }
     }
+}
+
+/** A single camera surface, owned by either a page or the full-screen scanner. */
+internal class ScanCodePanel(
+    context: Context,
+    private val owner: LifecycleOwner,
+    formatNames: Collection<String>,
+    topInset: Int,
+    private val complete: (Boolean, JSONObject) -> Unit,
+) : FrameLayout(context), DefaultLifecycleObserver {
+    private val formats = formatNames.mapNotNull { runCatching { BarcodeFormat.valueOf(it) }.getOrNull() }
+    private val camera = BarcodeView(context)
+    private var finished = false
+
+    init {
+        setBackgroundColor(Color.BLACK)
+        keepScreenOn = true
+        isClickable = true
+        // A SurfaceView can draw outside the clipped card during a transition.
+        camera.isUseTextureView = true
+        camera.decoderFactory = DefaultDecoderFactory(formats)
+        camera.decodeContinuous(object : BarcodeCallback {
+            override fun barcodeResult(result: BarcodeResult?) {
+                if (result == null || result.text.isNullOrEmpty() || !owner.lifecycle.currentState
+                        .isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+                finish(true, ScanCodePayload.fromText(
+                    text = result.text, scanType = result.barcodeFormat.name, rawBytes = result.rawBytes,
+                ).toJson("scanCode"))
+            }
+            override fun possibleResultPoints(resultPoints: List<ResultPoint>) = Unit
+        })
+        camera.addStateListener(object : CameraPreview.StateListener {
+            override fun previewSized() = Unit
+            override fun previewStarted() = Unit
+            override fun previewStopped() = Unit
+            override fun cameraClosed() = Unit
+            override fun cameraError(error: Exception) = cancel("camera unavailable")
+        })
+        addView(camera, LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+        addView(CloseButtonView(context).apply {
+            contentDescription = "关闭扫码"
+            setOnClickListener { cancel() }
+        }, LayoutParams(44.dp(), 44.dp(), Gravity.TOP or Gravity.START).apply {
+            leftMargin = 16.dp()
+            topMargin = topInset + (if (owner is DiminaPage) 12 else 32).dp()
+        })
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        owner.lifecycle.addObserver(this)
+    }
+
+    override fun onDetachedFromWindow() {
+        owner.lifecycle.removeObserver(this)
+        camera.pause()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onResume(owner: LifecycleOwner) {
+        if (finished) return
+        if (formats.isEmpty()) cancel("invalid scanType") else camera.resume()
+    }
+
+    override fun onPause(owner: LifecycleOwner) = camera.pause()
+
+    fun cancel(message: String = "cancel") = finish(false, JSONObject().put("errMsg", message))
+
+    private fun finish(success: Boolean, result: JSONObject) {
+        if (finished) return
+        finished = true
+        camera.pause()
+        complete(success, result)
+    }
+
+    private fun Int.dp() = (this * resources.displayMetrics.density).roundToInt()
 }
 
 private class CloseButtonView(context: Context) : View(context) {

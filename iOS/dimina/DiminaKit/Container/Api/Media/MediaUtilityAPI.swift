@@ -68,17 +68,24 @@ public final class MediaUtilityAPI: DMPContainerApi {
             return DMPAsyncResult()
         }
         let current = min(max(param.getMap().getInt(key: "current") ?? 0, 0), sources.count - 1)
-        DispatchQueue.main.async {
-            guard let top = DMPUIManager.getCurrentWindow()?.rootViewController?.topMostViewController() else {
-                DMPContainerApi.invokeFailure(callback: callback, param: nil,
-                                              errMsg: "previewMedia:fail no view controller",
-                                              completeCarriesResult: true)
-                return
-            }
-            top.present(DMPMediaPreviewController(sources: sources, current: current), animated: true) {
+        InteractionAPI.present(env, onInactive: callback) { embedded in
+            let preview = DMPMediaPreviewController(sources: sources, current: current)
+            let onPresented = {
                 let result = DMPMap(["errMsg": "previewMedia:ok"])
                 DMPContainerApi.invokeSuccess(callback: callback, param: result, completeCarriesResult: true)
             }
+            if let embedded {
+                if embedded.currentPage?.presentEmbeddedPreview(preview) == true {
+                    onPresented()
+                    return
+                }
+            } else if let top = DMPUIManager.getCurrentWindow()?.rootViewController?.topMostViewController() {
+                top.present(preview, animated: true, completion: onPresented)
+                return
+            }
+            DMPContainerApi.invokeFailure(callback: callback, param: nil,
+                                          errMsg: "previewMedia:fail no view controller",
+                                          completeCarriesResult: true)
         }
         return DMPAsyncResult()
     }
@@ -342,7 +349,11 @@ fileprivate final class DMPMediaPreviewController: UIPageViewController,
 
     @objc private func closePreview() {
         pages.compactMap { $0 as? DMPMediaVideoController }.forEach { $0.releasePlayer() }
-        dismiss(animated: true)
+        if let page = parent as? DMPPageController {
+            page.dismissEmbeddedPreview()
+        } else {
+            dismiss(animated: true)
+        }
     }
 
     func pageViewController(_ pageViewController: UIPageViewController,

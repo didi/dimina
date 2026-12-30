@@ -197,8 +197,10 @@ export class DMPWebViewController extends web_webview.WebviewController {
 
   private canShowKeyboard(): boolean {
     const manager = DMPAppManager.sharedInstance()
+    const host = this.app.embeddedHost
+    if (host && (host.disposed || !host.visibleInHost || !this.app.isVisible)) return false
     return this.isControllerAttached && manager.isHostVisible()
-      && manager.getPresentedApp() === this.app
+      && manager.getPresentedApp(this.app.embeddedHost) === this.app
       && this.app.currentWebViewId === this.webViewId
       && !this.app.navigatorManager.isRetainedInBackground
       && this.webContainer !== undefined && this.webContainer !== null
@@ -218,9 +220,26 @@ export class DMPWebViewController extends web_webview.WebviewController {
     }
   }
 
-  cancelFocusedKeyboard(): void {
+  private invalidateKeyboardRequest(): void {
     this.keyboardGeneration++
     this.pendingKeyboardRevision = undefined
+  }
+
+  async hideFocusedKeyboard(): Promise<void> {
+    if (!this.app.embeddedHost || !this.canShowKeyboard() || !this.webContainer?.hasWebFocus) return
+    this.invalidateKeyboardRequest()
+    try {
+      await inputMethod.getController().hideTextInput()
+    } catch (error) {
+      DMPLogger.w(Tags.DMP_WEB_COMPONENT, 'Unable to hide focused input keyboard: ' + String(error))
+    }
+  }
+
+  cancelFocusedKeyboard(): void {
+    this.invalidateKeyboardRequest()
+    if (this.app.embeddedHost) {
+      this.app.navigatorManager.getPageRecordById(this.webViewId)?.onEmbeddedKeyboardChange?.(false)
+    }
   }
 
   async flushFocusedKeyboard(): Promise<void> {
@@ -234,6 +253,9 @@ export class DMPWebViewController extends web_webview.WebviewController {
       const focused = await this.runJavaScript(keyboardFocusCheck(revision))
       if (focused !== 'true' || generation !== this.keyboardGeneration || !this.canShowKeyboard()
         || !this.webContainer?.hasWebFocus) return
+      if (this.app.embeddedHost) {
+        this.app.navigatorManager.getPageRecordById(this.webViewId)?.onEmbeddedKeyboardChange?.(true)
+      }
       await inputMethod.getController().showTextInput()
     } catch (error) {
       DMPLogger.w(Tags.DMP_WEB_COMPONENT, 'Unable to show focused input keyboard: ' + String(error))

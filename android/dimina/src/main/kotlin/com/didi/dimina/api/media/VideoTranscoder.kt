@@ -14,13 +14,13 @@ import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import java.io.File
 
 @OptIn(UnstableApi::class)
 internal object VideoTranscoder {
     fun start(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         source: File,
         output: File,
         resolution: Double,

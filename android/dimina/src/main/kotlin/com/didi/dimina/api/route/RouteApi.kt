@@ -7,7 +7,7 @@ import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.core.BundledMiniProgramResolver
 import com.didi.dimina.core.MiniApp
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 internal const val MAX_PAGE_STACK_DEPTH = 10
@@ -47,7 +47,7 @@ internal fun miniProgramErrorResult(apiName: String, errorMessage: String): Asyn
  * past that point therefore has no `fail` left to report, and letting it out would take the JS
  * runtime's message loop down with it, so it is contained here. Everything the operation can throw
  * rolls its own state back first (`MiniApp.openApp` drops the runtime it registered,
- * `DiminaActivity` restores the suspended opener), leaving the opener usable and the call
+ * `DiminaPage` restores the suspended opener), leaving the opener usable and the call
  * retryable.
  */
 internal fun miniProgramOperationResult(
@@ -106,7 +106,7 @@ class RouteApi : BaseApiHandler() {
     )
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -139,13 +139,12 @@ class RouteApi : BaseApiHandler() {
                 }
 
                 val miniProgram = activity.getMiniProgram()
-                MiniApp.getInstance().openApp(
-                    activity,
+                activity.openPage(
                     miniProgram.copy(
                         root = false,
                         path = url,
                     ),
-                    eventChannelId = params.optString("eventChannelId").ifEmpty { null },
+                    channel = params.optString("eventChannelId").ifEmpty { null },
                 )
                 AsyncResult(JSONObject().apply {
                     put("errMsg", "$NAVIGATE_TO:ok")
@@ -223,7 +222,7 @@ class RouteApi : BaseApiHandler() {
                     envVersion = request.envVersion,
                 )
 
-                withMiniProgramOperation(apiName) {
+                withMiniProgramOperation(activity, apiName) {
                     activity.navigateToMiniProgram(target)
                 }
             }
@@ -239,12 +238,12 @@ class RouteApi : BaseApiHandler() {
                 val extraData = MiniProgramRouteContract.navigateBackExtraData(params).getOrElse {
                     return miniProgramErrorResult(apiName, it.message ?: "invalid options")
                 }
-                withMiniProgramOperation(apiName) {
+                withMiniProgramOperation(activity, apiName) {
                     activity.navigateBackMiniProgram(extraData)
                 }
             }
 
-            EXIT_MINI_PROGRAM -> withMiniProgramOperation(apiName) {
+            EXIT_MINI_PROGRAM -> withMiniProgramOperation(activity, apiName) {
                 activity.exitMiniProgram()
             }
 
@@ -252,7 +251,7 @@ class RouteApi : BaseApiHandler() {
                 val path = MiniProgramRouteContract.restartPath(params).getOrElse {
                     return miniProgramErrorResult(apiName, it.message ?: "invalid options")
                 }
-                withMiniProgramOperation(apiName) {
+                withMiniProgramOperation(activity, apiName) {
                     activity.restartMiniProgram(path)
                 }
             }
@@ -263,7 +262,16 @@ class RouteApi : BaseApiHandler() {
         }
     }
 
-    private fun withMiniProgramOperation(apiName: String, action: () -> Unit): AsyncResult {
-        return miniProgramOperationResult(apiName, miniProgramOperationGuard, action)
+    private fun withMiniProgramOperation(activity: DiminaPage, apiName: String, action: () -> Unit): AsyncResult {
+        val host = activity.embedded ?: return miniProgramOperationResult(apiName, miniProgramOperationGuard, action)
+        val caller = activity.currentBridgeCallContext
+        return miniProgramOperationResult(apiName, host.operationGuard) {
+            // success/complete run before this transaction. Either callback can
+            // have navigated or replaced the page while the action was queued.
+            if (host.isTop(activity) && (caller == null ||
+                    (caller.bridge === activity.getActiveBridge() && caller.resourceLoadId == caller.bridge.resourceLoadId))) {
+                action()
+            }
+        }
     }
 }

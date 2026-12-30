@@ -29,7 +29,7 @@ export class DMPChooseLocation {
   private mapReadyTimeout?: number
   private handle?: DMPNativeMapHandle
   private selection?: DMPMap
-  private uiContext: UIContext
+  private uiContext?: UIContext
   private initial?: DMPMap
   private onOutcome: LocationOutcome
   private onRelease: () => void
@@ -39,7 +39,7 @@ export class DMPChooseLocation {
   locating: boolean = false
   locationFailed: boolean = false
 
-  constructor(uiContext: UIContext, initial: DMPMap | undefined, onOutcome: LocationOutcome, onRelease: () => void,
+  constructor(uiContext: UIContext | undefined, initial: DMPMap | undefined, onOutcome: LocationOutcome, onRelease: () => void,
     isViewer: boolean = false) {
     this.uiContext = uiContext
     this.initial = initial
@@ -92,11 +92,17 @@ export class DMPChooseLocation {
       }
       if (this.ready && this.initial) this.select(this.initial)
 
-      const content = new ComponentContent(this.uiContext, wrapBuilder(locationPickerBuilder), this)
-      this.content = content
       if (!this.ready) {
         this.mapReadyTimeout = setTimeout(() => this.finish(undefined, 'map initialization timed out'), MAP_READY_TIMEOUT_MS)
       }
+      // An embedded picker is rendered by DMPPageContainer. It must never
+      // acquire the main window's modal surface or intercept sibling touches.
+      if (!this.uiContext) {
+        this.dialogOpened()
+        return
+      }
+      const content = new ComponentContent(this.uiContext, wrapBuilder(locationPickerBuilder), this)
+      this.content = content
       await this.uiContext.getPromptAction().openCustomDialog(content, {
         alignment: DialogAlignment.Center,
         autoCancel: false,
@@ -191,6 +197,12 @@ export class DMPChooseLocation {
   }
 
   private close(): void {
+    if (!this.uiContext) {
+      // A provider can fail synchronously during create(). In that case
+      // open() releases the handle as soon as create() returns.
+      if (this.opened) this.release()
+      return
+    }
     const content = this.content
     if (!content || !this.opened || this.closeRequested) return
     this.closeRequested = true
@@ -254,31 +266,34 @@ function locationPickerBuilder(picker: DMPChooseLocation) {
 }
 
 @Component
-struct DMPChooseLocationContent {
+export struct DMPChooseLocationContent {
   @Require picker?: DMPChooseLocation
+  embedded: boolean = false
   @State ready: boolean = false
   @State locating: boolean = false
   @State locationFailed: boolean = false
   @State selectionLabel: string = ''
 
-  private get model(): DMPChooseLocation {
+  // ArkUI's component transform can discard a custom getter while leaving its
+  // call sites intact. An ordinary method is retained in the generated ViewPU.
+  private model(): DMPChooseLocation {
     return this.picker!
   }
 
   aboutToAppear(): void {
-    this.model.onChange = () => this.refresh()
+    this.model().onChange = () => this.refresh()
     this.refresh()
   }
 
   aboutToDisappear(): void {
-    this.model.onChange = undefined
+    this.model().onChange = undefined
   }
 
   private refresh(): void {
-    this.ready = this.model.ready
-    this.locating = this.model.locating
-    this.locationFailed = this.model.locationFailed
-    this.selectionLabel = this.model.selectionLabel
+    this.ready = this.model().ready
+    this.locating = this.model().locating
+    this.locationFailed = this.model().locationFailed
+    this.selectionLabel = this.model().selectionLabel
   }
 
   @Builder
@@ -287,22 +302,22 @@ struct DMPChooseLocationContent {
   }
 
   build() {
-    Column({ space: 12 }) {
-      Text(this.model.isViewer ? this.model.locationName || $r('app.string.dmp_location_viewer_title') :
+    Column({ space: this.embedded ? 6 : 12 }) {
+      Text(this.model().isViewer ? this.model().locationName || $r('app.string.dmp_location_viewer_title') :
         $r('app.string.dmp_location_picker_title')).fontSize(20).fontWeight(FontWeight.Medium)
         .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
       Stack() {
-        this.mapSurface(this.model.map.builder, this.model.map.builderParams)
+        this.mapSurface(this.model().map.builder, this.model().map.builderParams)
         if (!this.ready) {
           LoadingProgress().width(36).height(36).hitTestBehavior(HitTestMode.None)
         }
       }.width('100%').layoutWeight(1).clip(true)
-      if (this.model.isViewer) {
-        if (this.model.locationAddress) {
-          Text(this.model.locationAddress).width('100%').maxLines(3)
+      if (this.model().isViewer) {
+        if (this.model().locationAddress) {
+          Text(this.model().locationAddress).width('100%').maxLines(3)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        Button($r('app.string.dmp_location_viewer_close')).onClick(() => this.model.cancel())
+        Button($r('app.string.dmp_location_viewer_close')).onClick(() => this.model().cancel())
       } else {
         Text(this.selectionLabel || $r('app.string.dmp_location_picker_hint')).width('100%').maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
@@ -310,15 +325,20 @@ struct DMPChooseLocationContent {
           Text($r('app.string.dmp_location_picker_location_failed')).width('100%').fontSize(14)
         }
         Flex({ justifyContent: FlexAlign.SpaceBetween, wrap: FlexWrap.Wrap }) {
-          if (this.model.canLocate) {
+          if (this.model().canLocate) {
             Button($r('app.string.dmp_location_picker_locate')).enabled(this.ready && !this.locating)
-              .onClick(() => { this.model.locate() })
+              .onClick(() => { this.model().locate() })
           }
-          Button($r('app.string.dmp_dialog_button_cancel')).onClick(() => this.model.cancel())
+          Button($r('app.string.dmp_dialog_button_cancel')).onClick(() => this.model().cancel())
           Button($r('app.string.dmp_dialog_button_confirm')).enabled(this.selectionLabel !== '')
-            .onClick(() => this.model.confirm())
+            .onClick(() => this.model().confirm())
         }.width('100%')
       }
-    }.width('94%').height('80%').padding(12).borderRadius(16).backgroundColor($r('sys.color.ohos_id_color_background'))
+    }
+    .width(this.embedded ? '100%' : '94%')
+    .height(this.embedded ? '100%' : '80%')
+    .padding(this.embedded ? 6 : 12)
+    .borderRadius(this.embedded ? 0 : 16)
+    .backgroundColor($r('sys.color.ohos_id_color_background'))
   }
 }
