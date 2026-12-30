@@ -93,6 +93,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -2012,6 +2013,8 @@ class DiminaActivity : ComponentActivity() {
             tabBarVisible.value &&
             getTabBarIndex(currentPagePath.value) >= 0
         val statusBarHeight = ComposeWindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        // Material3 CenterAlignedTopAppBar 默认内容高度为 64dp，加上状态栏高度后与 Scaffold 的顶部内边距一致
+        val defaultNavigationTopPadding = statusBarHeight + 64.dp
 
         Box(modifier = modifier.fillMaxSize()) {
             Scaffold(
@@ -2100,7 +2103,11 @@ class DiminaActivity : ComponentActivity() {
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            top = if (isCustomNavigation) 0.dp else innerPadding.calculateTopPadding()
+                            top = if (useTabBarContainer.value || isCustomNavigation) {
+                                0.dp
+                            } else {
+                                innerPadding.calculateTopPadding()
+                            }
                         )
                         .background(bgColor)
                 ) {
@@ -2113,20 +2120,49 @@ class DiminaActivity : ComponentActivity() {
                             loadedTabIndices.value.sorted().forEach { tabIndex ->
                                 key(tabIndex) {
                                     val isSelected = tabIndex == selectedTabIndex.intValue
-                                    DiminaWebView(
-                                        onInitReady = { webView -> onTabWebViewReady(tabIndex, webView) },
-                                        onPageCompleted = { onTabPageReady(tabIndex) },
-                                        appId = miniProgram.appId,
-                                        onNativeOverlayReady = { overlay ->
-                                            onTabNativeOverlayReady(tabIndex, overlay)
-                                        },
-                                        identifier = tabWebViewIdentifier(tabIndex),
-                                        isPageActive = isSelected,
+                                    // 每个 tab 按自身页面的导航样式保持独立的 WebView 布局高度，
+                                    // 切换 tab 时不会因为顶部导航栏出现或隐藏而重新调整 WebView 尺寸
+                                    val tabTopPadding = if (tabPageStates[tabIndex]?.configInfo?.navigationStyle == "custom") {
+                                        0.dp
+                                    } else {
+                                        defaultNavigationTopPadding
+                                    }
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .alpha(if (isSelected) 1f else 0f)
                                             .zIndex(if (isSelected) 1f else 0f)
-                                    )
+                                    ) {
+                                        if (isSelected && tabTopPadding > 0.dp) {
+                                            // 顶部区域属于原生导航栏，拦截触摸事件，避免穿透到下方隐藏的自定义导航 tab WebView
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(tabTopPadding)
+                                                    .pointerInput(Unit) {
+                                                        awaitPointerEventScope {
+                                                            while (true) {
+                                                                val event = awaitPointerEvent()
+                                                                event.changes.forEach { it.consume() }
+                                                            }
+                                                        }
+                                                    }
+                                            )
+                                        }
+                                        DiminaWebView(
+                                            onInitReady = { webView -> onTabWebViewReady(tabIndex, webView) },
+                                            onPageCompleted = { onTabPageReady(tabIndex) },
+                                            appId = miniProgram.appId,
+                                            onNativeOverlayReady = { overlay ->
+                                                onTabNativeOverlayReady(tabIndex, overlay)
+                                            },
+                                            identifier = tabWebViewIdentifier(tabIndex),
+                                            isPageActive = isSelected,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(top = tabTopPadding)
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -2143,7 +2179,15 @@ class DiminaActivity : ComponentActivity() {
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isLoading.value && miniProgram.root && Dimina.getInstance().shouldShowLaunchLoading(),
                             exit = fadeOut(animationSpec = tween(300)),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(
+                                    top = if (useTabBarContainer.value && !isCustomNavigation) {
+                                        innerPadding.calculateTopPadding()
+                                    } else {
+                                        0.dp
+                                    }
+                                )
                         ) {
                             LoadingAnimation(miniProgram)
                         }

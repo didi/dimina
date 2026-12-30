@@ -145,4 +145,19 @@ class TabSwitchPageStackTest {
                 ready.contains("visible = isSelected"),
         )
     }
+
+    @Test
+    fun `tab webviews keep their own navigation padding across tab switches`() {
+        val content = bodyOf(activitySource, "DiminaContent")
+        assertTrue(
+            "tab 容器需要按每个 tab 自己的导航样式保留顶部内边距，避免切换时重新调整 WebView 尺寸。源码：\n$content",
+            content.contains("tabPageStates[tabIndex]?.configInfo?.navigationStyle == \"custom\"") &&
+                content.contains("padding(top = tabTopPadding)") &&
+                content.contains("top = if (useTabBarContainer.value || isCustomNavigation)"),
+        )
+        assertTrue(
+            "默认导航 tab 的顶部内边距必须等于状态栏加顶部导航栏高度。源码：\n$content",
+            content.contains("defaultNavigationTopPadding = statusBarHeight + 64.dp"),
+        )
+    }
 }
