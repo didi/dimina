@@ -1,0 +1,27 @@
+fe/packages/components/__tests__/input-focus.spec.js
+  77a47a3dd53f0803 39-60
+fe/packages/components/src/component/input/Input.vue
+  77a47a3dd53f0803 528
+shared/jssdk/config.json
+  77a47a3dd53f0803 2-3,5,7-8,12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.3.4",
+  "base_commit_sha": "ea94e8ef8d42abe632ee3814c6736fa464aaceb2",
+  "prompts": {
+    "77a47a3dd53f0803": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2c5ff-c9a5-7dc1-816e-de2c8b309f2c",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "doslin",
+      "messages": [],
+      "total_additions": 1537,
+      "total_deletions": 1534,
+      "accepted_lines": 1537,
+      "overriden_lines": 0
+    }
+  }
+}
