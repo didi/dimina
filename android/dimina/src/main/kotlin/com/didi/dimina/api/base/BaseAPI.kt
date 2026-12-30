@@ -6,7 +6,7 @@ import com.didi.dimina.api.SyncResult
 import com.didi.dimina.common.LogUtils
 import com.didi.dimina.core.MiniApp
 import com.didi.dimina.engine.qjs.JSValue
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -24,7 +24,7 @@ class BaseAPI : BaseApiHandler() {
     override val apiNames = setOf(CAN_I_USE)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -37,7 +37,8 @@ class BaseAPI : BaseApiHandler() {
                     return SyncResult(JSValue.Companion.createBoolean(false))
                 }
 
-                val isAvailable = checkAvailability(param)
+                val isAvailable = checkAvailability(param) ||
+                    (activity.embedded != null && (param == "onWindowResize" || param == "offWindowResize"))
                 LogUtils.d(TAG, "canIUse check for '$param': $isAvailable")
                 return SyncResult(JSValue.Companion.createBoolean(isAvailable))
             }

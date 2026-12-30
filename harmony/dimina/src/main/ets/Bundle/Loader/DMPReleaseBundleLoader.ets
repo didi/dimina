@@ -22,6 +22,11 @@ import { DMPRemoteUpdateManager } from '../DMPRemoteUpdateManager';
 
 const VERSION_READ_TIMEOUT_MS = 5000;
 
+interface DMPSharedSdkInstall {
+  versionCode: number;
+  ready: Promise<void>;
+}
+
 // Only bound local metadata reads. Downloads and installation have their own lifetimes.
 async function readVersion<T>(request: Promise<T>): Promise<T> {
   let timer = -1;
@@ -39,6 +44,9 @@ export class DMPReleaseBundleLoader implements DMPBundleLoader {
   // Share only a completed lookup. A cold launch must have its own timeout
   // even if another mini program is still waiting for Bundle Manager.
   private static hostBundle?: bundleManager.BundleInfo;
+  // All apps in this host publish to the same jssdk/config.json. Only the SDK
+  // writer is shared. App bundles, manifest checks and launches stay independent.
+  private static sdkInstall?: DMPSharedSdkInstall;
   //文件管理
   private fileManager: DMPFileManager = DMPFileManager.sharedInstance();
   installConfig: DMPBundleInstallConfig | null = null;
@@ -197,19 +205,38 @@ export class DMPReleaseBundleLoader implements DMPBundleLoader {
     return bundleLoadInfo.cacheJSAppBundleConfig != null && bundleLoadInfo.cacheJSSdkBundleConfig != null;
   }
 
-  private async installLocalJSSDKBundle(bundleLoadInfo: DMPBundleLoadInfo) {
-    if (bundleLoadInfo.localJSSdkBundleConfig != null) {
-      let cacheJSSdkConfig = this.fileManager.loadJSSdkConfig();
-      bundleLoadInfo.cacheJSSdkBundleConfig = DMPJSSdkBundleConfig.fromJson(cacheJSSdkConfig);
-      if (bundleLoadInfo.cacheJSSdkBundleConfig == null
-        || bundleLoadInfo.localJSSdkBundleConfig.versionCode > bundleLoadInfo.cacheJSSdkBundleConfig.versionCode) {
-        await this.fileManager.copyJSSDKAndUnZip(`${bundleLoadInfo.localJSSdkBundleConfig.versionCode}`);
-        DMPLogger.i(Tags.BUNDLE, '复制jsSdk完成');
-        bundleLoadInfo.cacheJSSdkBundleConfig = bundleLoadInfo.localJSSdkBundleConfig;
-      } else {
-        DMPLogger.i(Tags.BUNDLE, 'JsSdk已经是最新版本');
+  private async installLocalJSSDKBundle(bundleLoadInfo: DMPBundleLoadInfo): Promise<void> {
+    const local = bundleLoadInfo.localJSSdkBundleConfig;
+    if (!local) return;
+    const cached = DMPJSSdkBundleConfig.fromJson(this.fileManager.loadJSSdkConfig());
+    if (cached && cached.versionCode >= local.versionCode) {
+      bundleLoadInfo.cacheJSSdkBundleConfig = cached;
+      return;
+    }
+
+    const pending = DMPReleaseBundleLoader.sdkInstall;
+    if (pending && pending.versionCode !== local.versionCode) {
+      // Do not inherit a different version's failure. Recheck disk so an older
+      // request never replaces a newer version that just finished publishing.
+      await pending.ready.catch((): void => {});
+      return this.installLocalJSSDKBundle(bundleLoadInfo);
+    }
+    if (pending) {
+      await pending.ready;
+    } else {
+      const ready = this.fileManager.copyJSSDKAndUnZip(String(local.versionCode));
+      DMPReleaseBundleLoader.sdkInstall = { versionCode: local.versionCode, ready };
+      try {
+        await ready;
+      } finally {
+        DMPReleaseBundleLoader.sdkInstall = undefined;
       }
     }
+    const installed = DMPJSSdkBundleConfig.fromJson(this.fileManager.loadJSSdkConfig());
+    if (!installed || installed.versionCode < local.versionCode) {
+      throw new Error('Bundled SDK installation did not publish its config');
+    }
+    bundleLoadInfo.cacheJSSdkBundleConfig = installed;
   }
 
   private async installLocalJsAppBundle(bundleLoadInfo: DMPBundleLoadInfo) {

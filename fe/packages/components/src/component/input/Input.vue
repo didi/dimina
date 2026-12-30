@@ -525,6 +525,7 @@ function publishInput(event) {
 	>
 		<input
 			:id="id" ref="inputRef" v-focus class="dd-input" :type="inputType" :inputmode="inputMode"
+			:enterkeyhint="type === 'text' ? confirmType : undefined"
 			:maxlength="maxlength" :value="iValue" :disabled="disabled"
 			:autocomplete="autoFill || undefined" @keydown="handleKeydown"
 		/>

@@ -12,7 +12,7 @@ import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.core.Bridge
 import com.didi.dimina.map.LocationCoordinate
 import com.didi.dimina.map.MapProviders
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /** App-scoped location subscriptions. State and Android callbacks are serialized on the main thread. */
@@ -26,7 +26,7 @@ internal class LocationApi : BaseApiHandler() {
     private val apps = mutableMapOf<String, AppLocation>()
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -88,7 +88,7 @@ internal class LocationApi : BaseApiHandler() {
     }
 
     @MainThread
-    fun releaseActivity(appId: String, activity: DiminaActivity) {
+    fun releaseActivity(appId: String, activity: DiminaPage) {
         releaseRequests(appId) { it.activity === activity }
     }
 
@@ -114,7 +114,7 @@ internal class LocationApi : BaseApiHandler() {
     @MainThread
     fun clearAll() = apps.keys.toList().forEach(::clearApp)
 
-    private fun get(activity: DiminaActivity, app: AppLocation, params: JSONObject, reply: Reply, fuzzy: Boolean) {
+    private fun get(activity: DiminaPage, app: AppLocation, params: JSONObject, reply: Reply, fuzzy: Boolean) {
         check(activity.isMiniProgramForeground()) { "app is in background" }
         val type = coordinateType(params)
         val highAccuracy = !fuzzy && params.optBoolean("isHighAccuracy")
@@ -172,7 +172,7 @@ internal class LocationApi : BaseApiHandler() {
         }
     }
 
-    private fun start(activity: DiminaActivity, app: AppLocation, params: JSONObject, reply: Reply) {
+    private fun start(activity: DiminaPage, app: AppLocation, params: JSONObject, reply: Reply) {
         val type = coordinateType(params, continuous = true)
         check(activity.isMiniProgramForeground()) { "app is in background" }
         check(app.pendingStart == null) { "location update is already starting" }
@@ -253,7 +253,7 @@ internal class LocationApi : BaseApiHandler() {
             .put("errMsg", "onLocationChangeError:fail ${message ?: "location is unavailable"}"),
     )
 
-    private fun requirePermission(activity: DiminaActivity, fuzzy: Boolean, completion: (String?) -> Unit) {
+    private fun requirePermission(activity: DiminaPage, fuzzy: Boolean, completion: (String?) -> Unit) {
         fun permissionError(): String? = when {
             fuzzy && activity.hasPreciseLocation() -> "Android cannot provide approximate-only location with precise permission"
             activity.hasApproximateLocation() || (!fuzzy && activity.hasPreciseLocation()) -> null
@@ -307,7 +307,7 @@ internal class LocationApi : BaseApiHandler() {
     }
 
     private class Reply(
-        val activity: DiminaActivity,
+        val activity: DiminaPage,
         val bridge: Bridge?,
         val name: String,
         val params: JSONObject,

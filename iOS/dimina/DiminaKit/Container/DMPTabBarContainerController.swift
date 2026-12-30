@@ -10,7 +10,7 @@ import UIKit
 final class DMPTabBarContainerController: UIViewController {
     private let appConfig: DMPAppConfig
     private weak var app: DMPApp?
-    private weak var navigator: DMPNavigator?
+    private(set) weak var navigator: DMPNavigator?
     private var tabBarConfig: DMPTabBarConfig
     private let initialPath: String
     private let initialQuery: [String: Any]?

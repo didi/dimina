@@ -12,8 +12,7 @@ import java.io.File
  * 容器必须在 pageShow 之前发送 tabSwitch、以 deferPageStack 启动 tab 页，并在延迟加载的页面
  * 提前销毁时通过 pageUnload 清理待定切换状态。
  *
- * 驱动带 WebView 和 JsCore 的真实 Activity 需要 Android 运行时，本模块的 JVM 单测环境不具备，
- * 因此这里读取源码做断言；接线被删除或调整顺序时测试会直接失败。
+ * JVM 检查消息顺序和路由销毁条件。TabSwitchDeviceTest 在 Android 上验证两种模式的实际切换和布局。
  */
 class TabSwitchPageStackTest {
 
@@ -21,9 +20,7 @@ class TabSwitchPageStackTest {
         val candidates = listOf(relativePath, "dimina/$relativePath").map(::File)
         val found = candidates.firstOrNull(File::isFile)
             ?: throw AssertionError(
-                "$relativePath 不存在，当前工作目录为 ${File(".").absolutePath}；" +
-                    "已尝试 ${candidates.map(File::getPath)}。请修复路径，不要删除该测试——" +
-                    "它是保证 Android tabSwitch 协议接线的唯一约束。",
+                "$relativePath 不存在，当前工作目录为 ${File(".").absolutePath}，已尝试 ${candidates.map(File::getPath)}",
             )
         return found.readText()
     }
@@ -38,10 +35,9 @@ class TabSwitchPageStackTest {
 
     /** 读取 `fun [name]` 的花括号方法体，方法声明不存在时直接失败。 */
     private fun bodyOf(source: String, name: String): String {
-        val match = Regex("""\n\s*(?:private\s+)?(?:override\s+)?fun $name\(""").find(source)
+        val match = Regex("""\n\s*(?:(?:private|internal)\s+)?(?:override\s+)?fun $name\([^)]*\)\s*\{""").find(source)
             ?: throw AssertionError("源码中未找到方法 $name")
-        val open = source.indexOf('{', match.range.last + 1)
-        if (open < 0) throw AssertionError("未找到 $name 的方法体")
+        val open = match.range.last
 
         var depth = 0
         for (i in open until source.length) {
@@ -72,11 +68,9 @@ class TabSwitchPageStackTest {
 
     @Test
     fun `Bridge forwards deferPageStack when a tab page reports resourceLoaded`() {
-        val signature = Regex("""fun start\([^)]*\)""").find(bridgeSource)?.value
-            ?: throw AssertionError("Bridge.start 声明已不存在")
         assertTrue(
-            "Bridge.start 必须支持 deferPageStack，让 tab 页延迟进入页面栈。源码：\n$signature",
-            signature.contains("deferPageStack: Boolean = false"),
+            "普通页面应保留原有的 Bridge.start 签名并立即入栈",
+            bridgeSource.contains("fun start(visible: Boolean? = null) = start(visible, deferPageStack = false)"),
         )
         val start = bodyOf(bridgeSource, "start")
         assertTrue(
@@ -124,6 +118,11 @@ class TabSwitchPageStackTest {
             "switchTabInRoot 必须在 pageShow 之前把目标 tab 通知逻辑层。源码：\n$switchTabInRoot",
             pageHide >= 0 && tabSwitch > pageHide && pageShow > tabSwitch,
         )
+        assertTrue(
+            "仅激活的嵌入页可以立即显示并同步视口",
+            switchTabInRoot.substring(tabSwitch, pageShow).contains("embedded == null || embedded.isActive(this)") &&
+                switchTabInRoot.indexOf(".notifyViewport()") > pageShow,
+        )
     }
 
     @Test
@@ -142,7 +141,7 @@ class TabSwitchPageStackTest {
         assertTrue(
             "加载过程中被替代的冷启动 tab 不能按可见状态启动。源码：\n$ready",
             ready.contains("val isSelected = index == selectedTabIndex.intValue") &&
-                ready.contains("visible = isSelected"),
+                ready.contains("visible = isSelected && isPageResumed"),
         )
     }
 
@@ -151,13 +150,15 @@ class TabSwitchPageStackTest {
         val content = bodyOf(activitySource, "DiminaContent")
         assertTrue(
             "tab 容器需要按每个 tab 自己的导航样式保留顶部内边距，避免切换时重新调整 WebView 尺寸。源码：\n$content",
-            content.contains("tabPageStates[tabIndex]?.configInfo?.navigationStyle == \"custom\"") &&
+            content.contains("val tabTopPadding = if (embedded != null ||") &&
+                content.contains("tabPageStates[tabIndex]?.configInfo?.navigationStyle == \"custom\"") &&
                 content.contains("padding(top = tabTopPadding)") &&
                 content.contains("top = if (useTabBarContainer.value || isCustomNavigation)"),
         )
         assertTrue(
-            "默认导航 tab 的顶部内边距必须等于状态栏加顶部导航栏高度。源码：\n$content",
-            content.contains("defaultNavigationTopPadding = statusBarHeight + 64.dp"),
+            "全屏默认导航 tab 使用 Material 顶栏的实际内边距和高度。源码：\n$content",
+            content.contains("defaultNavigationTopPadding = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() +") &&
+                content.contains("TopAppBarDefaults.TopAppBarExpandedHeight"),
         )
     }
 }

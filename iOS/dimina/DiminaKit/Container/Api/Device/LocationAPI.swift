@@ -39,6 +39,13 @@ enum LocationAPI {
     }
 
     @MainActor static func cancelPicker(owner: Int, page: Int? = nil) {
+        if let navigator = DMPAppManager.sharedInstance().getApp(appIndex: owner)?.getNavigator(),
+           navigator.isEmbedded, navigator.isActiveNavigationOwner(),
+           let current = navigator.activePageController(),
+           page == nil || page == current.getWebView().getWebViewId(),
+           current.children.contains(where: { $0 is DMPEmbeddedLocationNavigationController }) {
+            current.dismissEmbeddedPreview()
+        }
         DMPLocationPickerController.cancel(owner: owner, page: page)
         LocationPreviewController.close(owner: owner, page: page)
         DMPMapAppLauncher.cancel(owner: owner, page: page)
@@ -56,8 +63,9 @@ enum LocationAPI {
     @MainActor static func activePresenter(owner: DMPBridgeEnv) -> UIViewController? {
         guard let navigator = owningApp(for: owner)?.getNavigator(),
               navigator.isActiveNavigationOwner(),
+              (navigator.navigationController as? DMPEmbeddedNavigationController)?.isPresentedInHost != false,
               owner.webViewId <= 0 || navigator.getTopPageRecord()?.webViewId == owner.webViewId,
-              let presenter = navigator.navigationController?.topMostViewController(),
+              let presenter = navigator.isEmbedded ? navigator.activePageController() : navigator.navigationController?.topMostViewController(),
               presenter.viewIfLoaded?.window != nil,
               !presenter.isBeingDismissed else { return nil }
         return presenter
@@ -96,6 +104,10 @@ struct DMPLocationSelection {
     }
 }
 
+/// Each embedded page owns its location UI. Only standalone presentations
+/// use the SDK-wide slot for a full-screen map.
+@MainActor final class DMPEmbeddedLocationNavigationController: UINavigationController {}
+
 @MainActor private final class DMPLocationPickerController: UIViewController {
     private static weak var active: DMPLocationPickerController?
     static var isPresented: Bool { active != nil }
@@ -124,6 +136,13 @@ struct DMPLocationSelection {
     required init?(coder: NSCoder) { nil }
 
     static func present(from presenter: UIViewController, owner: DMPBridgeEnv, initialCoordinate: CLLocationCoordinate2D?, completion: @escaping (Result<DMPLocationSelection, Error>) -> Void) {
+        if let page = presenter as? DMPPageController, page.navigationController is DMPEmbeddedNavigationController {
+            let picker = DMPLocationPickerController(owner: owner, initialCoordinate: initialCoordinate, completion: completion)
+            if !page.presentEmbeddedPreview(DMPEmbeddedLocationNavigationController(rootViewController: picker)) {
+                completion(.failure(DMPMapError("picker is busy")))
+            }
+            return
+        }
         guard active == nil, !LocationPreviewController.isPresented, presenter.presentedViewController == nil else {
             completion(.failure(DMPMapError("picker is busy")))
             return
@@ -351,7 +370,10 @@ struct DMPLocationSelection {
             if Self.active === self { Self.active = nil }
             completion(result)
         }
-        if let navigationController, dismissPicker, navigationController.presentingViewController != nil, !navigationController.isBeingDismissed {
+        if dismissPicker, let page = navigationController?.parent as? DMPPageController {
+            page.dismissEmbeddedPreview()
+            finalize()
+        } else if let navigationController, dismissPicker, navigationController.presentingViewController != nil, !navigationController.isBeingDismissed {
             navigationController.dismiss(animated: animated, completion: finalize)
         } else {
             finalize()

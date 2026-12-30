@@ -1,7 +1,10 @@
-import { ActionSheetController } from '../Bridges/Widget/DMPActionSheetController'
+import { ModalOption } from '../Bridges/Widget/DMPCommonDialog'
+import { ActionSheetController, ActionSheetParams } from '../Bridges/Widget/DMPActionSheetController'
 import { DMPPageStyle } from '../DPages/DMPPageStyle'
 import { DMPWebViewNodeController } from '../HybridContainer/DMPWebViewNodeController'
 import { DMPMap } from '../Utils/DMPMap'
+import { DMPViewport } from '../Container/DMPEmbeddedHost'
+import { DMPChooseLocation } from '../Map/DMPChooseLocation'
 import { DomReadyListener } from './DMPNavigatorManager'
 
 
@@ -22,9 +25,21 @@ export class DMPPageRecord {
   appIndex: number
   webViewNodeController: DMPWebViewNodeController
   adjustPosition: number = 0
+  embeddedInputBottom?: number
+  embeddedKeyboardVisible: boolean = false
+  onEmbeddedKeyboardChange?: (focused: boolean) => void
   actionSheetController?: ActionSheetController;
   domReadyListeners: DomReadyListener[] = [];
   resourceLoadFailed: boolean = false
+  embeddedSize?: DMPViewport
+  pendingTabResource?: string
+  deliveredSize?: DMPViewport
+  embeddedReady: boolean = false
+  embeddedLocation?: DMPChooseLocation
+  embeddedModal?: ModalOption
+  embeddedSheet?: ActionSheetParams
+  embeddedToast?: string
+  embeddedToastTimer?: number
   transitionBackgroundColor?: string
   // 同层嵌入 web-view 是否有可回退历史的镜像（EmbedWebView 导航事件同步；真相源是
   // 嵌入 controller 的 accessBackward()）。作为 @State/@Observed 一层属性，赋值即触发
@@ -45,6 +60,51 @@ export class DMPPageRecord {
     this.fromWebViewId = fromWebViewId;
     this.appIndex = appIndex;
     this.webViewNodeController = webViewNodeController;
+  }
+
+  clearEmbeddedToast(): void {
+    if (this.embeddedToastTimer !== undefined) clearTimeout(this.embeddedToastTimer)
+    this.embeddedToastTimer = undefined
+    this.embeddedToast = undefined
+    this.showLoadingMask = false
+  }
+
+  showEmbeddedToast(title: string, duration: number = 1500, mask: boolean = false): void {
+    this.clearEmbeddedToast()
+    this.isShowLoading = false
+    this.embeddedToast = title
+    this.showLoadingMask = mask
+    this.embeddedToastTimer = setTimeout(() => this.clearEmbeddedToast(), duration)
+  }
+
+  clearEmbeddedPrompts(): void {
+    this.clearEmbeddedToast()
+    this.dismissEmbeddedSheet()
+    const modal = this.embeddedModal
+    this.embeddedModal = undefined
+    modal?.fail?.()
+    this.embeddedLocation?.cancelForTeardown()
+  }
+
+  dismissEmbeddedSheet(index?: number): void {
+    if (!this.embeddedSheet) return
+    this.embeddedSheet = undefined
+    if (index !== undefined) this.actionSheetController?.onSelectListener?.(index)
+    else this.actionSheetController?.onCancelListener?.()
+  }
+
+  consumeEmbeddedBack(): boolean {
+    if (this.embeddedSheet) {
+      this.dismissEmbeddedSheet()
+      return true
+    }
+    if (this.embeddedModal) {
+      if (this.embeddedModal.showCancel !== false) this.embeddedModal.cancel?.()
+      return true
+    }
+    if (!this.embeddedLocation) return false
+    this.embeddedLocation.cancel()
+    return true
   }
 
   /**

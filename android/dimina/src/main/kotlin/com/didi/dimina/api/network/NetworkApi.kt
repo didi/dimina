@@ -7,7 +7,7 @@ import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.PathUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -311,7 +311,7 @@ class NetworkApi : BaseApiHandler() {
     }
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,

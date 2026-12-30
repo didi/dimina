@@ -11,7 +11,7 @@ import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.SyncResult
 import com.didi.dimina.common.PathUtils
 import com.didi.dimina.engine.qjs.JSValue
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.brotli.dec.BrotliInputStream
 import org.json.JSONArray
 import org.json.JSONObject
@@ -152,7 +152,7 @@ class FileApi : BaseApiHandler() {
     )
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -240,7 +240,7 @@ class FileApi : BaseApiHandler() {
     private fun fail(apiName: String, message: String): APIResult =
         AsyncResult(JSONObject().put("errMsg", "$apiName:fail $message"))
 
-    private fun openDocument(activity: DiminaActivity, appId: String, params: JSONObject): APIResult {
+    private fun openDocument(activity: DiminaPage, appId: String, params: JSONObject): APIResult {
         return try {
             val rawPath = params.optString("filePath")
             val file = resolve(activity, appId, rawPath)
@@ -297,13 +297,13 @@ class FileApi : BaseApiHandler() {
             else -> SyncResult(JSValue.createUndefined())
         }
 
-    private fun userRoot(activity: DiminaActivity, appId: String): File =
+    private fun userRoot(activity: DiminaPage, appId: String): File =
         PathUtils.appUserRoot(activity, appId)
 
-    private fun tempRoot(activity: DiminaActivity, appId: String): File =
+    private fun tempRoot(activity: DiminaPage, appId: String): File =
         PathUtils.appTempRoot(activity, appId)
 
-    private fun resolve(activity: DiminaActivity, appId: String, rawPath: String): File {
+    private fun resolve(activity: DiminaPage, appId: String, rawPath: String): File {
         val path = rawPath.ifBlank { throw IllegalArgumentException("missing file path") }
         val file = if (path.startsWith(PathUtils.VIRTUAL_DOMAIN_URL)) {
             val relative = path.removePrefix(PathUtils.VIRTUAL_DOMAIN_URL).trimStart('/')
@@ -327,7 +327,7 @@ class FileApi : BaseApiHandler() {
     }
 
     // Package files are readable; mutation APIs continue to use sandbox-only resolve().
-    private fun resolveReadable(activity: DiminaActivity, appId: String, path: String): File {
+    private fun resolveReadable(activity: DiminaPage, appId: String, path: String): File {
         if (path.startsWith(PathUtils.VIRTUAL_DOMAIN_URL)) return resolve(activity, appId, path)
         runCatching { resolve(activity, appId, path) }.getOrNull()?.let { return it }
         require(path.isNotBlank() && !path.contains("://") && !path.contains('\\') && !path.contains('\u0000')) { "invalid file path" }
@@ -339,7 +339,7 @@ class FileApi : BaseApiHandler() {
             ?: throw IllegalArgumentException("no such package file $path")
     }
 
-    private fun toUserPath(activity: DiminaActivity, appId: String, file: File): String {
+    private fun toUserPath(activity: DiminaPage, appId: String, file: File): String {
         val rootPath = userRoot(activity, appId).canonicalPath
         val path = file.canonicalPath
         val relative = path.removePrefix(rootPath).trimStart(File.separatorChar)
@@ -384,20 +384,20 @@ class FileApi : BaseApiHandler() {
         return all.copyOfRange(start, end)
     }
 
-    private fun accessSync(activity: DiminaActivity, appId: String, path: String) {
+    private fun accessSync(activity: DiminaPage, appId: String, path: String) {
         if (!resolve(activity, appId, path).exists()) {
             throw IllegalArgumentException("no such file or directory $path")
         }
     }
 
-    private fun appendFileSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun appendFileSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val file = resolve(activity, appId, params.optString("filePath"))
         if (!file.exists()) throw IllegalArgumentException("no such file or directory, open ${params.optString("filePath")}")
         if (file.isDirectory) throw IllegalArgumentException("illegal operation on a directory, open ${params.optString("filePath")}")
         FileOutputStream(file, true).use { it.write(dataBytes(params)) }
     }
 
-    private fun copyFileSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun copyFileSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val src = resolve(activity, appId, params.optString("srcPath"))
         val dest = resolve(activity, appId, params.optString("destPath"))
         if (!src.isFile || dest.parentFile?.exists() != true) {
@@ -408,19 +408,19 @@ class FileApi : BaseApiHandler() {
         src.copyTo(dest, overwrite = true)
     }
 
-    private fun mkdirSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun mkdirSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val dir = resolve(activity, appId, params.optString("dirPath"))
         val ok = if (params.optBoolean("recursive", false)) dir.mkdirs() else dir.mkdir()
         if (!ok) throw IllegalArgumentException("fail mkdir ${params.optString("dirPath")}")
     }
 
-    private fun readdirSync(activity: DiminaActivity, appId: String, path: String): JSONArray {
+    private fun readdirSync(activity: DiminaPage, appId: String, path: String): JSONArray {
         val dir = resolve(activity, appId, path)
         if (!dir.isDirectory) throw IllegalArgumentException("not a directory $path")
         return JSONArray().apply { dir.list()?.forEach { put(it) } }
     }
 
-    private fun writeFileSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun writeFileSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val file = resolve(activity, appId, params.optString("filePath"))
         if (file.parentFile?.exists() != true) {
             throw IllegalArgumentException("no such file or directory, open ${params.optString("filePath")}")
@@ -428,7 +428,7 @@ class FileApi : BaseApiHandler() {
         file.writeBytes(dataBytes(params))
     }
 
-    private fun readFileSync(activity: DiminaActivity, appId: String, params: JSONObject): Any {
+    private fun readFileSync(activity: DiminaPage, appId: String, params: JSONObject): Any {
         val file = resolveReadable(activity, appId, params.optString("filePath"))
         val bytes = readBytes(
             file,
@@ -446,21 +446,21 @@ class FileApi : BaseApiHandler() {
             else -> bytes.toString(Charsets.UTF_8)
         }
 
-    private fun unlinkPath(activity: DiminaActivity, appId: String, path: String) {
+    private fun unlinkPath(activity: DiminaPage, appId: String, path: String) {
         val file = resolve(activity, appId, path)
         if (!file.exists() || file.isDirectory || !file.delete()) {
             throw IllegalArgumentException("fail unlink $path")
         }
     }
 
-    private fun requireNonRoot(activity: DiminaActivity, appId: String, file: File) {
+    private fun requireNonRoot(activity: DiminaPage, appId: String, file: File) {
         if (file.canonicalFile == userRoot(activity, appId).canonicalFile ||
             file.canonicalFile == tempRoot(activity, appId).canonicalFile) {
             throw IllegalArgumentException("permission denied, open ${file.path}")
         }
     }
 
-    private fun rmdirSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun rmdirSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val dir = resolve(activity, appId, params.optString("dirPath"))
         requireNonRoot(activity, appId, dir)
         if (!dir.isDirectory) throw IllegalArgumentException("not a directory ${params.optString("dirPath")}")
@@ -468,7 +468,7 @@ class FileApi : BaseApiHandler() {
         if (!ok) throw IllegalArgumentException("fail rmdir ${params.optString("dirPath")}")
     }
 
-    private fun renameSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun renameSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val oldFile = resolve(activity, appId, params.optString("oldPath"))
         val newFile = resolve(activity, appId, params.optString("newPath"))
         requireNonRoot(activity, appId, oldFile)
@@ -478,12 +478,12 @@ class FileApi : BaseApiHandler() {
         }
     }
 
-    private fun truncateSync(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun truncateSync(activity: DiminaPage, appId: String, params: JSONObject) {
         val file = resolve(activity, appId, params.optString("filePath"))
         RandomAccessFile(file, "rw").use { it.setLength(params.optLong("length", 0L)) }
     }
 
-    private fun saveFileSync(activity: DiminaActivity, appId: String, params: JSONObject): String {
+    private fun saveFileSync(activity: DiminaPage, appId: String, params: JSONObject): String {
         val temp = resolve(activity, appId, params.optString("tempFilePath"))
         if (!temp.exists() || temp.isDirectory) throw IllegalArgumentException("tempFilePath not found")
 
@@ -498,7 +498,7 @@ class FileApi : BaseApiHandler() {
         return toUserPath(activity, appId, target)
     }
 
-    private fun getSavedFileList(activity: DiminaActivity, appId: String): JSONObject {
+    private fun getSavedFileList(activity: DiminaPage, appId: String): JSONObject {
         val list = JSONArray()
         val saved = File(userRoot(activity, appId), "saved")
         if (saved.exists()) {
@@ -512,7 +512,7 @@ class FileApi : BaseApiHandler() {
         return JSONObject().put("fileList", list)
     }
 
-    private fun getFileInfo(activity: DiminaActivity, appId: String, params: JSONObject): JSONObject {
+    private fun getFileInfo(activity: DiminaPage, appId: String, params: JSONObject): JSONObject {
         val file = resolve(activity, appId, params.optString("filePath"))
         if (!file.isFile) throw IllegalArgumentException("file not exist")
         val algorithm = params.optString("digestAlgorithm", "md5").lowercase()
@@ -533,7 +533,7 @@ class FileApi : BaseApiHandler() {
             .put("isFile", file.isFile)
     }
 
-    private fun statSync(activity: DiminaActivity, appId: String, params: JSONObject): Any {
+    private fun statSync(activity: DiminaPage, appId: String, params: JSONObject): Any {
         val path = params.optString("path").ifBlank { params.optString("args") }
         val file = resolve(activity, appId, path)
         if (!file.exists()) throw IllegalArgumentException("no such file or directory $path")
@@ -549,7 +549,7 @@ class FileApi : BaseApiHandler() {
         }
     }
 
-    private fun openSync(activity: DiminaActivity, appId: String, params: JSONObject): String {
+    private fun openSync(activity: DiminaPage, appId: String, params: JSONObject): String {
         val file = resolve(activity, appId, params.optString("filePath"))
         val flag = params.optString("flag", "r")
         if (flag.contains("w") || flag.contains("a")) {
@@ -603,7 +603,7 @@ class FileApi : BaseApiHandler() {
         return JSONObject().put("bytesWritten", bytes.size)
     }
 
-    private fun unzip(activity: DiminaActivity, appId: String, params: JSONObject) {
+    private fun unzip(activity: DiminaPage, appId: String, params: JSONObject) {
         val zipFile = resolve(activity, appId, params.optString("zipFilePath"))
         val target = resolve(activity, appId, params.optString("targetPath"))
         target.mkdirs()
@@ -625,7 +625,7 @@ class FileApi : BaseApiHandler() {
         }
     }
 
-    private fun readZipEntry(activity: DiminaActivity, appId: String, params: JSONObject): JSONObject {
+    private fun readZipEntry(activity: DiminaPage, appId: String, params: JSONObject): JSONObject {
         val zipFile = resolve(activity, appId, params.optString("filePath"))
         val result = JSONObject()
         ZipFile(zipFile).use { zip ->
@@ -689,7 +689,7 @@ class FileApi : BaseApiHandler() {
         return bytes.copyOfRange(start, end)
     }
 
-    private fun readCompressedFileSync(activity: DiminaActivity, appId: String, params: JSONObject): ByteArray {
+    private fun readCompressedFileSync(activity: DiminaPage, appId: String, params: JSONObject): ByteArray {
         val algorithm = params.optString("compressionAlgorithm", "").lowercase()
         if (algorithm != "br") {
             throw IllegalArgumentException("unsupported compressionAlgorithm $algorithm")

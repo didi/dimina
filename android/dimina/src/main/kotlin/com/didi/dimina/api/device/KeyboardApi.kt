@@ -7,7 +7,7 @@ import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -23,7 +23,7 @@ class KeyboardApi : BaseApiHandler() {
     override val apiNames = setOf(HIDE_KEYBOARD, ADJUST_POSITION)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -32,15 +32,25 @@ class KeyboardApi : BaseApiHandler() {
         return when (apiName) {
             HIDE_KEYBOARD -> {
                 AsyncResult(JSONObject().apply {
-                    val success = hideSoftKeyboard(activity)
+                    val success = if (activity.embedded == null) {
+                        hideSoftKeyboard(activity.hostActivity)
+                    } else {
+                        // A sibling native input shares the same window token.
+                        activity.runOnUiThread {
+                            if (activity.embedded.surfaceFor(activity)?.hasFocus() == true) {
+                                hideSoftKeyboard(activity.hostActivity)
+                            }
+                        }
+                        true
+                    }
                     put("errMsg", "$HIDE_KEYBOARD:${if (success) "ok" else "fail"}")
                 })
             }
 
             ADJUST_POSITION -> {
-                val bottom = params.optDouble("bottom", 0.0)
-                if (bottom > 0) {
-                    activity.adjustViewPosition(bottom)
+                val bottom = params.optDouble("bottom")
+                if (bottom.isFinite() && (bottom > 0 || activity.embedded != null)) {
+                    activity.adjustViewPosition(bottom.coerceAtLeast(0.0))
                 }
                 NoneResult()
             }

@@ -7,6 +7,7 @@
 
 import Foundation
 import ObjectiveC
+import UIKit
 
 enum ResourceLoadType: Int {
     case initial = 0
@@ -18,9 +19,14 @@ enum ResourceLoadType: Int {
 public class DMPContainer {
     // MARK: - Properties
     private weak var app: DMPApp?
+    // A closing runtime can still receive callbacks after its navigator detaches.
+    // Keep it from falling back to a global window during that interval.
+    let isEmbedded: Bool
     private var loadStatusMap: [Int: ResourceLoadType] = [:]
     var isNavigating: Bool = false
     let networkTransfers = NetworkTransferTasks()
+    private var windowResizeCallback: DMPBridgeCallback?
+    private var lastWindowSize: CGSize?
 
     /// 宿主注册的第三方扩展模块，key = moduleName
     var extModules: [String: DMPExtModuleHandler] = [:]
@@ -31,6 +37,7 @@ public class DMPContainer {
     // MARK: - Initialization
     public init(app: DMPApp? = nil) {
         self.app = app
+        isEmbedded = app?.getNavigator()?.isEmbedded == true
     }
 
     // MARK: - Ext Module Management
@@ -58,6 +65,8 @@ public class DMPContainer {
     /// Clear state owned by the current mini-program runtime while keeping
     /// host-registered extension modules available for the next launch.
     func resetForReload() {
+        windowResizeCallback = nil
+        lastWindowSize = nil
         clearExtSubscriptions()
         networkTransfers.dispose()
         loadStatusMap.removeAll()
@@ -137,6 +146,29 @@ public class DMPContainer {
     }
 
     // MARK: - Bridge Methods
+    @MainActor
+    func updateEmbeddedViewport(webViewId: Int, size: CGSize, pageResized: Bool) {
+        guard let app, app.container === self, app.getCurrentWebViewId() == webViewId else { return }
+        // Opening a full-height detail from a shorter tab sets a new baseline
+        // even though the first measurement itself is not a resize.
+        let windowResized = lastWindowSize != size
+        lastWindowSize = size
+        guard pageResized else { return }
+        let screen = app.getNavigator()?.navigationController?.view.window?.screen.bounds ?? UIScreen.main.bounds
+        let event: [String: Any] = [
+            "size": ["windowWidth": size.width, "windowHeight": size.height],
+            "deviceOrientation": screen.width > screen.height ? "landscape" : "portrait"
+        ]
+        // A cached page can need its own onResize after another page already
+        // notified the app-wide window listener of the same change.
+        if windowResized {
+            windowResizeCallback?(DMPMap(event), .success)
+        }
+        DMPChannelProxy.containerToService(msg: DMPMap([
+            "type": "pageResize", "body": ["bridgeId": webViewId, "size": event]
+        ]), app: app)
+    }
+
     public func callWebviewBridgeMethod(
         methodName: String, webViewId: Int, params: Any, app: DMPApp
     ) -> Any {
@@ -176,6 +208,13 @@ public class DMPContainer {
         )
 
         // Explicit extensions take precedence over standard APIs with the same name.
+        if extBridge != true, (methodName == "onWindowResize" || methodName == "offWindowResize"),
+           isEmbedded {
+            DMPUIManager.readWindow {
+                self.windowResizeCallback = methodName == "onWindowResize" ? callback : nil
+            }
+            return DMPNoneResult()
+        }
         if extBridge != true, let handler = DMPContainerApi.getHandler(for: methodName) {
             let result = handler(param, env, callback)
             if result is DMPErrorResult {

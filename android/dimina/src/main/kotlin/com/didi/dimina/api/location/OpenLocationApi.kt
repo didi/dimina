@@ -23,7 +23,7 @@ import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.map.MapEvents
 import com.didi.dimina.map.MapInstance
 import com.didi.dimina.map.MapProviders
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -33,7 +33,7 @@ internal class OpenLocationApi : BaseApiHandler() {
     override fun isAvailable() = MapProviders.isConfigured()
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -68,7 +68,7 @@ internal fun openLocationProps(params: JSONObject): JSONObject {
         .put("scale", scale).put("markers", JSONArray().put(marker))
 }
 
-internal class LocationViewer(private val activity: DiminaActivity) {
+internal class LocationViewer(private val activity: DiminaPage) {
     private var active: MapDialog? = null
     val isOpen get() = active != null
 
@@ -88,6 +88,7 @@ internal class LocationViewer(private val activity: DiminaActivity) {
             return
         }
         active = view
+        activity.overlayShown(DiminaPage.NativeOverlay.MAP)
         view.show(props)
     }
 
@@ -95,13 +96,14 @@ internal class LocationViewer(private val activity: DiminaActivity) {
 }
 
 private class MapDialog(
-    private val activity: DiminaActivity,
+    private val activity: DiminaPage,
     private val name: String,
     private val address: String,
     completed: (String?) -> Unit,
     private val closed: () -> Unit,
 ) : DefaultLifecycleObserver, MapEvents {
-    private val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
+    private val dialog = Dialog(activity.hostActivity, android.R.style.Theme_Material_Light_NoActionBar)
+    private var embeddedContent: LinearLayout? = null
     private val main = Handler(Looper.getMainLooper())
     private val timeout = Runnable { error("map load timed out") }
     private var complete: ((String?) -> Unit)? = completed
@@ -120,10 +122,16 @@ private class MapDialog(
             map = instance
             instance.update(props)
             if (destroyed) return
-            dialog.setContentView(content(instance))
-            dialog.setOnDismissListener { close() }
-            dialog.show()
-            dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+            val content = content(instance)
+            if (activity.embedded != null) {
+                embeddedContent = content
+                checkNotNull(activity.embedded.surfaceFor(activity)).addView(content, MATCH_PARENT, MATCH_PARENT)
+            } else {
+                dialog.setContentView(content)
+                dialog.setOnDismissListener { close() }
+                dialog.show()
+                dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+            }
             activity.lifecycle.addObserver(this)
             if (destroyed) return
             shown = true
@@ -164,7 +172,10 @@ private class MapDialog(
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(instance.view, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(footer, MATCH_PARENT, WRAP_CONTENT)
-            ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
+            if (activity.embedded != null) {
+                isClickable = true
+                setBackgroundColor(android.graphics.Color.WHITE)
+            } else ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
                 val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
                 view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
                 insets
@@ -196,7 +207,9 @@ private class MapDialog(
         runCatching { map?.pause() }
         runCatching { map?.destroy() }
         map = null
-        runCatching { dialog.dismiss() }
+        embeddedContent?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        embeddedContent = null
+        if (dialog.isShowing) runCatching { dialog.dismiss() }
         closed()
         val callback = complete
         complete = null

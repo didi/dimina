@@ -132,7 +132,7 @@ export class DMPNativeMapManager {
       let result: DMPMap
       if (command === 'openMapApp') {
         const manager = DMPAppManager.sharedInstance()
-        if (!manager.isHostVisible() || manager.getPresentedApp() !== app ||
+        if (!manager.isHostVisible() || manager.getPresentedApp(app.embeddedHost) !== app ||
           app.currentWebViewId !== webViewId || app.navigatorManager.isRetainedInBackground ||
           !app.render.getController(webViewId)?.isControllerAttached) {
           throw new Error('No active map page')

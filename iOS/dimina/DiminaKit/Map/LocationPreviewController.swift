@@ -76,6 +76,13 @@ extension LocationAPI {
 
     static func present(from presenter: UIViewController, owner: DMPBridgeEnv, location: Location,
                         completion: @escaping (Result<Void, Error>) -> Void) {
+        if let page = presenter as? DMPPageController, page.navigationController is DMPEmbeddedNavigationController {
+            let preview = LocationPreviewController(owner: owner, location: location, completion: completion)
+            if !page.presentEmbeddedPreview(DMPEmbeddedLocationNavigationController(rootViewController: preview)) {
+                completion(.failure(DMPMapError("location view is busy")))
+            }
+            return
+        }
         guard active == nil, !LocationAPI.isPickerPresented, presenter.presentedViewController == nil else {
             completion(.failure(DMPMapError("location view is busy")))
             return
@@ -191,7 +198,9 @@ extension LocationAPI {
         map?.destroy()
         map = nil
         finish(.failure(DMPMapError("cancel")))
-        if dismiss, let navigationController, navigationController.presentingViewController != nil, !navigationController.isBeingDismissed {
+        if dismiss, let page = navigationController?.parent as? DMPPageController {
+            page.dismissEmbeddedPreview()
+        } else if dismiss, let navigationController, navigationController.presentingViewController != nil, !navigationController.isBeingDismissed {
             navigationController.dismiss(animated: true) {
                 if Self.active === self { Self.active = nil }
             }

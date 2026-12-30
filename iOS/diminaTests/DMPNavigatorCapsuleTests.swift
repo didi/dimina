@@ -1860,6 +1860,38 @@ final class DMPNavigatorCapsuleTests: XCTestCase {
         )
     }
 
+    func testEmbeddedOpenerWaitsForItsParentToReappearAfterGuestExit() async throws {
+        let manager = DMPAppManager.sharedInstance()
+        let navigation = DMPEmbeddedNavigationController()
+        let parent = UIViewController()
+        let card = UIView(frame: CGRect(x: 0, y: 0, width: 350, height: 320))
+        parent.view.addSubview(card)
+        navigation.mount(in: card, parent: parent)
+        let opener = manager.newAppWithConfig(appConfig: DMPAppConfig(appName: "root", appId: UUID().uuidString))
+        let target = manager.newAppWithConfig(appConfig: DMPAppConfig(appName: "guest", appId: UUID().uuidString))
+        defer { target.destroy(); opener.destroy() }
+        let page = UIViewController()
+        navigation.setViewControllers([page], animated: false)
+        opener.getNavigator()?.setup(navigationController: navigation)
+        let events = await attachLifecycleCapture(to: opener)
+        opener.getNavigator()?.suspendForMiniProgramNavigation()
+        target.getNavigator()?.setup(navigationController: navigation, preserving: [page])
+        navigation.setViewControllers([page, UIViewController()], animated: false)
+        manager.markOpenedByMiniProgramForTesting(target: target, opener: opener)
+        navigation.beginAppearanceTransition(false, animated: false)
+        navigation.endAppearanceTransition()
+        XCTAssertFalse(navigation.isPresentedInHost)
+        try await target.closeMiniProgram()
+        await opener.service?.drainPendingContainerMessages()
+        XCTAssertEqual(events().compactMap { $0["type"] as? String }, ["appHide"])
+        navigation.beginAppearanceTransition(true, animated: false)
+        navigation.endAppearanceTransition()
+        await opener.service?.drainPendingContainerMessages()
+        XCTAssertEqual(events().compactMap { $0["type"] as? String }, ["appHide", "appShow"])
+        let show = events().last?["body"] as? [String: Any]
+        XCTAssertEqual(show?["scene"] as? Int, DMPScene.fromMiniProgramBack.rawValue)
+    }
+
     func testOpenerRestoredWhileHostIsBackgroundedGetsItsAppShowOnTheRealForeground() async throws {
         _ = RouteAPI()
         let manager = DMPAppManager.sharedInstance()

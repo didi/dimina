@@ -1,4 +1,5 @@
 import { List } from '@kit.ArkTS'
+import { DMPApp } from '../../DApp/DMPApp'
 import { DMPMap } from '../../Utils/DMPMap'
 import { promptAction } from '@kit.ArkUI'
 
@@ -46,14 +47,15 @@ export class DMPShareComponent {
 
   }
 
-  shareData(shareData: DMPMap, toChannel: number) {
-    promptAction.showToast({
-      message: '暂不支持微信分享',
-      alignment: Alignment.Center
-    })
+  shareData(shareData: DMPMap, toChannel: number, app?: DMPApp) {
+    this.popShare(app)
   }
 
-  popShare() {
+  popShare(app?: DMPApp) {
+    if (app?.embeddedHost) {
+      app.navigatorManager.getActivePageRecord()?.showEmbeddedToast('暂不支持微信分享')
+      return
+    }
     promptAction.showToast({
       message: '暂不支持微信分享',
       alignment: Alignment.Center

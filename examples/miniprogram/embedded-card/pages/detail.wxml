@@ -1,0 +1,4 @@
+<view style="padding: 16px">
+  <view>详情页宽度 {{width}}</view>
+  <view style="padding: 16px 0; color: #1257aa" bindtap="back">返回卡片</view>
+</view>

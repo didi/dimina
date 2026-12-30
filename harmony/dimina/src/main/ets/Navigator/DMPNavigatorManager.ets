@@ -24,6 +24,10 @@ export class DMPRetainedTabState {
 }
 
 export class DMPNavigatorManager {
+  private get router(): DRouter {
+    return this.app?.router ?? DRouter.getInstance()
+  }
+
   isRetainedInBackground: boolean = false
   retainedTabState?: DMPRetainedTabState
   captureTabState?: () => void
@@ -41,7 +45,7 @@ export class DMPNavigatorManager {
     beforeDetach?.()
     this.webViewIdAndPageRecordMaps.forEach((record: DMPPageRecord) => { record.retainsNativeView = true })
     this.isRetainedInBackground = true
-    DRouter.getInstance().popEntries(count, false)
+    this.router.popEntries(count, false, this.app?.embeddedHost ? this.app.appIndex : undefined)
   }
 
   resumePresentation(): boolean {
@@ -49,7 +53,7 @@ export class DMPNavigatorManager {
     this._navigatorDelegateStack.data.forEach((delegate: DMPNavigatorDelegate) => {
       delegate.getNavigator().stacks.data.forEach((record: DMPPageRecord) => {
         if (!record.ownsRouterEntry) return
-        DRouter.getInstance().build('onetravel://dimina/page')
+        this.router.build('onetravel://dimina/page')
           .putExtra('appIndex', record.appIndex)
           .putExtra('webViewId', record.webViewId)
           .putExtra('stackId', delegate.id)
@@ -195,6 +199,7 @@ export class DMPNavigatorManager {
       // 已弹栈的页面已从映射中移除，此处处理剩余的懒加载 Tab。
       if (unloadPages) this.pageLifecycle.onUnload(record.webViewId)
       record.retainsNativeView = false
+      if (this.app?.embeddedHost) record.clearEmbeddedPrompts()
       record.webViewNodeController.dispose()
     })
     this.retainedTabState = undefined
@@ -217,7 +222,9 @@ export class DMPNavigatorManager {
     // All Dimina destinations are contiguous at the top of the shared NavPathStack.
     // Pop them in one operation so an actual close has exactly one transition and
     // leaves host/opener destinations below them untouched.
-    if (!this.isRetainedInBackground) DRouter.getInstance().popEntries(routerEntryCount, animated)
+    if (!this.isRetainedInBackground) {
+      this.router.popEntries(routerEntryCount, animated, this.app?.embeddedHost ? this.app.appIndex : undefined)
+    }
     navigators.forEach((navigatorDelegate) => {
       navigatorDelegate.getNavigator().closeAllPages(reason)
     })
@@ -249,11 +256,17 @@ export class DMPNavigatorManager {
 
   //存储打开页面记录
   pushGlobalPageRecord(record: DMPPageRecord) {
-    if (this.preLoadWebViewIdAndPageRecordMaps.has(record.webViewId)) {
+    this.registerPageRecord(record)
+    this.globalPageRecordStack.push(record)
+  }
+
+  private registerPageRecord(record: DMPPageRecord): void {
+    const preloaded = this.preLoadWebViewIdAndPageRecordMaps.get(record.webViewId)
+    if (preloaded) {
+      record.pendingTabResource = preloaded.pendingTabResource
       this.preLoadWebViewIdAndPageRecordMaps.delete(record.webViewId)
     }
     this.webViewIdAndPageRecordMaps.set(record.webViewId, record)
-    this.globalPageRecordStack.push(record)
   }
 
   //存储预加载记录
@@ -264,7 +277,7 @@ export class DMPNavigatorManager {
   // Register tab page record (only to Map, not to stack)
   // Tab pages are managed by TabBarContainerView, not in navigator stack
   registerTabPageRecord(record: DMPPageRecord) {
-    this.webViewIdAndPageRecordMaps.set(record.webViewId, record)
+    this.registerPageRecord(record)
   }
 
   // Unregister tab page record from Map
@@ -276,6 +289,7 @@ export class DMPNavigatorManager {
     const record = this.globalPageRecordStack.pop()
     if (record) {
       record.retainsNativeView = false
+      if (this.app?.embeddedHost) record.clearEmbeddedPrompts()
       record.webViewNodeController.dispose()
       this.webViewIdAndPageRecordMaps.delete(record.webViewId)
     }

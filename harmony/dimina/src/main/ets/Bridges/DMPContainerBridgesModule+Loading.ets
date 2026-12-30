@@ -15,6 +15,7 @@ export default class DMPContainerBridgesModuleLoading extends DMPContainerBridge
       if (callback) this.invokeFailureCallback(callback, null, 'showLoading:fail page not found')
       return
     }
+    if (this.app.embeddedHost) record.clearEmbeddedToast()
     record.showLoadingTitle = data.get('title') ?? '加载中...'
     record.showLoadingMask = data.getBoolean('mask') ?? false
     record.isShowLoading = true
@@ -28,6 +29,7 @@ export default class DMPContainerBridgesModuleLoading extends DMPContainerBridge
       if (callback) this.invokeFailureCallback(callback, null, 'hideLoading:fail page not found')
       return
     }
+    if (this.app.embeddedHost) record.clearEmbeddedToast()
     record.isShowLoading = false
     record.showLoadingMask = false
     if (callback) this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'hideLoading:ok' }))

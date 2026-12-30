@@ -7,10 +7,11 @@ import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.LogUtils
+import com.didi.dimina.map.EmbeddedMapHost
 import com.didi.dimina.map.LocationCoordinate
 import com.didi.dimina.map.LocationSelection
 import com.didi.dimina.map.MapProviders
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 internal class ChooseLocationApi : BaseApiHandler() {
@@ -23,7 +24,7 @@ internal class ChooseLocationApi : BaseApiHandler() {
     override fun isAvailable() = MapProviders.locationPicker() != null
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -67,7 +68,7 @@ internal fun chooseLocationInitialCoordinate(params: JSONObject): LocationCoordi
 }
 
 /** Owns one request per Activity. Losing the Activity invalidates all later provider results. */
-internal class LocationPickerHost(private val activity: DiminaActivity) {
+internal class LocationPickerHost(private val activity: DiminaPage) {
     private class Request(val completion: (Result<LocationSelection>) -> Unit) {
         var dismiss: Runnable? = null
     }
@@ -95,6 +96,7 @@ internal class LocationPickerHost(private val activity: DiminaActivity) {
 
         val request = Request(completion)
         active = request
+        activity.overlayShown(DiminaPage.NativeOverlay.MAP)
         fun finish(result: Result<LocationSelection>) {
             if (active !== request) return
             active = null
@@ -102,7 +104,11 @@ internal class LocationPickerHost(private val activity: DiminaActivity) {
         }
 
         try {
-            request.dismiss = provider.chooseLocation(activity, initialLocation, ::finish)
+            request.dismiss = if (activity.embedded == null) {
+                provider.chooseLocation(activity.hostActivity, initialLocation, ::finish)
+            } else {
+                provider.chooseLocationEmbedded(EmbeddedMapHost(activity), initialLocation, ::finish)
+            }
         } catch (error: Exception) {
             finish(Result.failure(error))
         }

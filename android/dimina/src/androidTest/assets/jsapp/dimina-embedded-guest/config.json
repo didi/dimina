@@ -1,0 +1,7 @@
+{
+  "appId": "dimina-embedded-guest",
+  "name": "Guest",
+  "path": "pages/detail",
+  "versionCode": 1,
+  "versionName": "1"
+}

@@ -8,6 +8,22 @@ export struct BottomSheetDialog {
   onCancel?: () => void;
 
   build() {
+    DMPSheetContent({
+      title: this.title, menuArray: this.menuArray, buildController: this.buildController,
+      onItemClick: this.onItemClick, onCancel: this.onCancel
+    })
+  }
+}
+
+@Component
+export struct DMPSheetContent {
+  title: string = ''
+  menuArray: ListMenu[] = []
+  buildController?: () => CustomDialogController
+  onItemClick?: (index: number) => void
+  onCancel?: () => void
+
+  build() {
     Column() {
       if (this.title) {
         Text(this.title)

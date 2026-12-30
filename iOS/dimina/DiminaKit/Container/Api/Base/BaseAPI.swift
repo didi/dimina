@@ -23,6 +23,10 @@ public class BaseAPI: DMPContainerApi {
             return DMPSyncResult(false)
         }
 
+        if (schema == "onWindowResize" || schema == "offWindowResize"),
+           env.isEmbedded {
+            return DMPSyncResult(true)
+        }
         return DMPSyncResult(DMPContainerApi.canUseMethod(schema))
     }
     

@@ -75,7 +75,16 @@ export class DMPContainerBridgesModuleWeb extends DMPContainerBridgesModule {
   adjustPosition(data: DMPMap, callback: DMPBridgeCallback, webViewId: number) {
     const bottom = data.getNumber('bottom')
     const pageRecord = this.app.navigatorManager.getPageRecordById(webViewId)
-    if (pageRecord) {
+    if (pageRecord && this.app.embeddedHost) {
+      if (typeof bottom === 'number' && Number.isFinite(bottom)) {
+        pageRecord.embeddedInputBottom = Math.max(0, bottom)
+        pageRecord.onEmbeddedKeyboardChange?.(true)
+      } else {
+        // DOM blur can precede the reply to the controller's focus check.
+        pageRecord.embeddedInputBottom = undefined
+        this.app.render.getController(webViewId)?.cancelFocusedKeyboard()
+      }
+    } else if (pageRecord) {
       pageRecord.adjustPosition = bottom ?? 0
     }
     this.invokeSuccessCallback(callback, null)

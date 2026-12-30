@@ -274,41 +274,35 @@ object Utils {
     }
 
     fun saveImageToGallery(context: Context, url: String) {
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(Dispatchers.Main).launch {
             try {
-                val request = ImageRequest.Builder(context)
-                    .data(url)
-                    .allowHardware(false)
-                    .build()
-
-                val drawable = context.imageLoader.execute(request).drawable as? BitmapDrawable
-                val bitmap = drawable?.bitmap
-
-                bitmap?.let {
-                    val contentValues = ContentValues().apply {
-                        put(MediaStore.Images.Media.DISPLAY_NAME, "image_${System.currentTimeMillis()}.jpg")
-                        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                        put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES) // Scoped Storage 目录
-                    }
-
-                    val uri = context.contentResolver.insert(
-                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues
-                    )
-
-                    uri?.let {
-                        context.contentResolver.openOutputStream(it)?.use { outputStream ->
-                            bitmap.compress(Bitmap.CompressFormat.JPEG, 100, outputStream)
-                        }
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(context, "图片已保存", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                if (writeImageToGallery(context, url)) {
+                    Toast.makeText(context, "图片已保存", Toast.LENGTH_SHORT).show()
                 }
             } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(context, "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
-                }
+                Toast.makeText(context, "保存失败: ${e.message}", Toast.LENGTH_SHORT).show()
             }
+        }
+    }
+
+    /** The caller owns presentation. Embedded pages cannot use a system-wide toast. */
+    internal suspend fun writeImageToGallery(context: Context, url: String): Boolean = withContext(Dispatchers.IO) {
+        val request = ImageRequest.Builder(context).data(url).allowHardware(false).build()
+        val bitmap = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+            ?: return@withContext false
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "image_${System.currentTimeMillis()}.jpg")
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@withContext false
+        var saved = false
+        try {
+            saved = resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it) } == true
+            saved
+        } finally {
+            if (!saved) runCatching { resolver.delete(uri, null, null) }
         }
     }
 

@@ -5,7 +5,7 @@ import androidx.core.net.toUri
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -20,7 +20,7 @@ class PhoneApi : BaseApiHandler() {
     override val apiNames = setOf(MAKE_PHONE_CALL)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,

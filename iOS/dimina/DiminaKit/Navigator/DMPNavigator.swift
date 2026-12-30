@@ -23,6 +23,10 @@ public class DMPNavigator: NSObject {
 
     // 当前的导航控制器
     public private(set) weak var navigationController: UINavigationController?
+    var isEmbedded: Bool { navigationController is DMPEmbeddedNavigationController }
+    var ownedEmbeddedNavigation: DMPEmbeddedNavigationController? {
+        miniProgramBaseViewControllers == nil ? navigationController as? DMPEmbeddedNavigationController : nil
+    }
 
     // 页面记录
     private var pageRecords: [DMPPageRecord] = []
@@ -50,6 +54,7 @@ public class DMPNavigator: NSObject {
     }
 
     public func setup(navigationController: UINavigationController) {
+        guard !isEmbedded else { return }
         miniProgramBaseViewControllers = nil
         attach(to: navigationController)
     }
@@ -99,7 +104,36 @@ public class DMPNavigator: NSObject {
 
         // 禁用系统返回手势
         navigationController.interactivePopGestureRecognizer?.isEnabled = false
-        installCapsule(in: navigationController)
+        if !isEmbedded { installCapsule(in: navigationController) }
+    }
+
+    @MainActor
+    func detachEmbeddedController() {
+        guard let navigation = navigationController as? DMPEmbeddedNavigationController else { return }
+        let retiring = ownedViewControllers(in: navigation)
+        markPageTeardownReason(.exit)
+        // A guest can release its pages, but only the original root may
+        // unmount the shared child navigation controller.
+        if ownedEmbeddedNavigation != nil {
+            objc_setAssociatedObject(navigation, &navigatorAssociationKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            navigation.unmount()
+            navigation.viewControllers = []
+        }
+        // UIKit (or the host) can retain a page past DMPApp.destroy(). At
+        // deinit its renderer would then be nil and its WebView never returned.
+        destroyPages(retiring)
+        miniProgramBaseViewControllers = nil
+        pageRecords.removeAll()
+        tabBarContainerController = nil
+        navigationController = nil
+    }
+
+    @MainActor
+    private func destroyPages(_ controllers: [UIViewController]) {
+        for controller in controllers {
+            (controller as? DMPPageController)?.destroy()
+            (controller as? DMPTabBarContainerController)?.destroy()
+        }
     }
 
     func setCapsuleVisible(_ visible: Bool) {
@@ -260,7 +294,7 @@ public class DMPNavigator: NSObject {
         }.withRenderingMode(.alwaysOriginal)
     }
 
-    private func activePageController() -> DMPPageController? {
+    func activePageController() -> DMPPageController? {
         if let pageController = navigationController?.topViewController as? DMPPageController {
             return pageController
         }
@@ -314,6 +348,14 @@ public class DMPNavigator: NSObject {
     }
 
     private func ownedViewControllers(in navigationController: UINavigationController) -> [UIViewController] {
+        if navigationController is DMPEmbeddedNavigationController {
+            // A retained guest's snapshot predates any new pages pushed by
+            // its opener. Only this navigator's own controllers may be retired.
+            return navigationController.viewControllers.filter {
+                ($0 as? DMPPageController)?.navigator === self ||
+                    ($0 as? DMPTabBarContainerController)?.navigator === self
+            }
+        }
         let hostControllers = hostViewControllers(in: navigationController)
         let hostIdentifiers = Set(hostControllers.map(ObjectIdentifier.init))
         return navigationController.viewControllers.filter {
@@ -336,10 +378,21 @@ public class DMPNavigator: NSObject {
     @MainActor
     func dispatchPageShow(webViewId: Int) {
         pageLifecycle?.onShow(webviewId: webViewId)
+        // A retained card may have finished layout while hidden. Restoring
+        // the same controllers need not trigger another UIKit layout pass.
+        if isEmbedded, let page = activePageController(), page.getWebView().getWebViewId() == webViewId {
+            page.updateEmbeddedViewport()
+        }
     }
 
     @MainActor
     func dispatchPageHide(webViewId: Int) {
+        // Switching tabs hides a cached child without removing its view.
+        app?.clearKeyboardHeight(webViewId: webViewId)
+        if let card = navigationController as? DMPEmbeddedNavigationController,
+           isActiveNavigationOwner(), card.currentPage?.getWebView().getWebViewId() == webViewId {
+            card.clearPresentation()
+        }
         if let app { DMPMapAppLauncher.cancel(owner: app.getAppIndex(), page: webViewId) }
         pageLifecycle?.onHide(webviewId: webViewId)
     }
@@ -370,7 +423,8 @@ public class DMPNavigator: NSObject {
         hostVisible: Bool
     ) {
         guard isActiveNavigationOwner() else { return }
-        if hostVisible {
+        let card = navigationController as? DMPEmbeddedNavigationController
+        if hostVisible && card?.isPresentedInHost != false {
             app?.notifyMiniProgramShow(scene: scene, referrerInfo: referrerInfo)
         } else {
             app?.stashMiniProgramShow(scene: scene, referrerInfo: referrerInfo)
@@ -894,6 +948,7 @@ public class DMPNavigator: NSObject {
     @MainActor
     func prepareForDestroyAllMiniPrograms() {
         markPageTeardownReason(.exit)
+        if isEmbedded { return }
         if let navigationController {
             miniProgramBaseViewControllers = navigationController.viewControllers.filter {
                 !($0 is DMPPageController) && !($0 is DMPTabBarContainerController)
@@ -923,12 +978,21 @@ public class DMPNavigator: NSObject {
         clearMiniProgramPageState(reason: .exit)
 
         if hostControllers.isEmpty {
+            if isEmbedded {
+                detachEmbeddedController()
+                completion()
+                return
+            }
             navigationController.dismiss(animated: animated, completion: completion)
             return
         }
 
+        let retiring = isEmbedded ? ownedViewControllers(in: navigationController) : []
         CATransaction.begin()
-        CATransaction.setCompletionBlock(completion)
+        CATransaction.setCompletionBlock {
+            self.destroyPages(retiring)
+            completion()
+        }
         navigationController.setViewControllers(hostControllers, animated: animated)
         CATransaction.commit()
     }
@@ -944,6 +1008,10 @@ public class DMPNavigator: NSObject {
         retainedControllers = ownedViewControllers(in: navigationController)
         guard !retainedControllers.isEmpty else { return }
         objc_setAssociatedObject(navigationController, &navigatorAssociationKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        if isEmbedded && hostControllers.isEmpty {
+            navigationController.view.isHidden = true
+            return
+        }
         await withCheckedContinuation { continuation in
             if hostControllers.isEmpty {
                 if navigationController.presentingViewController != nil {
@@ -971,6 +1039,7 @@ public class DMPNavigator: NSObject {
         let hostControllers = hostViewControllers(in: navigationController)
         retainedControllers = []
         attach(to: navigationController)
+        if isEmbedded { navigationController.view.isHidden = false }
         navigationController.setViewControllers(hostControllers + controllers, animated: false)
         if let app { DMPAppManager.sharedInstance().restoreRetainedAppVisibility(app) }
         setCapsuleVisible(true)
@@ -984,9 +1053,8 @@ public class DMPNavigator: NSObject {
         controllers.forEach { controller in
             (controller as? DMPPageController)?.markTeardownReason(.exit)
             (controller as? DMPTabBarContainerController)?.markTeardownReason(.exit)
-            (controller as? DMPPageController)?.destroy()
-            (controller as? DMPTabBarContainerController)?.destroy()
         }
+        destroyPages(controllers)
         if !controllers.isEmpty { pageRecords.removeAll() }
     }
 

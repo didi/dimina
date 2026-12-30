@@ -7,7 +7,7 @@ import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -25,7 +25,7 @@ class ContactApi : BaseApiHandler() {
         ADD_PHONE_CONTACT,
     )
 
-    override fun handleAction(activity: DiminaActivity, appId: String, apiName: String, params: JSONObject, responseCallback: (String) -> Unit): APIResult {
+    override fun handleAction(activity: DiminaPage, appId: String, apiName: String, params: JSONObject, responseCallback: (String) -> Unit): APIResult {
         return when (apiName) {
             CHOOSE_CONTACT -> {
                 activity.handleChooseContact {success, result ->
@@ -43,7 +43,7 @@ class ContactApi : BaseApiHandler() {
             ADD_PHONE_CONTACT -> {
                 activity.handleAddContact { success ->
                     if (success) {
-                        doAddContact(activity, params, responseCallback)
+                        doAddContact(activity.hostActivity, params, responseCallback)
                     } else {
                         ApiUtils.invokeFail(params, JSONObject().apply {
                             put("errMsg", "$ADD_PHONE_CONTACT:fail Permission denied")

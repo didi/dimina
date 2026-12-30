@@ -21,6 +21,26 @@ public class InteractionAPI: DMPContainerApi {
     private static let HIDE_LOADING = "hideLoading"
     private static let SHOW_ACTION_SHEET = "showActionSheet"
     
+    static func present(_ env: DMPBridgeEnv, onInactive callback: DMPBridgeCallback? = nil,
+                        _ action: @escaping @MainActor (DMPEmbeddedNavigationController?) -> Void) {
+        let container = env.runtimeContainer
+        DispatchQueue.main.async {
+            let navigator = container?.getApp()?.getNavigator()
+            if let container, container.getApp()?.container !== container { return }
+            let card = navigator?.navigationController as? DMPEmbeddedNavigationController
+            if env.isEmbedded || card != nil {
+                guard let card, card.isPresentedInHost, let navigator, navigator.isActiveNavigationOwner(),
+                      env.webViewId <= 0 || navigator.getTopPageRecord()?.webViewId == env.webViewId else {
+                    DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "no active page")
+                    return
+                }
+                action(card)
+            } else {
+                action(nil)
+            }
+        }
+    }
+
     // Show toast
     @BridgeMethod(SHOW_TOAST)
     var showToast: DMPBridgeMethodHandler = { param, env, callback in
@@ -39,7 +59,7 @@ public class InteractionAPI: DMPContainerApi {
         let mask = param.get("mask") as? Bool ?? false
         
         // 在主线程上显示 Toast
-        DispatchQueue.main.async {
+        InteractionAPI.present(env) { embedded in
             // 将 icon 参数转换为 ToastType
             var toastType: ToastType = .success
             switch icon {
@@ -56,7 +76,7 @@ public class InteractionAPI: DMPContainerApi {
             }
             
             // 显示 Toast
-            ToastManager.shared.showToast(title: title, type: toastType, duration: duration, mask: mask)
+            (embedded?.toast ?? ToastManager.shared).showToast(title: title, type: toastType, duration: duration, mask: mask)
         }
         
         // 返回成功响应
@@ -82,11 +102,11 @@ public class InteractionAPI: DMPContainerApi {
         let placeholderText = param.get("placeholderText") as? String ?? ""
         
         // 在主线程上显示对话框
-        DispatchQueue.main.async {
+        InteractionAPI.present(env, onInactive: callback) { embedded in
             InteractionAPI.cancelActiveWebViewGesture(env: env)
 
             // 调用 ModalManager 显示对话框
-            ModalManager.shared.showModal(
+            (embedded?.modal ?? ModalManager.shared).showModal(
                 title: title,
                 content: content,
                 showCancel: showCancel,
@@ -149,9 +169,9 @@ public class InteractionAPI: DMPContainerApi {
         let mask = param.get("mask") as? Bool ?? false
         
         // 在主线程上显示加载指示器
-        DispatchQueue.main.async {
+        InteractionAPI.present(env) { embedded in
             // 使用 loading 图标，不会自动消失（无限时间）
-            ToastManager.shared.showToast(title: title, type: .loading, duration: 0, mask: mask)
+            (embedded?.toast ?? ToastManager.shared).showToast(title: title, type: .loading, duration: 0, mask: mask)
         }
         
         // 返回成功响应
@@ -165,8 +185,8 @@ public class InteractionAPI: DMPContainerApi {
     @BridgeMethod(HIDE_TOAST)
     var hideToast: DMPBridgeMethodHandler = { param, env, callback in
         // 在主线程上隐藏 Toast
-        DispatchQueue.main.async {
-            ToastManager.shared.hideToast()
+        InteractionAPI.present(env) { embedded in
+            (embedded?.toast ?? ToastManager.shared).hideToast()
         }
         
         // 返回成功响应
@@ -180,9 +200,9 @@ public class InteractionAPI: DMPContainerApi {
     @BridgeMethod(HIDE_LOADING)
     var hideLoading: DMPBridgeMethodHandler = { param, env, callback in
         // 在主线程上隐藏加载指示器
-        DispatchQueue.main.async {
+        InteractionAPI.present(env) { embedded in
             // 隐藏加载指示器（使用 ToastManager 的 hideToast 方法）
-            ToastManager.shared.hideToast()
+            (embedded?.toast ?? ToastManager.shared).hideToast()
         }
         
         // 返回成功响应
@@ -228,9 +248,9 @@ public class InteractionAPI: DMPContainerApi {
         }
         
         // 在主线程上显示操作表
-        DispatchQueue.main.async {
+        InteractionAPI.present(env, onInactive: callback) { embedded in
             // 调用 ActionSheetManager 显示操作表
-            ActionSheetManager.shared.showActionSheet(
+            (embedded?.actionSheet ?? ActionSheetManager.shared).showActionSheet(
                 itemList: itemList,
                 itemColor: itemColor,
                 alertText: alertText

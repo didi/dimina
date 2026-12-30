@@ -9,7 +9,7 @@ import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 class SettingApi : BaseApiHandler() {
@@ -22,7 +22,7 @@ class SettingApi : BaseApiHandler() {
     override val apiNames = setOf(GET_SETTING, OPEN_SETTING, AUTHORIZE)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -35,7 +35,7 @@ class SettingApi : BaseApiHandler() {
     }
 
     private fun authorize(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         params: JSONObject,
         responseCallback: (String) -> Unit,
     ): APIResult {
@@ -54,7 +54,7 @@ class SettingApi : BaseApiHandler() {
     }
 
     private fun openSetting(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         params: JSONObject,
         responseCallback: (String) -> Unit,
     ): APIResult {
@@ -69,7 +69,7 @@ class SettingApi : BaseApiHandler() {
         return NoneResult()
     }
 
-    private fun settingResult(activity: DiminaActivity, apiName: String): JSONObject = JSONObject().apply {
+    private fun settingResult(activity: DiminaPage, apiName: String): JSONObject = JSONObject().apply {
         val authSetting = JSONObject()
         supportedScopes().forEach { scope ->
             val permissions = permissionsForScope(scope).orEmpty()

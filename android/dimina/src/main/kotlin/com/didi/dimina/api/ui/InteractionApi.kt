@@ -53,7 +53,7 @@ import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
 import com.didi.dimina.common.ApiUtils
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 
@@ -114,9 +114,17 @@ class InteractionApi : BaseApiHandler() {
     private var currentMaskView: View? = null
     private var currentModalView: ComposeView? = null
     private var currentModalMaskView: View? = null
+    private var cancelModal: (() -> Unit)? = null
+    private var canCancelOnBack = false
+
+    internal fun dismissModalOnBack(): Boolean {
+        if (currentModalView == null) return false
+        if (canCancelOnBack) cancelModal?.invoke()
+        return true
+    }
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,
@@ -170,7 +178,7 @@ class InteractionApi : BaseApiHandler() {
                         editedContent = editedContent,
                     )
                     ApiUtils.invokeSuccess(params, resultData, responseCallback)
-                    ApiUtils.invokeComplete(params, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, resultData)
                     return@showModal
                 }
                 NoneResult()
@@ -215,19 +223,15 @@ class InteractionApi : BaseApiHandler() {
                 }
 
                 activity.showActionSheet(list, itemColor, alertText) { index ->
+                    val result = JSONObject()
                     if (index == -1) {
-                        val resultData = JSONObject().apply {
-                            put("errMsg", "$SHOW_ACTION_SHEET:fail cancel")
-                        }
-                        ApiUtils.invokeFail(params, resultData, responseCallback)
+                        result.put("errMsg", "$SHOW_ACTION_SHEET:fail cancel")
+                        ApiUtils.invokeFail(params, result, responseCallback)
                     } else {
-                        val resultData = JSONObject().apply {
-                            put("tapIndex", index)
-                            put("errMsg", "$SHOW_ACTION_SHEET:ok")
-                        }
-                        ApiUtils.invokeSuccess(params, resultData, responseCallback)
+                        result.put("tapIndex", index).put("errMsg", "$SHOW_ACTION_SHEET:ok")
+                        ApiUtils.invokeSuccess(params, result, responseCallback)
                     }
-                    ApiUtils.invokeComplete(params, responseCallback)
+                    ApiUtils.invokeComplete(params, responseCallback, result)
                 }
                 NoneResult()
             }
@@ -236,9 +240,24 @@ class InteractionApi : BaseApiHandler() {
         }
     }
 
-    /**
-     * Displays a custom modal using Jetpack Compose, centered on the screen.
-     */
+    private fun overlayRoot(context: Context): ViewGroup? {
+        val page = context as? DiminaPage
+        val host = page?.hostActivity ?: context as? Activity ?: return null
+        if (host.isFinishing || host.isDestroyed || page?.isFinishing == true) return null
+        if (page?.embedded != null) return page.embedded.surfaceFor(page)
+        return host.window.decorView.rootView as? ViewGroup
+    }
+
+    internal fun releasePage() {
+        handler.removeCallbacksAndMessages(null)
+        removeCurrentToast()
+        cancelModal?.invoke()
+        currentModalView?.disposeComposition()
+        cancelModal = null
+        currentModalView = null
+        currentModalMaskView = null
+    }
+
     private fun showModal(
         context: Context,
         title: String,
@@ -253,7 +272,16 @@ class InteractionApi : BaseApiHandler() {
         onResult: (Boolean, String?) -> Unit,
     ) {
         handler.post {
-            val rootView = (context as Activity).window.decorView.rootView as ViewGroup
+            val rootView = overlayRoot(context)
+            if (context is DiminaPage && context.embedded != null) {
+                if (rootView == null || !context.embedded.isTop(context)) {
+                    onResult(false, null)
+                    return@post
+                }
+                // A replacement ends the previous request even if it had no cancel button.
+                cancelModal?.invoke()
+            }
+            if (rootView == null) return@post
 
             // Remove any existing modal
             currentModalView?.let {
@@ -280,7 +308,17 @@ class InteractionApi : BaseApiHandler() {
             )
             currentModalMaskView = maskView
 
-            // Add modal
+            fun settle(confirmed: Boolean, editedText: String?) {
+                if (currentModalMaskView !== maskView) return
+                rootView.removeView(maskView)
+                rootView.removeView(currentModalView)
+                currentModalMaskView = null
+                currentModalView = null
+                cancelModal = null
+                onResult(confirmed, editedText)
+            }
+            canCancelOnBack = showCancel
+            cancelModal = { settle(false, null) }
             val composeView = ComposeView(context).apply {
                 setContent {
                     Box(
@@ -298,18 +336,8 @@ class InteractionApi : BaseApiHandler() {
                             confirmColor = Color(confirmColor.toColorInt()),
                             editable = editable,
                             placeholderText = placeholderText,
-                            onCancel = {
-                                rootView.removeView(maskView)
-                                rootView.removeView(currentModalView)
-                                currentModalView = null
-                                onResult(false, null)
-                            },
-                            onConfirm = { editedText ->
-                                rootView.removeView(maskView)
-                                rootView.removeView(currentModalView)
-                                currentModalView = null
-                                onResult(true, editedText)
-                            }
+                            onCancel = { settle(false, null) },
+                            onConfirm = { editedText -> settle(true, editedText) }
                         )
                     }
                 }
@@ -322,6 +350,7 @@ class InteractionApi : BaseApiHandler() {
                 )
             )
             currentModalView = composeView
+            (context as? DiminaPage)?.overlayShown(DiminaPage.NativeOverlay.MODAL)
         }
     }
 
@@ -357,9 +386,7 @@ class InteractionApi : BaseApiHandler() {
         handler.post {
             // Only cancel the old timeout; queued API calls must retain FIFO order.
             removeCurrentToast()
-            val activity = context as Activity
-            if (activity.isFinishing || activity.isDestroyed) return@post
-            val rootView = activity.window.decorView.rootView as ViewGroup
+            val rootView = overlayRoot(context) ?: return@post
 
             if (mask) {
                 val maskView = View(context).apply {

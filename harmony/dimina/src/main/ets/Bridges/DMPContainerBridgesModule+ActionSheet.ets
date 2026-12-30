@@ -23,6 +23,10 @@ export class DMPContainerBridgesModuleActionSheet extends DMPContainerBridgesMod
       this.invokeFailureCallback(callback, new DMPMap({ errMsg: 'showActionSheet:fail page not found' }), 'showActionSheet:fail page not found')
       return
     }
+    if (this.app.embeddedHost && record.embeddedSheet) {
+      this.invokeFailureCallback(callback, null, 'showActionSheet:fail action sheet is already open')
+      return
+    }
     const title = data.getString('alertText')
     const color = data.getString('itemColor') ?? '#000000'
     record.actionSheetController.params = { title: title, color: color, items: items }

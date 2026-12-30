@@ -83,6 +83,88 @@ native-package/
 
 先验证首页和页面跳转，再按[能力参考](./API-Reference.md)核对业务使用的组件与 `wx` API，以及目标平台的权限和宿主配置。
 
+## 嵌入原生页面
+
+卡片、列表中的固定区域或底部弹层可以复用第 1、2 步的编译产物和内置包。宿主负责区域的位置、宽高、圆角、遮罩和转场，SDK 负责区域内的页面栈和交互。需要全屏时继续使用第 3 步的启动方式。
+
+多个区域可以同时展示不同 `appId` 的小程序。每个区域使用一个独立容器。同一个 `appId` 在运行中或退到后台后仍占用实例，切换容器或展示方式前先关闭它。下面使用[卡片示例](../examples/miniprogram/embedded-card)的应用 ID 和入口。
+
+卡片通过 `wx.navigateToMiniProgram` 打开的另一个小程序也在该区域内运行。返回后恢复原卡片，关闭整个区域会一并释放其中的页面和小程序。
+
+做底部弹层时，可以把弹层的内容视图作为容器。拖动时直接修改内容视图的布局高度，无需反复启动小程序。只做平移或缩放动画时，逻辑视口保持不变。弹层关闭时按下方各平台的方式释放实例。
+
+### Android
+
+按 [Android SDK](../android/README.md) 初始化，在 `ComponentActivity` 的主线程中传入专用的 `ViewGroup`。例如在布局中为 `FrameLayout` 设置 `350dp × 320dp`。
+
+```kotlin
+val card = findViewById<FrameLayout>(R.id.card)
+val handle = Dimina.getInstance().launchEmbedded(
+    activity = this,
+    container = card,
+    miniProgram = MiniProgram("wx4750000000000000", name = "卡片", path = "pages/card"),
+    onClose = { card.visibility = View.GONE }
+)
+```
+
+SDK 等待布局得到有效尺寸后加载内容。可调用 `handle.hide()` 和 `handle.show()` 保留页面并控制显隐。宿主可以将返回操作交给 `handle.navigateBack()`，它会优先处理卡片内的弹窗、页面和由卡片打开的其他小程序。回到最初的根页后，该方法返回 `false`，由宿主处理返回。移除区域前调用 `handle.close()`，宿主 Activity 销毁时 SDK 也会关闭实例。
+
+卡片使用宿主的 `ComponentActivity`，不会创建 `DiminaActivity`。只实现了 `handleAction(DiminaActivity, …)` 的自定义处理器仅适用于全屏启动。两种模式共用的宿主能力可以通过 [Android 扩展模块](./API-Reference.md#android-扩展模块)注册，供小程序用 `wx.extBridge` 调用。
+
+### iOS
+
+在 `UIViewController` 中将 `card` 加入视图树，约束其宽高为 `350 × 320` pt。布局完成后在主线程的异步方法里调用以下代码。SDK 将独立的子导航控制器挂到 `card` 上，无需为它调用 `getNavigator().setup`。
+
+```swift
+let config = DMPAppConfig(appName: "卡片", appId: "wx4750000000000000")
+let app = DMPAppManager.sharedInstance().appWithConfig(appConfig: config)
+let started = await app.launchEmbedded(
+    in: card, parent: self, launchConfig: DMPLaunchConfig(appEntryPath: "pages/card")
+)
+```
+
+容器尺寸为零、未加入指定父控制器的视图树或实例已在运行时，启动返回 `false`。保留启动成功的 `app`，移除卡片前调用 `try await app.closeMiniProgram()`。
+
+### HarmonyOS
+
+按 [Harmony SDK](../harmony/dimina/README.md) 在 EntryAbility 中调用 `DMPApp.init` 后使用 `DMPEmbeddedView`。组件自带导航栈和包加载流程，移除组件会关闭对应实例。
+
+```ts
+import { DMPAppConfig, DMPEmbeddedView } from '@didi-dimina/dimina'
+
+@Component
+struct MiniProgramCard {
+  @State visible: boolean = true
+  @State compact: boolean = false
+  private config: DMPAppConfig = new DMPAppConfig('卡片', 'wx4750000000000000')
+
+  build() {
+    Column() {
+      Button('调整大小').onClick(() => { this.compact = !this.compact })
+      if (this.visible) {
+        Stack() {
+          DMPEmbeddedView({
+            appConfig: this.config,
+            entryPath: 'pages/card',
+            onClose: (): void => { this.visible = false }
+          })
+        }.width(this.compact ? 280 : 350).height(this.compact ? 260 : 320).clip(true)
+      }
+    }
+  }
+}
+```
+
+可通过 `onLaunch` 获取启动结果，通过 `onAppCreated` 注册宿主扩展。卡片内的输入框唤起软键盘时，首次按返回键先收起键盘。若同一宿主页面有多张卡片，返回键会优先处理可见弹窗、预览、详情页或卡片打开的其他小程序，每次只处理一张卡片。根页默认关闭卡片。传入 `onRootBack` 时由宿主决定根页的返回行为。
+
+### 视口与验收
+
+- `wx.getWindowInfo()` 和 `wx.getSystemInfoSync()` 的 `windowWidth`、`windowHeight` 取当前页面可用区域的逻辑尺寸。`screenWidth`、`screenHeight` 保留设备信息。卡片不再叠加全屏导航栏、胶囊和系统安全区，宿主应将容器放在合适的安全区域内。
+- 使用内置 TabBar 时，窗口高度扣除 TabBar 实际占用的高度。例如在 320 × 240 的容器里，若底栏占 50，页面首次读取的窗口就是 320 × 190。进入不带底栏的详情页后，窗口为 320 × 240。
+- 页面可在 `onResize(event)` 中读取 `event.size.windowWidth` 和 `event.size.windowHeight`。需要跨页面监听时，先检查 `wx.canIUse('onWindowResize')`，再用 `wx.onWindowResize(listener)` 订阅，卸载时用 `wx.offWindowResize(listener)` 取消。
+- 示例使用 `<page-meta root-font-size="16px" />`、`1rem` 内边距和 `10rem` 高的面板。在逻辑屏幕为 390 × 844 的设备上，容器为 350 × 320 时面板应为 318 × 160。将容器改成 280 × 260 后面板应为 248 × 160。固定的 `20rem` 内容高度仍为 320，超出视口的部分在卡片内滚动。
+- 点击示例的面板、详情、弹窗和菜单，检查跳转及遮罩是否留在卡片内，并在弹窗显示时点击外部原生按钮。系统权限请求、系统选择器等仍按平台规则展示。
+
 ## 使用仓库示例的打包脚本
 
 用仓库自带的原生示例试跑时，可以按以下步骤生成共享资源：

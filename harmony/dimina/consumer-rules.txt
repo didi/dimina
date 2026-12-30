@@ -131,6 +131,7 @@ offLocalServiceResolveFail
 offLocationChange
 offLocationChangeError
 offNetworkStatusChange
+offWindowResize
 offSocketClose
 offSocketError
 offSocketMessage
@@ -147,6 +148,7 @@ onLocalServiceResolveFail
 onLocationChange
 onLocationChangeError
 onNetworkStatusChange
+onWindowResize
 onSocketClose
 onSocketError
 onSocketMessage

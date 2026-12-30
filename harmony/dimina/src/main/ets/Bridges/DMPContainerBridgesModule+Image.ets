@@ -15,7 +15,6 @@ import { DMPLogger } from '../EventTrack/DMPLogger'
 import { photoAccessHelper } from '@kit.MediaLibraryKit'
 import { PhotoPicker } from './PhotoView/PhotoPicker'
 import { CameraPicker } from './PhotoView/CameraPicker'
-import { DRouter } from '../Navigator/DRouter'
 import { DMPPhotoPreview } from './PhotoView/DMPPhotoPreview'
 import { DMPOpenType } from '../DApp/config/DMPLaunchConfig'
 import picker from '@ohos.file.picker'
@@ -330,6 +329,10 @@ export class DMPContainerBridgesModuleImage extends DMPContainerBridgesModule {
   }
 
   previewImage(data: DMPMap, callback: DMPBridgeCallback) {
+    if (this.app.embeddedNavigationBlocked) {
+      this.invokeFailureCallback(callback, null, 'previewImage:fail mini program is in background')
+      return
+    }
     const urls: string[] = data.getArray<string>('urls') ?? [];
     const currentUrl: string = data.get('current');
     let index = urls.indexOf(currentUrl)
@@ -338,8 +341,9 @@ export class DMPContainerBridgesModuleImage extends DMPContainerBridgesModule {
     }
     try {
       const resolvedUrls = urls.map((url: string) => this.resolvePackagedMediaPath(url));
-      DRouter.getInstance()
+      this.app.router
         .build(DMPPhotoPreview.ROUTE_NAME)
+        .putExtra("appIndex", this.app.appIndex)
         .putExtra("urls", resolvedUrls)
         .putExtra("index", index)
         .setNavMode(DMPOpenType.NavigateTo)
@@ -351,6 +355,10 @@ export class DMPContainerBridgesModuleImage extends DMPContainerBridgesModule {
   }
 
   previewMedia(data: DMPMap, callback: DMPBridgeCallback) {
+    if (this.app.embeddedNavigationBlocked) {
+      this.invokeFailureCallback(callback, null, 'previewMedia:fail mini program is in background')
+      return
+    }
     const rawSources = data.getArray<Object>('sources') ?? [];
     if (rawSources.length === 0) {
       this.invokeFailureCallback(callback, null, 'previewMedia:fail sources is required');
@@ -375,8 +383,9 @@ export class DMPContainerBridgesModuleImage extends DMPContainerBridgesModule {
         return;
       }
       const current = data.getNumber('current') ?? 0;
-      DRouter.getInstance()
+      this.app.router
         .build(DMPPhotoPreview.ROUTE_NAME)
+        .putExtra("appIndex", this.app.appIndex)
         .putExtra('sources', sources)
         .putExtra('index', Math.max(0, Math.min(current, sources.length - 1)))
         .setNavMode(DMPOpenType.NavigateTo)

@@ -49,6 +49,9 @@ public class MenuAPI: DMPContainerApi {
     // Get menu button bounding client rect
     @BridgeMethod(GET_MENU_BUTTON_BOUNDING_CLIENT_RECT)
     var getMenuButtonBoundingClientRect: DMPBridgeMethodHandler = { param, env, callback in
+        if env.isEmbedded {
+            return DMPSyncResult(["width": 0, "height": 0, "top": 0, "right": 0, "bottom": 0, "left": 0, "x": 0, "y": 0])
+        }
         let menuButtonInfo = DMPUIManager.readWindow { MenuAPI.getMenuButtonBoundingClientRect() }
         return DMPSyncResult(menuButtonInfo.toDictionary())
     }

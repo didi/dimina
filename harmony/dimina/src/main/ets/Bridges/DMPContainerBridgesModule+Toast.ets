@@ -13,13 +13,15 @@ export class DMPContainerBridgesModuleToast extends DMPContainerBridgesModule {
   }
 
   private dismissActiveLoading(webViewId?: number) {
-    const record = (webViewId && webViewId > 0
-      ? this.app?.navigatorManager?.getPageRecordById(webViewId)
-      : undefined) ?? this.app?.navigatorManager?.getActivePageRecord?.();
+    const target = webViewId && webViewId > 0 ? this.app?.navigatorManager?.getPageRecordById(webViewId) : undefined
+    const record = this.app?.embeddedHost && webViewId && webViewId > 0 ?
+      target : target ?? this.app?.navigatorManager?.getActivePageRecord?.()
     if (record) {
       record.isShowLoading = false;
       record.showLoadingMask = false;
+      if (this.app?.embeddedHost) record.clearEmbeddedToast()
     }
+    return record
   }
 
   showToast(data: DMPMap, callback: DMPBridgeCallback, webViewId?: number) {
@@ -29,7 +31,16 @@ export class DMPContainerBridgesModuleToast extends DMPContainerBridgesModule {
       : 1500;
     const title: string = data.getString('title') ?? '';
 
-    this.dismissActiveLoading(webViewId);
+    const record = this.dismissActiveLoading(webViewId)
+    if (this.app?.embeddedHost) {
+      if (!record) {
+        this.invokeFailureCallback(callback, null, 'showToast:fail page not found')
+        return
+      }
+      record.showEmbeddedToast(title, duration, data.getBoolean('mask') ?? false)
+      this.invokeSuccessCallback(callback, new DMPMap({ 'errMsg': 'showToast:ok' }))
+      return
+    }
 
     if (deviceInfo.sdkApiVersion >= 18) {
       promptAction.openToast({

@@ -35,6 +35,7 @@ import com.amap.api.services.geocoder.RegeocodeAddress
 import com.amap.api.services.geocoder.RegeocodeQuery
 import com.amap.api.services.geocoder.RegeocodeResult
 import com.didi.dimina.map.LocationCoordinate
+import com.didi.dimina.map.EmbeddedMapHost
 import com.didi.dimina.map.LocationSelection
 import com.didi.dimina.ui.container.DiminaActivity
 import kotlin.math.roundToInt
@@ -43,7 +44,9 @@ internal class AMapLocationPicker(
     private val activity: Activity,
     private val initialLocation: LocationCoordinate?,
     private val completion: (Result<LocationSelection>) -> Unit,
+    private val embeddedHost: EmbeddedMapHost?,
 ) : DefaultLifecycleObserver {
+    private var embeddedContent: LinearLayout? = null
     private val dialog = Dialog(activity, android.R.style.Theme_Material_Light_NoActionBar)
     private val mapView = TextureMapView(dialog.context)
     private val confirmButton = Button(dialog.context).apply { setText(R.string.dimina_picker_confirm) }
@@ -54,7 +57,7 @@ internal class AMapLocationPicker(
         ellipsize = TextUtils.TruncateAt.END
     }
     private val handler = Handler(Looper.getMainLooper())
-    private val lifecycle = (activity as? LifecycleOwner)?.lifecycle
+    private val lifecycle = embeddedHost?.lifecycle ?: (activity as? LifecycleOwner)?.lifecycle
     private val loadTimeout = Runnable { finish(Result.failure(IllegalStateException("map load timed out"))) }
     private lateinit var map: AMap
     private var mapCreated = false
@@ -78,8 +81,10 @@ internal class AMapLocationPicker(
             configureMap()
             configureDialog()
             handler.postDelayed(loadTimeout, MAP_LOAD_TIMEOUT_MS)
-            dialog.show()
-            dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+            if (embeddedHost == null) {
+                dialog.show()
+                dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+            }
             if (lifecycle == null) resumeMap() else lifecycle.addObserver(this)
             return Runnable { cancel() }
         } catch (error: Exception) {
@@ -152,6 +157,13 @@ internal class AMapLocationPicker(
             addView(title, MATCH_PARENT, WRAP_CONTENT)
             addView(mapView, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
             addView(footer, MATCH_PARENT, WRAP_CONTENT)
+        }
+        if (embeddedHost != null) {
+            embeddedContent = content
+            content.isClickable = true
+            content.setBackgroundColor(android.graphics.Color.WHITE)
+            embeddedHost.container.addView(content, MATCH_PARENT, MATCH_PARENT)
+            return
         }
         ViewCompat.setOnApplyWindowInsetsListener(content) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -248,13 +260,13 @@ internal class AMapLocationPicker(
             return
         }
         val host = activity as? DiminaActivity
-        if (host == null) {
+        if (host == null && embeddedHost == null) {
             locationUnavailable()
             return
         }
         requestingLocation = true
         updateButtons()
-        host.handleAuthorization(locationPermissions) {
+        val onResult: (Boolean) -> Unit = {
             if (!disposed) {
                 requestingLocation = false
                 updateButtons()
@@ -262,6 +274,8 @@ internal class AMapLocationPicker(
                 else locationUnavailable()
             }
         }
+        if (embeddedHost != null) embeddedHost.requestLocationPermission(onResult)
+        else host?.handleAuthorization(locationPermissions, onResult)
     }
 
     private fun locate(reportFailure: Boolean) {
@@ -321,6 +335,8 @@ internal class AMapLocationPicker(
 
     private fun dispose() {
         disposed = true
+        embeddedContent?.let { (it.parent as? android.view.ViewGroup)?.removeView(it) }
+        embeddedContent = null
         lifecycle?.removeObserver(this)
         handler.removeCallbacks(loadTimeout)
         clearSearch()

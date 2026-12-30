@@ -5,6 +5,15 @@ export const MODAL_DIVIDER_WIDTH: number = 0.5
 export struct DMPCommonDialog {
   controller: CustomDialogController
   option?: ModalOption
+
+  build() {
+    DMPModalContent({ option: this.option })
+  }
+}
+
+@Component
+export struct DMPModalContent {
+  option?: ModalOption
   @State inputText: string = ''
 
   aboutToAppear(): void {

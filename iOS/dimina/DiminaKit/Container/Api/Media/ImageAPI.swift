@@ -463,7 +463,7 @@ public class ImageAPI: DMPContainerApi {
         let current = param.getMap()["current"] as? String ?? urls.first!
         let showMenu = param.getMap()["showmenu"] as? Bool ?? true
         
-        DispatchQueue.main.async {
+        InteractionAPI.present(env, onInactive: callback) { embedded in
             let realUrls: [String] = urls.map { url in
                 let realUrl = DMPFileUtil.appAccessiblePath(from: url, appId: env.appId)
                 return realUrl ?? url
@@ -471,7 +471,13 @@ public class ImageAPI: DMPContainerApi {
             let currentIndex = urls.firstIndex(of: current) ?? 0
             let previewVC = DMPImagePreviewViewController(urls: realUrls, current: realUrls[currentIndex], showMenu: showMenu)
 
-            if let topVC = DMPUIManager.getCurrentWindow()?.rootViewController?.topMostViewController() {
+            if let embedded {
+                guard embedded.currentPage?.presentEmbeddedPreview(previewVC) == true else {
+                    DMPContainerApi.invokeFailure(callback: callback, param: nil, errMsg: "no active page or preview in progress")
+                    return
+                }
+                DMPContainerApi.invokeSuccess(callback: callback, param: nil)
+            } else if let topVC = DMPUIManager.getCurrentWindow()?.rootViewController?.topMostViewController() {
                 topVC.present(previewVC, animated: true) {
                     DMPContainerApi.invokeSuccess(callback: callback, param: nil)
                 }
@@ -548,7 +554,7 @@ public class ImageAPI: DMPContainerApi {
         
         // 如果sourceTypes包含多种选择，则显示ActionSheet让用户选择
         if sourceTypes.count > 1 {
-            DispatchQueue.main.async {
+            InteractionAPI.present(env, onInactive: callback) { embedded in
                 // 准备ActionSheet选项
                 var options: [String] = []
                 var optionTypes: [String] = []
@@ -564,7 +570,7 @@ public class ImageAPI: DMPContainerApi {
                 }
                 
                 // 显示ActionSheet
-                ActionSheetManager.shared.showActionSheet(itemList: options) { selectedIndex in
+                (embedded?.actionSheet ?? ActionSheetManager.shared).showActionSheet(itemList: options) { selectedIndex in
                     if selectedIndex >= 0 && selectedIndex < optionTypes.count {
                         let selectedType = optionTypes[selectedIndex]
                         
@@ -753,6 +759,19 @@ class DMPImagePreviewViewController: UIViewController, UIScrollViewDelegate {
         setupUI()
         loadImages()
     }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let size = view.bounds.size
+        guard size.width > 0, size.height > 0, scrollView.bounds.size != size else { return }
+        scrollView.frame = view.bounds
+        scrollView.contentSize = CGSize(width: size.width * CGFloat(urls.count), height: size.height)
+        for (index, image) in imageViews.enumerated() {
+            image.frame = view.bounds.offsetBy(dx: CGFloat(index) * size.width, dy: 0)
+        }
+        scrollView.contentOffset = CGPoint(x: CGFloat(currentPage) * size.width, y: 0)
+        pageControl.frame = CGRect(x: 0, y: max(size.height - 50, 0), width: size.width, height: 30)
+    }
     
     private func setupUI() {
         view.backgroundColor = .black
@@ -818,7 +837,11 @@ class DMPImagePreviewViewController: UIViewController, UIScrollViewDelegate {
     // MARK: - Actions
     
     @objc private func closeButtonTapped() {
-        dismiss(animated: true, completion: nil)
+        if let page = parent as? DMPPageController {
+            page.dismissEmbeddedPreview()
+        } else {
+            dismiss(animated: true, completion: nil)
+        }
     }
     
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
@@ -836,6 +859,7 @@ class DMPImagePreviewViewController: UIViewController, UIScrollViewDelegate {
     // MARK: - UIScrollViewDelegate
     
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        guard view.bounds.width > 0 else { return }
         let pageIndex = Int(scrollView.contentOffset.x / view.bounds.width)
         pageControl.currentPage = pageIndex
         currentPage = pageIndex

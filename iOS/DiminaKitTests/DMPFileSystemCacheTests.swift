@@ -4,6 +4,35 @@ import ZIPFoundation
 @testable import dimina
 
 final class DMPFileSystemCacheTests: XCTestCase {
+    func testConcurrentColdStartsShareOneCompleteSDKInstallation() async throws {
+        let source = try XCTUnwrap(Bundle.main.url(forResource: "JsSdk", withExtension: "bundle"))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = root.appendingPathComponent("installed")
+        let entries = ["config.json", "main/pageFrame.html", "main/assets/pageFrame.js", "main/assets/service.js"]
+        try await withThrowingTaskGroup(of: [UInt64].self) { group in
+            for _ in 0 ..< 4 {
+                group.addTask {
+                    DMPResourceManager.installSdk(from: source, to: destination)
+                    return try entries.map { entry in
+                        let path = destination.appendingPathComponent(entry).path
+                        let attributes = try FileManager.default.attributesOfItem(atPath: path)
+                        return (attributes[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+                    }
+                }
+            }
+            let initial = try await group.next()
+            XCTAssertFalse(try XCTUnwrap(initial).contains(0))
+            for try await snapshot in group {
+                XCTAssertEqual(snapshot, initial)
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("config.json")),
+                       try Data(contentsOf: source.appendingPathComponent("config.json")))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["installed"])
+    }
+
     func testBundledSDKKeepsItsVersionAndReusesTheInstalledRuntime() throws {
         let source = try XCTUnwrap(Bundle.main.url(forResource: "JsSdk", withExtension: "bundle"))
         let config = try Data(contentsOf: source.appendingPathComponent("config.json"))

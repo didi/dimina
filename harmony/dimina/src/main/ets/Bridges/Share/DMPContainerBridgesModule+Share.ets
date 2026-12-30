@@ -33,7 +33,7 @@ export class DMPContainerBridgesModuleShare extends DMPContainerBridgesModule {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().popShare()
+    DMPShareComponent.sharedComponent().popShare(this.app)
   }
 
   hideShareEntrance(config: DMPMap, callback: DMPBridgeCallback) {
@@ -45,7 +45,7 @@ export class DMPContainerBridgesModuleShare extends DMPContainerBridgesModule {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.WeChat) //ONEShareSDKChannelWeChat
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.WeChat, this.app) //ONEShareSDKChannelWeChat
   }
 
   shareWeixinTimeline(data: DMPMap, callback: DMPBridgeCallback) {
@@ -53,21 +53,21 @@ export class DMPContainerBridgesModuleShare extends DMPContainerBridgesModule {
       this.invokeSuccessCallback(callback, result)
     }
     DMPShareComponent.sharedComponent()
-      .shareData(data, DMPShareSDKChannel.WeChatFriend) //ONEShareSDKChannelWeChatFriend
+      .shareData(data, DMPShareSDKChannel.WeChatFriend, this.app) //ONEShareSDKChannelWeChatFriend
   }
 
   shareQzone(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.QQZone) //ONEShareSDKChannelQQZone
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.QQZone, this.app) //ONEShareSDKChannelQQZone
   }
 
   shareQqAppmsg(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.QQ) //ONEShareSDKChannelQQ
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.QQ, this.app) //ONEShareSDKChannelQQ
   }
 
   shareAlipayFriend(data: DMPMap, callback: DMPBridgeCallback) {
@@ -75,7 +75,7 @@ export class DMPContainerBridgesModuleShare extends DMPContainerBridgesModule {
       this.invokeSuccessCallback(callback, result)
     }
     DMPShareComponent.sharedComponent()
-      .shareData(data, DMPShareSDKChannel.AliSceneSession) //ONEShareSDKChannelAliSceneSession
+      .shareData(data, DMPShareSDKChannel.AliSceneSession, this.app) //ONEShareSDKChannelAliSceneSession
   }
 
   shareAlipayLife(data: DMPMap, callback: DMPBridgeCallback) {
@@ -83,55 +83,55 @@ export class DMPContainerBridgesModuleShare extends DMPContainerBridgesModule {
       this.invokeSuccessCallback(callback, result)
     }
     DMPShareComponent.sharedComponent()
-      .shareData(data, DMPShareSDKChannel.AliSceneTimeLine) //ONEShareSDKChannelAliSceneTimeLine
+      .shareData(data, DMPShareSDKChannel.AliSceneTimeLine, this.app) //ONEShareSDKChannelAliSceneTimeLine
   }
 
   shareMessage(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.Message) //ONEShareSDKChannelMessage
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.Message, this.app) //ONEShareSDKChannelMessage
   }
 
   shareSinaWeibo(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.WeiBo) //ONEShareSDKChannelWeiBo
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.WeiBo, this.app) //ONEShareSDKChannelWeiBo
   }
 
   shareFacebook(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.Facebook) //ONEShareSDKChannelFacebook
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.Facebook, this.app) //ONEShareSDKChannelFacebook
   }
 
   shareTwitter(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.Twitter) //ONEShareSDKChannelTwitter
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.Twitter, this.app) //ONEShareSDKChannelTwitter
   }
 
   shareWhatsApp(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.WhatsApp) //ONEShareSDKChannelWhatsApp
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.WhatsApp, this.app) //ONEShareSDKChannelWhatsApp
   }
 
   shareEMail(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.EMail) //ONEShareSDKChannelEMail
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.EMail, this.app) //ONEShareSDKChannelEMail
   }
 
   shareSavePicture(data: DMPMap, callback: DMPBridgeCallback) {
     DMPShareComponent.sharedComponent().shareCallback = (result: DMPMap) => {
       this.invokeSuccessCallback(callback, result)
     }
-    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.SavePicture) //ONEShareSDKChannelSavePicture
+    DMPShareComponent.sharedComponent().shareData(data, DMPShareSDKChannel.SavePicture, this.app) //ONEShareSDKChannelSavePicture
   }
 }

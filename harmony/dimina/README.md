@@ -98,6 +98,8 @@ rawfile/
 
 ### 步骤 5：创建小程序并启动
 
+以下步骤适用于全屏启动。需要在卡片或底部弹层中运行时，请参阅[嵌入原生页面](https://didi.github.io/dimina/docs.html?doc=integration#嵌入原生页面)。
+
 1. 创建小程序实例
 
 ```ts

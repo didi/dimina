@@ -3,7 +3,7 @@ import { fileUri } from '@kit.CoreFileKit';
 import { DMPWindowUtil } from '../../Utils/DMPWindowUtils';
 import { DMPApp } from '../../DApp/DMPApp';
 import { display } from '@kit.ArkUI';
-import { DRouter } from '../../Navigator/DRouter';
+import { DMPAppManager } from '../../DApp/DMPAppManager';
 import { DMPMap } from '../../Utils/DMPMap';
 
 class DMPMediaPreviewItem {
@@ -28,6 +28,7 @@ export struct DMPPhotoPreview {
   private videoControllers: Array<VideoController> = []
   private defaultIndex: number = this.param?.get('index') as number
   private realHeight = 0
+  private app = DMPAppManager.sharedInstance().getApp(this.param.get('appIndex') as number)
 
   static ROUTE_NAME = 'onetravel://dimina/photopreview'
 
@@ -74,7 +75,7 @@ export struct DMPPhotoPreview {
       Column() {
         Column() {
           Blank()
-            .height(px2vp(DMPWindowUtil.getTopSafeArea(DMPApp.getWindowStage())))
+            .height(this.app?.embeddedHost ? 0 : px2vp(DMPWindowUtil.getTopSafeArea(DMPApp.getWindowStage())))
           Stack() {
             Text('图片预览')
               .height('100%')
@@ -90,7 +91,7 @@ export struct DMPPhotoPreview {
               .align(Alignment.Start)
               .onClick((event?: ClickEvent) => {
 
-                DRouter.getInstance().pop();
+                if (!this.app?.embeddedNavigationBlocked) this.app?.router.pop()
               })
           }
           .width('100%')
@@ -121,11 +122,13 @@ export struct DMPPhotoPreview {
         .loop(true)
         .width('100%')
         .height(this.realHeight)
+        .layoutWeight(this.app?.embeddedHost ? 1 : 0)
         .padding({
           bottom: 30,
         })
       }
     }.hideTitleBar(true)
+    .onBackPressed((): boolean => DMPAppManager.sharedInstance().dispatchEmbeddedBack(this.app))
 
   }
 }

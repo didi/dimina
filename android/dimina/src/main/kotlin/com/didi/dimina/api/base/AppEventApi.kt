@@ -3,7 +3,7 @@ package com.didi.dimina.api.base
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.BaseApiHandler
 import com.didi.dimina.api.NoneResult
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -23,7 +23,7 @@ class AppEventApi : BaseApiHandler() {
         setOf(ON_ERROR, OFF_ERROR, ON_APP_SHOW, ON_APP_HIDE, OFF_APP_SHOW, OFF_APP_HIDE)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,

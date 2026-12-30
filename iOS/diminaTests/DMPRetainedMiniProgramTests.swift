@@ -24,6 +24,119 @@ extension DMPUIIntegrationTests {
             return (app, navigator, navigation)
         }
 
+        @Test(.bug("https://github.com/didi/dimina/issues/475"))
+        func closingEmbeddedRootRetiresItsGuestsOnly() async throws {
+            let manager = DMPAppManager.sharedInstance()
+            let host = UIViewController()
+            let card = UIView(frame: CGRect(x: 0, y: 0, width: 350, height: 320))
+            host.view.addSubview(card)
+            let navigation = DMPEmbeddedNavigationController()
+            navigation.mount(in: card, parent: host)
+            let (root, opener, _) = await makeApp(navigation: navigation, registered: true)
+            opener.suspendForMiniProgramNavigation()
+            let (child, childNavigator, _) = await makeApp(navigation: navigation, registered: true, preservingOpener: true)
+            manager.markOpenedByMiniProgramForTesting(target: child, opener: root)
+            childNavigator.suspendForMiniProgramNavigation()
+            let (guest, _, _) = await makeApp(navigation: navigation, registered: true, preservingOpener: true)
+            manager.markOpenedByMiniProgramForTesting(target: guest, opener: child)
+            let (other, otherNavigator, otherNavigation) = await makeApp(registered: true)
+            let otherTop = otherNavigation.topViewController
+            let heldPages = navigation.viewControllers.compactMap { $0 as? DMPPageController }
+            try #require(heldPages.count == 6)
+            defer {
+                otherNavigation.viewControllers.compactMap { $0 as? DMPPageController }.forEach { $0.destroy() }
+                [guest, child, root, other].forEach { $0.destroy() }
+            }
+            // A timer in the suspended opener still cannot dismiss the guest.
+            do {
+                try await manager.exitMiniProgram(root, onAccepted: {})
+                Issue.record("The suspended opener should be inactive")
+            } catch DMPMiniProgramNavigationError.sourceNotPresented {}
+            #expect(navigation.parent === host)
+            // The native host can close the entire card even while a guest owns it.
+            try await root.closeMiniProgram()
+            #expect(card.subviews.isEmpty)
+            #expect(navigation.parent == nil)
+            #expect(heldPages.allSatisfy { !$0.getWebView().poolState.isInUse })
+            for app in [root, child, guest] {
+                #expect(manager.existApp(appId: app.getAppId()) == nil)
+                #expect(app.service == nil)
+                #expect(app.getNavigator()?.isActiveNavigationOwner() == false)
+            }
+            #expect(otherNavigator.isActiveNavigationOwner())
+            #expect(otherNavigation.topViewController === otherTop)
+            #expect(other.service != nil)
+        }
+
+        @Test(.bug("https://github.com/didi/dimina/issues/475"))
+        func embeddedOperationsAreExclusiveOnlyWithinTheirNavigationStack() async throws {
+            let manager = DMPAppManager.sharedInstance()
+            let host = UIViewController()
+            func mount() -> DMPEmbeddedNavigationController {
+                let card = UIView(frame: CGRect(x: 0, y: 0, width: 350, height: 320))
+                host.view.addSubview(card)
+                let navigation = DMPEmbeddedNavigationController()
+                navigation.mount(in: card, parent: host)
+                return navigation
+            }
+            let first = mount(), second = mount()
+            let (a, opener, _) = await makeApp(navigation: first, registered: true)
+            let (b, _, _) = await makeApp(navigation: second, registered: true)
+            defer { a.destroy(); b.destroy() }
+            opener.suspendForMiniProgramNavigation()
+            let (guest, _, _) = await makeApp(navigation: first, registered: true, preservingOpener: true)
+            manager.markOpenedByMiniProgramForTesting(target: guest, opener: a)
+
+            try await manager.withMiniProgramOperation(for: guest) {
+                #expect(manager.isMiniProgramOperationInFlight(for: a))
+                #expect(!manager.isMiniProgramOperationInFlight(for: b))
+                do {
+                    try await a.closeMiniProgram()
+                    Issue.record("A guest and its opener share one navigation stack")
+                } catch DMPMiniProgramNavigationError.operationInProgress {}
+                do {
+                    try await manager.destroyAllMiniPrograms()
+                    Issue.record("Global teardown must reject an active card transaction")
+                } catch DMPMiniProgramNavigationError.operationInProgress {}
+                try await b.closeMiniProgram()
+                #expect(second.parent == nil)
+                #expect(first.parent === host)
+                #expect(manager.isMiniProgramOperationInFlight(for: guest))
+            }
+            try await a.closeMiniProgram()
+            #expect(first.parent == nil)
+            #expect(!manager.isMiniProgramOperationInFlight())
+        }
+
+        @Test(.bug("https://github.com/didi/dimina/issues/475"))
+        func retiringEmbeddedGuestDoesNotRecycleItsOpenersNewPage() async throws {
+            let manager = DMPAppManager.sharedInstance()
+            let host = UIViewController()
+            let card = UIView(frame: CGRect(x: 0, y: 0, width: 350, height: 320))
+            host.view.addSubview(card)
+            let navigation = DMPEmbeddedNavigationController()
+            navigation.mount(in: card, parent: host)
+            let (root, opener, _) = await makeApp(navigation: navigation, registered: true)
+            defer { root.destroy() }
+            opener.suspendForMiniProgramNavigation()
+            let (guest, _, _) = await makeApp(navigation: navigation, registered: true, preservingOpener: true)
+            manager.markOpenedByMiniProgramForTesting(target: guest, opener: root)
+            try await guest.hideMiniProgram()
+            await opener.navigateTo(to: "pages/new", animated: false)
+            let page = try #require(navigation.topViewController as? DMPPageController)
+            try await guest.closeMiniProgram()
+            #expect(navigation.topViewController === page)
+            #expect(page.getWebView().poolState.isInUse)
+            #expect(opener.isActiveNavigationOwner())
+            opener.suspendForMiniProgramNavigation()
+            let (next, _, _) = await makeApp(navigation: navigation, registered: true, preservingOpener: true)
+            manager.markOpenedByMiniProgramForTesting(target: next, opener: root)
+            root.destroy()
+            #expect(next.service == nil)
+            #expect(!page.getWebView().poolState.isInUse)
+            #expect(card.subviews.isEmpty)
+        }
+
         @Test func destroyAllRemovesVisibleRetainedAndSuspendedInstancesWithoutRestoringOpener() async throws {
             let manager = DMPAppManager.sharedInstance()
             let (hidden, hiddenNavigator, hiddenNavigation) = await makeApp(registered: true)

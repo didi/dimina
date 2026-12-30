@@ -120,6 +120,17 @@ class DMPChannelProxy {
                 if let webview = webview {
                     webview.hideLoading()
                 }
+                Task { @MainActor [weak app, weak webview] in
+                    guard let navigator = app?.getNavigator(), navigator.isEmbedded,
+                          let webview, app?.render?.getWebView(byId: webViewId) === webview,
+                          let record = navigator.pageRecord(webViewId: webViewId) else { return }
+                    // A push or tab switch can hide the caller before this task
+                    // reaches main. Its next pageShow must still see readiness.
+                    record.embeddedDomReady = true
+                    if let page = navigator.activePageController(), page.getWebView() === webview {
+                        page.updateEmbeddedViewport()
+                    }
+                }
                 DMPLogger.debug("domReady")
             }
         } else if target == "webview" {

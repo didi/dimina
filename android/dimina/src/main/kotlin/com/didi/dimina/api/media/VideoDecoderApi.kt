@@ -13,7 +13,7 @@ import com.didi.dimina.api.*
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.common.MediaFileUtils
 import com.didi.dimina.engine.qjs.JSValue
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,7 +59,7 @@ class VideoDecoderApi : BaseApiHandler() {
 
     fun clearAll() { sessions.keys.toList().forEach { sessions.remove(it)?.remove() } }
 
-    override fun handleAction(activity: DiminaActivity, appId: String, apiName: String,
+    override fun handleAction(activity: DiminaPage, appId: String, apiName: String,
         params: JSONObject, responseCallback: (String) -> Unit): APIResult {
         val id = params.optString("decoderId")
         if (id.isEmpty()) return SyncResult(JSValue.createError("VideoDecoder: missing decoderId"))

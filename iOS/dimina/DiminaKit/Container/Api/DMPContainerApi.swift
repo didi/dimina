@@ -18,6 +18,7 @@ public class DMPBridgeEnv {
     let appIndex: Int
     let appId: String
     let webViewId: Int
+    let isEmbedded: Bool
     private(set) weak var runtimeContainer: DMPContainer?
 
     init(appIndex: Int, appId: String, webViewId: Int, runtimeContainer: DMPContainer? = nil) {
@@ -25,6 +26,7 @@ public class DMPBridgeEnv {
         self.appId = appId
         self.webViewId = webViewId
         self.runtimeContainer = runtimeContainer
+        self.isEmbedded = runtimeContainer?.isEmbedded == true
     }
 }
 

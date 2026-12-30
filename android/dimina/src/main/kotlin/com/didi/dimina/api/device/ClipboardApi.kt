@@ -6,7 +6,7 @@ import android.content.Context
 import com.didi.dimina.api.APIResult
 import com.didi.dimina.api.AsyncResult
 import com.didi.dimina.api.BaseApiHandler
-import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 /**
@@ -22,7 +22,7 @@ class ClipboardApi : BaseApiHandler() {
     override val apiNames = setOf(SET_CLIPBOARD_DATA, GET_CLIPBOARD_DATA)
 
     override fun handleAction(
-        activity: DiminaActivity,
+        activity: DiminaPage,
         appId: String,
         apiName: String,
         params: JSONObject,

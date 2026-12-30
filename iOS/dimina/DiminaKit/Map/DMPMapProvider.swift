@@ -46,6 +46,20 @@ public struct DMPMapError: LocalizedError {
         if select { selected = name }
         updateAvailability()
     }
+
+    #if DEBUG
+    /// Keep simulator tests from changing the host's installed map provider.
+    static func installForTesting(_ provider: any DMPMapProvider) -> @MainActor () -> Void {
+        let previous = selected
+        let name = UUID().uuidString
+        register(name, provider: provider)
+        return {
+            providers.removeValue(forKey: name)
+            selected = previous
+            updateAvailability()
+        }
+    }
+    #endif
     public static func select(_ name: String) throws {
         guard providers[name] != nil else { throw DMPMapError("Map provider is not registered: \(name)") }
         selected = name

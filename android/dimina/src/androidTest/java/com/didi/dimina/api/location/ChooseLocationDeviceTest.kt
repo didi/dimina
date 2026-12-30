@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
+import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -21,6 +22,7 @@ import com.didi.dimina.core.Bridge
 import com.didi.dimina.core.CanvasBinaryChannel
 import com.didi.dimina.core.JsCore
 import com.didi.dimina.core.MiniApp
+import com.didi.dimina.map.EmbeddedMapHost
 import com.didi.dimina.map.LocationCoordinate
 import com.didi.dimina.map.LocationPickerProvider
 import com.didi.dimina.map.LocationSelection
@@ -29,6 +31,7 @@ import com.didi.dimina.map.MapInstance
 import com.didi.dimina.map.MapProvider
 import com.didi.dimina.map.MapProviders
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.EmbeddedMiniProgram
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -38,6 +41,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -129,6 +133,86 @@ class ChooseLocationDeviceTest {
                     sdk.destroyAllMiniPrograms()
                 }
                 zip.delete()
+            }
+        }
+    }
+
+    @Test
+    fun embeddedMapAndPickerUseOnlyTheirOwnPage() {
+        val sdk = Dimina.init(context, Dimina.DiminaConfig.Builder().build())
+        val zip = File(context.cacheDir, "$appId.zip")
+        writeFixture(zip)
+        val installed = CompletableFuture<JSONObject>()
+        sdk.installMiniProgram(appId, zip.path) { it.fold(installed::complete, installed::completeExceptionally) }
+        installed.get(15, TimeUnit.SECONDS)
+        zip.delete()
+
+        val presented = CompletableFuture<EmbeddedMapHost>()
+        val picked = CompletableFuture<EmbeddedMapHost>()
+        val provider = object : LocationPickerProvider, MapProvider by MapOnlyProvider {
+            override fun createEmbedded(host: EmbeddedMapHost, events: MapEvents): MapInstance {
+                presented.complete(host)
+                events.ready()
+                return object : MapInstance {
+                    override val view = View(host.activity)
+                    override fun update(props: JSONObject) = Unit
+                    override fun invoke(command: String, args: JSONObject, result: (Result<JSONObject>) -> Unit) = Unit
+                    override fun resume() = Unit
+                    override fun pause() = Unit
+                    override fun destroy() = Unit
+                }
+            }
+
+            override fun chooseLocation(
+                activity: Activity, initialLocation: LocationCoordinate?, completion: (Result<LocationSelection>) -> Unit,
+            ): Runnable = error("The full-screen picker must not be used")
+
+            override fun chooseLocationEmbedded(
+                host: EmbeddedMapHost, initialLocation: LocationCoordinate?, completion: (Result<LocationSelection>) -> Unit,
+            ): Runnable {
+                picked.complete(host)
+                completion(Result.success(selected))
+                return Runnable {}
+            }
+        }
+        ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
+            lateinit var card: FrameLayout
+            lateinit var handle: EmbeddedMiniProgram
+            scenario.onActivity { host ->
+                MapProviders.register("test-embedded-map", provider)
+                card = FrameLayout(host)
+                val density = host.resources.displayMetrics.density
+                host.setContentView(FrameLayout(host).apply {
+                    addView(card, (280 * density).toInt(), (260 * density).toInt())
+                })
+                handle = sdk.launchEmbedded(host, card, MiniProgram(appId, path = ROOT))
+            }
+            try {
+                val core = checkNotNull(MiniApp.getInstance().peekJsCore(appId))
+                await("card did not load") { core.evaluate("globalThis.pickerReady").toString() == "true" }
+                core.evaluate("wx.openLocation({latitude:0,longitude:0}).then(() => globalThis.mapReady = true)")
+                val page = presented.get(10, TimeUnit.SECONDS)
+                await("map did not open") { core.evaluate("globalThis.mapReady").toString() == "true" }
+                val bitmap = runBlocking { page.loadMapOverlayImage("/$appId/main/static/overlay.png") }
+                assertEquals(1, bitmap.width)
+                bitmap.recycle()
+                scenario.onActivity { activity ->
+                    assertTrue(page.activity === activity)
+                    assertEquals(card.width, page.container.width)
+                    assertEquals(2, page.container.childCount)
+                    assertTrue(handle.navigateBack())
+                    assertEquals(1, page.container.childCount)
+                    assertTrue(!activity.isFinishing && !handle.isClosed)
+                }
+                core.evaluate("wx.chooseLocation({}).then(r => globalThis.pickedName = r.name)")
+                val picker = picked.get(10, TimeUnit.SECONDS)
+                await("selection was not delivered") { core.evaluate("globalThis.pickedName").toString() == selected.name }
+                scenario.onActivity { assertTrue(picker.container === page.container) }
+            } finally {
+                instrumentation.runOnMainSync {
+                    handle.close()
+                    MapProviders.register("test-map-without-picker", MapOnlyProvider)
+                }
             }
         }
     }
@@ -296,7 +380,9 @@ class ChooseLocationDeviceTest {
         assertTrue(installed.await(15, TimeUnit.SECONDS))
         checkNotNull(installResult).getOrThrow()
         ActivityScenario.launch<LoadingTestActivity>(Intent(context, LoadingTestActivity::class.java)).use { scenario ->
+            lateinit var originalHost: LoadingTestActivity
             scenario.onActivity { host ->
+                originalHost = host
                 MapProviders.register("test-location-viewer", TestLocationViewer())
                 sdk.startMiniProgram(host, MiniProgram(fixtureId, name = "Location Routing Test", path = ROOT))
             }
@@ -312,6 +398,13 @@ class ChooseLocationDeviceTest {
                     sdk.destroyAllMiniPrograms()
                 }
                 zip.delete()
+                // destroyAll requests Activity finishes asynchronously. Closing
+                // ActivityScenario during STARTED -> RESUMED can lose its owner.
+                await("The original host did not regain focus after closing the mini program") {
+                    var focused = false
+                    instrumentation.runOnMainSync { focused = originalHost.hasWindowFocus() }
+                    focused
+                }
             }
         }
     }

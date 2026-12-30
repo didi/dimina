@@ -1,0 +1,4 @@
+{
+  "pages": ["pages/card", "pages/detail"],
+  "window": { "navigationBarTitleText": "卡片示例" }
+}

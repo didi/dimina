@@ -1,6 +1,7 @@
 import { DMPMap } from '../Utils/DMPMap';
 import { DMPContainerBridgesModule } from './DMPContainerBridgesModule';
 import { DMPBridgeCallback } from './DMPTSUtil';
+import { ModalOption } from './Widget/DMPCommonDialog'
 import { DialogManager } from './Widget/DialogManager';
 
 export class DMPContainerBridgesModulePopUp extends DMPContainerBridgesModule {
@@ -28,7 +29,7 @@ export class DMPContainerBridgesModulePopUp extends DMPContainerBridgesModule {
 
     const editable: boolean = data.getBoolean('editable') ?? false
     const placeholderText: string = data.getString('placeholderText') ?? ''
-    DialogManager.getInstance().showDialog({
+    const options: ModalOption = {
       title: data.getString('title'),
       confirmText: data.getString('confirmText'),
       content: data.getString('content'),
@@ -54,7 +55,29 @@ export class DMPContainerBridgesModulePopUp extends DMPContainerBridgesModule {
         unblockPage()
         this.invokeFailureCallback(callback, null, 'showModal:fail')
       }
-    })
+    }
+    if (!this.app.embeddedHost) {
+      DialogManager.getInstance().showDialog(options)
+      return
+    }
+    const page = this.app.navigatorManager.getPageRecordById(targetWebViewId ?? 0)
+    if (!page || page.embeddedModal) {
+      options.fail?.()
+      return
+    }
+    const cancel = options.cancel
+    const confirm = options.confirm
+    options.cancel = (): void => {
+      if (released) return
+      page.embeddedModal = undefined
+      cancel?.()
+    }
+    options.confirm = (value?: string): void => {
+      if (released) return
+      page.embeddedModal = undefined
+      confirm?.(value)
+    }
+    page.embeddedModal = options
   }
 }
 

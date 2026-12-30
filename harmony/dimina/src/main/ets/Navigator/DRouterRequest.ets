@@ -8,7 +8,10 @@ export class Request {
   private navMode?: number;
   private animated: boolean = false;
 
-  constructor(routeName: string) {
+  private router: DRouter;
+
+  constructor(routeName: string, router: DRouter) {
+    this.router = router;
     this.routeName = routeName;
     this.extras = new DMPMap();
   }
@@ -31,10 +34,10 @@ export class Request {
     DMPLogger.d('', `Navigate to ${this.routeName} with extras: ${this.extras.toStr()}`);
     switch (this.navMode) {
       case 0:
-        DRouter.getInstance().push(this.routeName, this.extras)
+        this.router.push(this.routeName, this.extras)
         break;
       case 1:
-        DRouter.getInstance().replace(this.routeName, this.extras)
+        this.router.replace(this.routeName, this.extras)
         break;
     }
   }

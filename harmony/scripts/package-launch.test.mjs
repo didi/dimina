@@ -1,6 +1,8 @@
 // Exercise production ArkTS loader/app methods with filesystem and platform services replaced.
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import vm from 'node:vm'
@@ -179,6 +181,168 @@ test('resource versions remain authoritative when the host version decreases', a
   assert.equal(f.calls.copySdk, 1)
   assert.equal(f.calls.errors.length, 0)
 })
+function concurrentSdkFixture(cachedVersion) {
+  const localSdkConfig = { versionCode: 51 }
+  const f = loaderFixture({ sdkConfig: cachedVersion ? { versionCode: cachedVersion } : null, localSdkConfig })
+  const writes = [], ready = [], failures = []
+  f.files.copyJSSDKAndUnZip = version => new Promise((resolve, reject) => {
+    writes.push({
+      version: Number(version),
+      finish() { f.disk.sdkConfig = { versionCode: Number(version) }; resolve() },
+      fail() { reject(new Error('SDK unzip failed')) },
+    })
+  })
+  let index = 0
+  const start = (appId, version = 51) => {
+    localSdkConfig.versionCode = version
+    const appIndex = ++index
+    const loader = new f.Loader({ appConfig: { appId }, appIndex, runtimeGeneration: 1 })
+    return loader.install({ appId, appIndex },
+      info => ready.push([info.appId, info.currentJsSdkBundleConfig.versionCode]),
+      undefined, (_code, message) => failures.push([appId, message]))
+  }
+  return { ...f, writes, ready, failures, start }
+}
+
+for (const cached of [null, 50]) {
+  test(`two apps share one bundled SDK ${cached ? 'upgrade' : 'cold install'} (#475)`, async () => {
+    const f = concurrentSdkFixture(cached)
+    const launches = [f.start('card-a'), f.start('card-b')]
+    await turn()
+    assert.deepEqual(f.writes.map(w => w.version), [51])
+    assert.deepEqual(f.ready, [])
+    assert.equal(f.calls.install, 0)
+    assert.equal(f.calls.cleanup, 0)
+    f.writes[0].finish()
+    await Promise.all(launches)
+    assert.deepEqual(f.ready.sort(), [['card-a', 51], ['card-b', 51]])
+    assert.deepEqual(f.failures, [])
+    assert.equal(f.calls.install, 2, 'each app must finish its own manifest installation')
+  })
+}
+
+test('a slow app manifest does not block a sibling after the shared SDK is ready (#475)', async () => {
+  const f = concurrentSdkFixture(null)
+  let release
+  const slow = new Promise(resolve => { release = resolve })
+  f.remote.installInitialPackageIfNeeded = async app => {
+    if (app.appConfig.appId === 'slow') await slow
+    return false
+  }
+  const launches = [f.start('slow'), f.start('sibling')]
+  await turn()
+  assert.equal(f.writes.length, 1)
+  f.writes[0].finish()
+  await turn()
+  assert.deepEqual(f.ready, [['sibling', 51]])
+  release()
+  await Promise.all(launches)
+  assert.deepEqual(f.ready, [['sibling', 51], ['slow', 51]])
+  assert.deepEqual(f.failures, [])
+})
+
+test('a rejected shared SDK install fails both waiters once and the next launch retries (#475)', async () => {
+  const f = concurrentSdkFixture(50)
+  const launches = [f.start('card-a'), f.start('card-b')]
+  await turn()
+  assert.equal(f.writes.length, 1)
+  f.writes[0].fail()
+  await Promise.all(launches)
+  assert.deepEqual(f.failures.map(([app]) => app).sort(), ['card-a', 'card-b'])
+  assert.ok(f.failures.every(([, message]) => message.includes('SDK unzip failed')))
+  assert.equal(f.disk.sdkConfig.versionCode, 50)
+  assert.equal(f.calls.cleanup, 0)
+  const retry = f.start('card-a')
+  await turn()
+  assert.equal(f.writes.length, 2)
+  f.writes[1].finish()
+  await retry
+  assert.deepEqual(f.ready, [['card-a', 51]])
+})
+
+for (const [first, next] of [[51, 52], [52, 51]]) {
+  test(`concurrent SDK versions ${first} then ${next} cannot mix files or downgrade the cache (#475)`, async () => {
+    const f = concurrentSdkFixture(50)
+    const a = f.start('first', first)
+    await turn()
+    const b = f.start('next', next)
+    await turn()
+    const hit = f.start('cached', 50)
+    await turn()
+    assert.deepEqual(f.ready, [['cached', 50]], 'a valid cache hit must not wait for another version')
+    assert.deepEqual(f.writes.map(w => w.version), [first])
+    f.writes[0].finish()
+    await turn()
+    assert.deepEqual(f.writes.map(w => w.version), first < next ? [51, 52] : [52])
+    if (first < next) f.writes[1].finish()
+    await Promise.all([a, b, hit])
+    assert.deepEqual(f.ready.sort(), [['cached', 50], ['first', first], ['next', 52]])
+    assert.deepEqual(f.failures, [])
+    assert.equal(f.disk.sdkConfig.versionCode, 52)
+  })
+}
+
+test('an unrelated app can install its own SDK version after a shared write fails (#475)', async () => {
+  const f = concurrentSdkFixture(50)
+  const a = f.start('first', 51)
+  await turn()
+  const b = f.start('next', 52)
+  await turn()
+  f.writes[0].fail()
+  await turn()
+  assert.deepEqual(f.writes.map(w => w.version), [51, 52])
+  f.writes[1].finish()
+  await Promise.all([a, b])
+  assert.deepEqual(f.failures.map(([app]) => app), ['first'])
+  assert.deepEqual(f.ready, [['next', 52]])
+})
+
+test('the shared SDK publishes a complete matching version and retries a partial extraction (#475)', async t => {
+  const sandbox = fs.mkdtempSync(join(tmpdir(), 'dimina-sdk-install-'))
+  t.after(() => fs.rmSync(sandbox, { recursive: true, force: true }))
+  const root = join(sandbox, 'jssdk')
+  fs.mkdirSync(join(root, '50'), { recursive: true })
+  fs.writeFileSync(join(root, 'config.json'), JSON.stringify({ versionCode: 50 }))
+  let rawVersion = 51, complete = false
+  const { DMPFileManager } = load('Bundle/Util/DMPFileManager.ets', {
+    '@ohos.file.fs': {
+      accessSync: fs.existsSync, statSync: fs.statSync, readTextSync: path => fs.readFileSync(path, 'utf8'),
+      mkdir: async (path, recursive = false) => fs.mkdirSync(path, { recursive }),
+      rmdirSync: path => fs.rmSync(path, { recursive: true }),
+      copyFileSync: fs.copyFileSync, unlinkSync: fs.unlinkSync, renameSync: fs.renameSync, moveFileSync: fs.renameSync,
+    },
+    '../../Utils/DMPContextUtils': { DMPContextUtils: context },
+    '../../Utils/DMPMap': load('Utils/DMPMap.ts'),
+    '../../Utils/DMPRawFileUtils': { DMPRawFileUtils: {
+      copyRawFileToSandBox(_, source, dest) {
+        fs.writeFileSync(dest, source.endsWith('.zip') ? 'archive' : JSON.stringify({ versionCode: rawVersion }))
+      },
+    } },
+    './DMPUnzipManager': { DMPUnzipManager: {
+      async unzipFileAtPathAsync(_, path) {
+        fs.mkdirSync(join(path, 'main', 'assets'), { recursive: true })
+        fs.writeFileSync(join(path, 'main', 'assets', 'service.js'), 'sdk')
+        if (complete) fs.writeFileSync(join(path, 'main', 'pageFrame.html'), 'page')
+        return complete
+      },
+    } },
+  })
+  const manager = Object.create(DMPFileManager.prototype)
+  manager.sandboxPath = sandbox
+  await assert.rejects(manager.copyJSSDKAndUnZip('51'), /解压/)
+  assert.deepEqual(fs.readdirSync(root).sort(), ['50', 'config.json'])
+  complete = true
+  rawVersion = 52
+  await assert.rejects(manager.copyJSSDKAndUnZip('51'), /version/)
+  assert.equal(manager.loadJSSdkConfig().getNumber('versionCode'), 50)
+  assert.deepEqual(fs.readdirSync(root).sort(), ['50', 'config.json'])
+  rawVersion = 51
+  await manager.copyJSSDKAndUnZip('51')
+  assert.deepEqual(fs.readdirSync(root).sort(), ['50', '51', 'config.json'])
+  assert.equal(manager.loadJSSdkConfig().getNumber('versionCode'), 51)
+  assert.equal(fs.readFileSync(join(root, '51', 'main', 'assets', 'service.js'), 'utf8'), 'sdk')
+})
+
 test('failed bundled SDK update retries with unchanged host version', async () => {
   const localSdkConfig = { versionCode: 50 }
   const f = loaderFixture({ localSdkConfig })
@@ -268,7 +432,7 @@ const { DMPContainerBridgesModuleNavigator } = load('Bridges/DMPContainerBridges
 
 // Exercise the real router, navigator, retained entry and runtime replacement. Count
 // pushes at the NavPathStack boundary so an extra push followed by a pop is visible.
-function onlineApp() {
+function onlineApp(embeddedStack) {
   const f = loaderFixture({ debug: false, appConfig: { versionCode: 61 } })
   const opened = [], stack = [], messages = []
   const { DMPAppManager } = load('DApp/DMPAppManager.ets', {
@@ -313,6 +477,7 @@ function onlineApp() {
   const appConfig = { DMPLaunchType: { OnLine: 0 } }
   let webViewId = 0
   class WebViewPool {
+    dispose() {}
     getWebViewNodeController() { return { webViewId: ++webViewId, loadResource() {}, dispose() {} } }
   }
   class AppModules {
@@ -348,7 +513,16 @@ function onlineApp() {
     '../Service/DMPService': { DMPService: class { async flush() {} destroy() {} updateWorkerAppData() {} } },
     '../Service/DMPChannelProxyNext': { DMPChannelProxyNext: { ContainerToService(m) { messages.push(JSON.parse(m.toStr())) } } },
   })
-  const app = new DMPApp({ appId: 'remote', launchAppType: 0 }, 1)
+  const { DMPEmbeddedHost, DMPViewport } = load('Container/DMPEmbeddedHost.ets', {
+    ...runtimeDeps, '../Navigator/DRouter': router,
+    '../DApp/DMPMiniProgramPresentationStack': runtimeDeps['./DMPMiniProgramPresentationStack'],
+  })
+  const embedded = embeddedStack && new DMPEmbeddedHost(embeddedStack, new DMPViewport(350, 320))
+  const app = new DMPApp({ appId: 'remote', launchAppType: 0 }, 1, embedded)
+  if (embedded) {
+    embedded.rootIndex = app.appIndex
+    embedded.presentations.ensureRoot(app.appIndex, app.appConfig.appId)
+  }
   manager.appPools.set(app.appIndex, app)
   app.bundleManager.loadConfigFile = async () => {
     app.bundleManager.bundleAppConfigNext = { entryPagePath: 'home', getRootPackage: () => 'main', getPageConfigNext: () => new DMPMap() }
@@ -373,6 +547,95 @@ function onlineApp() {
   }
   return { ...f, app, manager, open, opened, stack, navStack, messages, delayFirstRoute }
 }
+
+test('an embedded launch and teardown only change their own NavPathStack (#475)', async () => {
+  const local = []
+  const { app, stack, opened, manager } = onlineApp({
+    size: () => local.length,
+    pushPathByName: (_, params) => local.push(params.get('webViewId')),
+    getParamByIndex: index => new DMPMap({ appIndex: app.appIndex, webViewId: local[index] }),
+    popToIndex: index => local.splice(index + 1),
+  })
+  stack.push('native host')
+  assert.equal(manager.getPresentedApp(), undefined)
+  assert.equal(manager.getPresentedApp(app.embeddedHost), app)
+  assert.throws(() => manager.appWithConfig(app.appConfig), /already embedded/)
+  await app.startPackageLoader({})
+  app.launch({ appEntryPath: 'pages/card', openType: 0 })
+  await turn()
+  assert.deepEqual(stack, ['native host'])
+  assert.deepEqual(opened, [])
+  assert.deepEqual(local, [app.currentWebViewId])
+  await app.closeDimina()
+  assert.deepEqual(local, [])
+  assert.deepEqual(stack, ['native host'])
+})
+
+test('a card closes its media preview with its page and leaves the opener untouched (#475)', async () => {
+  const opener = new DMPMap({ appIndex: 30, webViewId: 40 })
+  const local = [opener]
+  const { app } = onlineApp({
+    size: () => local.length,
+    pushPathByName: (_, params) => local.push(params),
+    getParamByIndex: index => local[index],
+    popToIndex: index => local.splice(index + 1),
+  })
+  await app.startPackageLoader({})
+  app.launch({ appEntryPath: 'pages/card', openType: 0 })
+  await turn()
+  app.router.build('onetravel://dimina/photopreview')
+    .putExtra('appIndex', app.appIndex).putExtra('urls', ['photo.png']).setNavMode(0).start()
+  assert.equal(local.length, 3)
+  app.router.dismissPreviews(app.appIndex)
+  assert.equal(local.length, 2)
+  assert.equal(local.at(-1).get('webViewId'), app.currentWebViewId)
+  app.router.build('onetravel://dimina/photopreview')
+    .putExtra('appIndex', app.appIndex).putExtra('urls', ['second.png']).setNavMode(0).start()
+  assert.equal(local.length, 3)
+  await app.closeDimina()
+  assert.deepEqual(local, [opener])
+})
+
+test('a covered card cannot navigate through its guest’s destination (#475)', async () => {
+  const local = []
+  const { app } = onlineApp({
+    size: () => local.length,
+    pushPathByName: (_, params) => local.push(params),
+    getParamByIndex: index => local[index],
+    popToIndex: index => local.splice(index + 1),
+    pop: () => local.pop(),
+  })
+  await app.startPackageLoader({})
+  app.launch({ appEntryPath: 'pages/card', openType: 0 })
+  await turn()
+  app.embeddedHost.presentations.push(app.appIndex, 30, 'guest')
+  const guest = new DMPMap({ appIndex: 30, webViewId: 12 })
+  local.push(guest)
+  const nav = app.navigatorManager.getCurNavigator().getNavigator()
+  await assert.rejects(nav.pop(), /background/)
+  await assert.rejects(nav.navigateTo(1, new DMPMap({ pagePath: 'pages/other' })), /background/)
+  await assert.rejects(nav.redirectTo(1, new DMPMap({ pagePath: 'pages/other' })), /background/)
+  await assert.rejects(nav.relaunchTo(new DMPMap({ pagePath: 'pages/other' })), /background/)
+  await assert.rejects(nav.switchTab(new DMPMap({ pagePath: 'pages/other' })), /background/)
+  assert.equal(local.length, 2)
+  assert.equal(local.at(-1), guest)
+  assert.equal(nav.pageCount(), 1)
+})
+
+test('disposing a card releases WebViews not yet handed to the navigator (#475)', () => {
+  const { app } = onlineApp({})
+  const releases = []
+  const { DMPWebViewCachePool } = load('HybridContainer/DMPWebViewCachePool.ets', runtimeDeps)
+  const pool = new DMPWebViewCachePool(app)
+  app._webViewCachePool = pool
+  pool.generalCachePool.push({ dispose: () => releases.push('idle') })
+  pool.fullCachePool.set('tabs/home', { webViewNodeController: { dispose: () => releases.push('preloaded') } })
+  app.destroyEngine()
+  app.destroyEngine()
+  assert.deepEqual(releases.sort(), ['idle', 'preloaded'])
+  assert.equal(pool.generalCachePool.length, 0)
+  assert.equal(pool.fullCachePool.size, 0)
+})
 
 test('loadError settles separate launch waiters and late launch, then permits retry', async () => {
   const { app, opened } = onlineApp(), results = []
@@ -746,3 +1009,149 @@ for (const reuse of [false, true]) {
     assert.equal(app.engineStatus.statusListeners.size, 0)
   })
 }
+
+test('embedded resize updates Worker metrics before events without changing the display snapshot (#475)', () => {
+  const device = new DMPMap({
+    screenWidth: 390, screenHeight: 844, windowWidth: 390, windowHeight: 791, statusBarHeight: 44,
+    safeArea: new DMPMap({ top: 44, bottom: 835 }),
+  })
+  const host = load('Container/DMPEmbeddedHost.ets', runtimeDeps)
+  const metrics = load('Utils/DMPHostEnvBuilder.ets', {
+    './DMPDeviceUtils': { DMPDeviceUtil: { getSafeAreaAndDisplayWHSync: () => device } },
+    './DMPMap': { DMPMap }, './DMPContextUtils': { DMPContextUtils: context },
+    '@kit.LocalizationKit': { i18n: { System: { getSystemLocale: () => 'zh' } } },
+  })
+  const trace = []
+  const { DMPContainer, ResourceLoadType } = load('Container/DMPContainer.ets', {
+    ...runtimeDeps, './DMPEmbeddedHost': host, '../Bridges/DMPTSUtil': tsUtil,
+    '../Utils/DMPHostEnvBuilder': metrics,
+    '../Service/DMPChannelProxyNext': {
+      DMPChannelProxyNext: { ContainerToService: message => trace.push(JSON.parse(message.toStr())) },
+    },
+  })
+  const records = [{}, {}]
+  const app = {
+    appConfig: { appId: 'card' }, appIndex: 1, currentWebViewId: 1, isVisible: true,
+    embeddedHost: { size: new host.DMPViewport(350, 320) },
+    bundleManager: { getJsAppModuleConfig: () => undefined },
+    navigatorManager: {
+      getPageRecordById: id => records[id - 1],
+      findNavigatorByWebViewId: () => undefined,
+    },
+  }
+  const container = new DMPContainer(app)
+  container.windowResizeCallback = event => trace.push({ type: 'window', body: JSON.parse(event.toStr()) })
+  container.loadResourceService(1, 'pages/card')
+  const initial = trace.shift().body.hostEnv
+  assert.equal(initial.systemInfo.windowWidth, 350)
+  assert.equal(initial.systemInfo.windowHeight, 320)
+  assert.equal(initial.systemInfo.screenWidth, 390)
+  assert.equal(initial.systemInfo.screenHeight, 844)
+  assert.equal(initial.systemInfo.statusBarHeight, 0)
+  assert.deepEqual(initial.systemInfo.safeArea, { left: 0, top: 0, right: 350, bottom: 320, width: 350, height: 320 })
+  assert.equal(initial.menuRect.width, 0)
+  // A layout change during startup waits for the page rather than losing the event.
+  container.measureEmbeddedPage(1, 280, 260)
+  assert.deepEqual(trace, [])
+  container.hasLoadResource(1, ResourceLoadType.ServiceLoaded)
+  container.embeddedDomReady(1)
+  assert.deepEqual(trace.map(msg => msg.type), ['hostEnvUpdate', 'window', 'pageResize'])
+  assert.equal(trace[0].body.systemInfo.windowWidth, 280)
+  assert.deepEqual(trace[1].body.size, { windowWidth: 280, windowHeight: 260 })
+  assert.deepEqual(trace[2].body, { bridgeId: 1, size: trace[1].body })
+  trace.length = 0
+  container.measureEmbeddedPage(1, 0, 0)
+  container.measureEmbeddedPage(1, 280.1, 260.3)
+  assert.deepEqual(trace, [])
+
+  // Resize while a second page is on top, then restore the first one.
+  app.currentWebViewId = 2
+  container.measureEmbeddedPage(2, 280, 260)
+  container.loadResourceService(2, 'pages/detail')
+  container.embeddedDomReady(2)
+  trace.length = 0
+  container.measureEmbeddedPage(1, 350, 320)
+  container.measureEmbeddedPage(2, 350, 320)
+  app.currentWebViewId = 1
+  container.refreshEmbeddedPage(1)
+  assert.deepEqual(trace.map(m => m.type), ['hostEnvUpdate', 'window', 'pageResize', 'hostEnvUpdate', 'pageResize'])
+  assert.deepEqual(trace.filter(m => m.type === 'pageResize').map(m => m.body.bridgeId), [2, 1])
+  assert.equal(metrics.DMPHostEnvBuilder.windowMetrics({}), device)
+  assert.equal(device.getNumber('windowWidth'), 390)
+  assert.equal(device.get('safeArea').getNumber('top'), 44)
+
+  // The opener still owns its own current page while a guest covers the
+  // card. Defer delivery until the opener appears, using just its latest size.
+  trace.length = 0
+  app.isVisible = false
+  container.measureEmbeddedPage(1, 300, 250)
+  container.measureEmbeddedPage(1, 280, 240)
+  assert.deepEqual(trace, [])
+  app.isVisible = true
+  container.refreshEmbeddedPage(1)
+  assert.deepEqual(trace.map(m => m.type), ['hostEnvUpdate', 'window', 'pageResize'])
+  assert.deepEqual(trace[1].body.size, { windowWidth: 280, windowHeight: 240 })
+  trace.length = 0
+  app.embeddedHost.disposed = true
+  container.measureEmbeddedPage(1, 230, 200)
+  assert.deepEqual(trace, [])
+
+  // A warm WebView can request a tab's resources before its NodeContainer
+  // is attached. The tab bar is outside the page's usable window.
+  app.embeddedHost.disposed = false
+  const config = { getRootPackage: () => 'main', isTabBarPage: () => true }
+  app.bundleManager.getJsAppModuleConfig = () => config
+  records[0] = {}
+  const tabs = new DMPContainer(app)
+  tabs.loadResourceService(1, 'pages/home')
+  assert.deepEqual(trace, [])
+  tabs.measureEmbeddedPage(1, 350, 0)
+  assert.deepEqual(trace, [])
+  tabs.measureEmbeddedPage(1, 350, 270)
+  assert.deepEqual(trace.map(m => m.type), ['loadResource'])
+  assert.equal(trace.shift().body.hostEnv.systemInfo.windowHeight, 270)
+  tabs.hasLoadResource(1, ResourceLoadType.ServiceLoaded)
+  tabs.embeddedDomReady(1)
+  assert.deepEqual(trace.map(m => m.type), ['hostEnvUpdate'])
+
+  // The next page may start at a different height (no tab bar). A resize
+  // to the last tab's height is still a change for the active window.
+  trace.length = 0
+  tabs.windowResizeCallback = event => trace.push({ type: 'window', body: JSON.parse(event.toStr()) })
+  app.embeddedHost.size = new host.DMPViewport(350, 300)
+  tabs.measureEmbeddedPage(1, 350, 250)
+  assert.deepEqual(trace.map(m => m.type), ['hostEnvUpdate', 'window', 'pageResize'])
+  app.currentWebViewId = 2
+  app.bundleManager.getJsAppModuleConfig = () => undefined
+  records[1] = {}
+  tabs.loadResourceService(2, 'pages/detail')
+  tabs.measureEmbeddedPage(2, 350, 300)
+  tabs.embeddedDomReady(2)
+  trace.length = 0
+  app.embeddedHost.size = new host.DMPViewport(350, 250)
+  tabs.measureEmbeddedPage(2, 350, 250)
+  assert.deepEqual(trace.map(m => m.type), ['hostEnvUpdate', 'window', 'pageResize'])
+})
+
+test('embedded back dismisses the top prompt before the host route (#475)', () => {
+  const { DMPPageRecord } = load('Navigator/DMPPageRecord.ets', {}, { Observed: type => type })
+  const page = new DMPPageRecord(1, 0, 'pages/card', undefined, 1, {})
+  const events = []
+  page.actionSheetController = {
+    onCancelListener: () => events.push('sheet'),
+    onSelectListener: index => events.push(index),
+  }
+  page.embeddedModal = {
+    cancel: () => { page.embeddedModal = undefined; events.push('modal') },
+  }
+  page.embeddedSheet = { items: ['first', 'second'] }
+  assert.equal(page.consumeEmbeddedBack(), true)
+  assert.equal(page.consumeEmbeddedBack(), true)
+  assert.equal(page.consumeEmbeddedBack(), false)
+  page.embeddedSheet = { items: ['first', 'second'] }
+  page.dismissEmbeddedSheet(1)
+  page.dismissEmbeddedSheet()
+  page.embeddedModal = { showCancel: false, cancel: () => events.push('unexpected') }
+  assert.equal(page.consumeEmbeddedBack(), true)
+  assert.deepEqual(events, ['sheet', 'modal', 1])
+})

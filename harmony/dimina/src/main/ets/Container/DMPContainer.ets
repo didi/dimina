@@ -1,4 +1,6 @@
 import { DMPBridges } from '../Bridges/DMPBridges';
+import { DMPBridgeCallback, DMPBridgeCallbackType } from '../Bridges/DMPTSUtil';
+import { DMPViewport } from './DMPEmbeddedHost';
 import { DMPRuntimeDiagnostics } from '../EventTrack/DMPRuntimeDiagnostics';
 import { DMPApp } from '../DApp/DMPApp';
 import { DMPChannelProxyNext } from '../Service/DMPChannelProxyNext';
@@ -48,12 +50,77 @@ export class DMPContainer {
     return this.loadStatusMap.get(webViewId) === ResourceLoadType.AllLoaded;
   }
 
+  windowResizeCallback?: DMPBridgeCallback
+  private activeWindowSize?: DMPViewport
+
+  measureEmbeddedPage(webViewId: number, width: number, height: number): void {
+    if (!this.app.embeddedHost || this.app.embeddedHost.disposed) return
+    const page = this.app.navigatorManager.getPageRecordById(webViewId)
+    const size = new DMPViewport(width, height)
+    if (!page || !size.valid() || size.equals(page.embeddedSize)) return
+    page.embeddedSize = size
+    const pending = page.pendingTabResource
+    if (pending !== undefined) {
+      page.pendingTabResource = undefined
+      this.loadResourceService(webViewId, pending)
+    }
+    if (webViewId === this.app.currentWebViewId) this.refreshEmbeddedPage(webViewId)
+  }
+
+  embeddedDomReady(webViewId: number): void {
+    if (!this.app.embeddedHost) return
+    const page = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!page) return
+    page.embeddedReady = true
+    this.refreshEmbeddedPage(webViewId)
+  }
+
+  refreshEmbeddedPage(webViewId: number): void {
+    const page = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (!page || webViewId !== this.app.currentWebViewId || !this.app.embeddedHost ||
+      this.app.embeddedHost.disposed || !this.app.isVisible) return
+    // Harmony's Worker reads synchronous APIs from hostEnv. Refresh it before
+    // either resize callback, including a cached page returning to the front.
+    this.updateHostEnv()
+    const size = page.embeddedSize
+    if (!page.embeddedReady || !size) return
+    // An initial measurement sets a new baseline even when onLoad already
+    // received it (e.g. leaving a tab and opening a taller detail page).
+    const windowChanged = !size.equals(this.activeWindowSize)
+    this.activeWindowSize = size
+    if (size.equals(page.deliveredSize)) return
+    page.deliveredSize = size
+    const metrics = DMPHostEnvBuilder.windowMetrics(this.app)
+    const event = new DMPMap({
+      size: { windowWidth: size.width, windowHeight: size.height },
+      deviceOrientation: (metrics.getNumber('screenWidth') ?? 0) > (metrics.getNumber('screenHeight') ?? 0) ? 'landscape' : 'portrait'
+    })
+    // Window subscriptions span all pages. A returning cached page may need
+    // its own onResize for a size that the active page already reported.
+    if (windowChanged) {
+      this.windowResizeCallback?.(event, DMPBridgeCallbackType.Success)
+    }
+    DMPChannelProxyNext.ContainerToService(new DMPMap({
+      type: 'pageResize', body: { bridgeId: webViewId, size: event }
+    }), this.app.appIndex)
+  }
+
   public loadResourceService(webViewId: number, pagePath: string) {
+    if (this.app.embeddedHost?.disposed) return
     const appConfig = this.app?.bundleManager.getJsAppModuleConfig()
     const root = appConfig?.getRootPackage(pagePath)
     const navigator = this.app.navigatorManager.findNavigatorByWebViewId(webViewId)
     const launchConfig = navigator?.getLaunchConfig()
     const pageRecord = this.app.navigatorManager.getPageRecordById(webViewId)
+    if (pageRecord && this.app.embeddedHost) {
+      // A warm tab WebView can finish loading before the tab bar has been
+      // laid out. Use the actual content area for onLoad's synchronous APIs.
+      if (!pageRecord.embeddedSize && appConfig?.isTabBarPage(pagePath)) {
+        pageRecord.pendingTabResource = pagePath
+        return
+      }
+      pageRecord.deliveredSize = pageRecord.embeddedSize ?? this.app.embeddedHost.size
+    }
 
     const msg: DMPMap = new DMPMap({
       type: 'loadResource',
@@ -67,7 +134,7 @@ export class DMPContainer {
         scene: launchConfig?.scene,
         referrerInfo: launchConfig?.referrerInfo,
         root: root,
-        hostEnv: DMPHostEnvBuilder.buildSnapshot(this.app),
+        hostEnv: DMPHostEnvBuilder.buildSnapshot(this.app, webViewId),
       }
     })
 

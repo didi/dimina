@@ -97,14 +97,24 @@ object RemoteUpdateManager {
      * Promotes the downloaded package to the active directory. The current
      * runtime continues to use the old directory until this method is called.
      */
-    fun activatePendingUpdate(context: Context, appId: String): Boolean {
+    fun activatePendingUpdate(context: Context, appId: String): Boolean =
+        activatePendingUpdate(context, appId) { true }
+
+    internal fun activatePendingUpdate(
+        context: Context,
+        appId: String,
+        ownsRuntime: () -> Boolean,
+    ): Boolean {
         val operationToken = operationToken(appId)
-        if (!isOperationActive(appId, operationToken)) return false
+        fun current() = isOperationActive(appId, operationToken) && ownsRuntime()
+        if (!current()) return false
         return lockFor(appId).withLock {
-            if (!isOperationActive(appId, operationToken)) return@withLock false
+            // A queued request can outlive the card that asked to apply this package.
+            if (!current()) return@withLock false
             try {
                 val pendingPackage = readPendingPackage(context, appId) ?: return@withLock false
                 val currentVersion = VersionUtils.getAppVersion(appId)
+                if (!current()) return@withLock false
                 if (pendingPackage.versionCode <= currentVersion) {
                     pendingPackage.directory.deleteRecursively()
                     return@withLock false
@@ -115,10 +125,15 @@ object RemoteUpdateManager {
                     sourceDir = pendingPackage.directory,
                     targetDir = activeDir,
                     onInstalled = {
+                        // The installer rolls back both directories if the owner
+                        // changed during the swap, before committing the version.
+                        if (!current()) throw UpdateOperationCancelledException()
                         VersionUtils.setAppVersion(appId, pendingPackage.versionCode)
                     },
                 )
                 true
+            } catch (_: UpdateOperationCancelledException) {
+                false
             } catch (e: Exception) {
                 LogUtils.e(TAG, "Failed to activate pending update for $appId: ${e.message}")
                 false

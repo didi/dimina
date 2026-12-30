@@ -80,6 +80,8 @@ class MyApplication : Application() {
 
 ### 步骤 4: 启动小程序
 
+以下步骤适用于全屏启动。需要在卡片或底部弹层中运行时，请参阅[嵌入原生页面](https://didi.github.io/dimina/docs.html?doc=integration#嵌入原生页面)。
+
 先按[小程序接入指南](https://didi.github.io/dimina/docs.html?doc=integration)将 DMCC 产物打成 ZIP 并生成宿主 `config.json`。把包含这两个文件的 `<appId>/` 目录放入宿主的 `app/src/main/assets/jsapp/`。仓库示例工程会在构建时从 `shared/jsapp/` 同步资源。
 
 每个小程序文件夹需包含以下内容：

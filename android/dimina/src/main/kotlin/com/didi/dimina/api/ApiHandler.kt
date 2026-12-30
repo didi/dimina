@@ -3,6 +3,7 @@ package com.didi.dimina.api
 import com.didi.dimina.common.ApiUtils
 import com.didi.dimina.engine.qjs.JSValue
 import com.didi.dimina.ui.container.DiminaActivity
+import com.didi.dimina.ui.container.DiminaPage
 import org.json.JSONObject
 
 
@@ -58,6 +59,16 @@ abstract class BaseApiHandler : ApiHandler {
 
     
     override fun handleAction(activity: DiminaActivity, appId: String, apiName: String, params: JSONObject, responseCallback: (String) -> Unit): APIResult {
+        return handleAction(activity.page, appId, apiName, params, responseCallback)
+    }
+
+    internal open fun handleAction(
+        activity: DiminaPage,
+        appId: String,
+        apiName: String,
+        params: JSONObject,
+        responseCallback: (String) -> Unit,
+    ): APIResult {
         return ApiUtils.createUnsupportedErrorResponse(apiName)
     }
 

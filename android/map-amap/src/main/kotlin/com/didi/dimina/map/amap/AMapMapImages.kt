@@ -10,6 +10,7 @@ import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MyLocationStyle
 import com.didi.dimina.map.LocationCoordinate
+import com.didi.dimina.map.EmbeddedMapHost
 import com.didi.dimina.ui.container.DiminaActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -21,7 +22,11 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /** Owns loaded images and their jobs for one map. All vendor mutations run on the main thread. */
-internal class AMapMapImages(private val activity: Activity, private val map: AMap) {
+internal class AMapMapImages(
+    private val activity: Activity,
+    private val map: AMap,
+    private val embeddedHost: EmbeddedMapHost?,
+) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val overlays = mutableMapOf<Long, Entry>()
     private val pending = mutableMapOf<Long, Pending>()
@@ -131,8 +136,9 @@ internal class AMapMapImages(private val activity: Activity, private val map: AM
     }
 
     private suspend fun loadDescriptor(source: String): BitmapDescriptor {
-        val host = activity as? DiminaActivity ?: error("map images require a mini program page")
-        val bitmap = host.loadMapOverlayImage(source)
+        val bitmap = embeddedHost?.loadMapOverlayImage(source)
+            ?: (activity as? DiminaActivity)?.loadMapOverlayImage(source)
+            ?: error("map images require a mini program page")
         try {
             return checkNotNull(BitmapDescriptorFactory.fromBitmap(bitmap)) { "could not create map image" }
         } finally {

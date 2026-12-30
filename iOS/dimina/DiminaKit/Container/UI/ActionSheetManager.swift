@@ -10,7 +10,7 @@ import UIKit
 /// Completion handler for action sheet selection
 public typealias ActionSheetCompletionHandler = (Int) -> Void
 
-/// ActionSheetManager is a singleton class that handles showing action sheets
+/// ActionSheetManager handles showing action sheets
 public class ActionSheetManager {
     
     // MARK: - Singleton
@@ -21,7 +21,8 @@ public class ActionSheetManager {
     // MARK: - Properties
     
     /// Dedicated window for action sheets
-    private var actionSheetWindow: UIWindow?
+    private var actionSheetWindow: UIView?
+    private let target: DMPOverlayTarget
     
     /// Action sheet container view
     private var containerView: UIView?
@@ -32,8 +33,9 @@ public class ActionSheetManager {
     /// Active completion handler (invoked at most once, including on background mask tap)
     private var currentCompletion: ActionSheetCompletionHandler?
     
-    /// Private initializer to enforce singleton pattern
-    private init() {}
+    init(target: DMPOverlayTarget = DMPOverlayTarget()) {
+        self.target = target
+    }
     
     // MARK: - Public Methods
     
@@ -50,7 +52,7 @@ public class ActionSheetManager {
         completion: @escaping ActionSheetCompletionHandler
     ) {
         // Ensure UI updates happen on the main thread
-        DispatchQueue.main.async { [weak self] in
+        target.perform { [weak self] in
             guard let self = self else { return }
             
             // Create a dedicated window for the action sheet
@@ -79,8 +81,9 @@ public class ActionSheetManager {
     private func hideActionSheet(selectedIndex: Int) {
         guard let handler = self.currentCompletion else { return }
         self.currentCompletion = nil
-        DispatchQueue.main.async { [weak self] in
+        target.perform { [weak self] in
             guard let self = self else { return }
+            let window = self.actionSheetWindow
             
             // Animate out and remove action sheet window
             UIView.animate(withDuration: 0.2, animations: {
@@ -89,10 +92,13 @@ public class ActionSheetManager {
                     containerView.transform = CGAffineTransform(translationX: 0, y: containerView.frame.height)
                 }
             }) { _ in
-                self.actionSheetWindow?.isHidden = true
-                self.actionSheetWindow = nil
-                self.containerView = nil
-                self.backgroundView = nil
+                if self.actionSheetWindow === window {
+                    window?.isHidden = true
+                    if self.target.embedded { window?.removeFromSuperview() }
+                    self.actionSheetWindow = nil
+                    self.containerView = nil
+                    self.backgroundView = nil
+                }
                 
                 // Call completion handler
                 handler(selectedIndex)
@@ -102,27 +108,21 @@ public class ActionSheetManager {
     
     // MARK: - Private Methods
     
+    func clearEmbedded() {
+        guard target.embedded else { return }
+        let completion = currentCompletion
+        currentCompletion = nil
+        actionSheetWindow?.removeFromSuperview()
+        actionSheetWindow = nil
+        containerView = nil
+        backgroundView = nil
+        completion?(-1)
+    }
+
     /// Create a dedicated window for the action sheet
     private func createActionSheetWindow() {
-        // Create a new window
-        if #available(iOS 13.0, *) {
-            if let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene {
-                let window = UIWindow(windowScene: windowScene)
-                window.windowLevel = .alert + 1 // Above alerts
-                window.backgroundColor = .clear
-                self.actionSheetWindow = window
-            }
-        } else {
-            let window = UIWindow(frame: UIScreen.main.bounds)
-            window.windowLevel = .alert + 1 // Above alerts
-            window.backgroundColor = .clear
-            self.actionSheetWindow = window
-        }
-        
-        // Set up the root view controller (required for window)
-        let viewController = UIViewController()
-        viewController.view.backgroundColor = .clear
-        self.actionSheetWindow?.rootViewController = viewController
+        clearEmbedded()
+        actionSheetWindow = target.makeView()
     }
     
     /// Create the action sheet content
@@ -132,11 +132,13 @@ public class ActionSheetManager {
         alertText: String? = nil,
         completion: @escaping ActionSheetCompletionHandler
     ) {
-        guard let window = self.actionSheetWindow, let rootView = window.rootViewController?.view else { return }
+        guard let window = self.actionSheetWindow else { return }
+        let rootView = target.content(of: window)
         self.currentCompletion = completion
         
         // Create background view for dimming and tap to dismiss
         let backgroundView = UIView(frame: rootView.bounds)
+        backgroundView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         backgroundView.backgroundColor = UIColor.black.withAlphaComponent(0.4)
         backgroundView.alpha = 0
         
@@ -148,7 +150,7 @@ public class ActionSheetManager {
         self.backgroundView = backgroundView
         
         // Create action sheet container
-        let containerView = UIView()
+        let containerView: UIView = target.embedded ? UIScrollView() : UIView()
         containerView.backgroundColor = UIColor(red: 0.95, green: 0.95, blue: 0.95, alpha: 1.0) // Light gray background
         containerView.translatesAutoresizingMaskIntoConstraints = false
         rootView.addSubview(containerView)
@@ -235,6 +237,18 @@ public class ActionSheetManager {
             containerView.bottomAnchor.constraint(equalTo: rootView.bottomAnchor)
         ])
         
+        if let scroll = containerView as? UIScrollView {
+            // Six options can exceed the height of a card. Preserve all rows
+            // and the cancel button in the scrollable content.
+            let fit = scroll.heightAnchor.constraint(equalTo: mainStackView.heightAnchor, constant: 16)
+            fit.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                scroll.heightAnchor.constraint(lessThanOrEqualTo: rootView.heightAnchor),
+                mainStackView.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor, constant: -16),
+                fit
+            ])
+        }
+
         // Add corner radius to the top of the container
         containerView.layer.cornerRadius = 10
         containerView.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]

@@ -73,11 +73,31 @@ function pickerFixture() {
     '../Map/DMPDeviceLocation': { DMPDeviceLocation: class {} },
     '../Map/DMPMapProvider': providers,
   })
-  const location = new LocationModule({ render: { getController: () => ({ webContainer: {
+  const render = { getController: () => ({ webContainer: {
     setModalInteractionBlocked: blocked => interactionBlocked.push(blocked),
-  } }) } })
+  } }) }
+  const location = new LocationModule({ render })
   return {
     location, outcomes, resources, interactionBlocked,
+    card() {
+      const { DMPPageRecord } = load('Navigator/DMPPageRecord.ets', {}, { Observed: type => type })
+      const page = new DMPPageRecord(1, 0, 'pages/card', 1, {})
+      const app = {
+        render, embeddedHost: {}, currentWebViewId: 1,
+        navigatorManager: {
+          getPageRecordById: id => id === page.webViewId ? page : undefined,
+          getActivePageRecord: () => page,
+        },
+      }
+      const bridge = new LocationModule(app)
+      const events = []
+      const open = (api = 'chooseLocation', pageId = 1) => {
+        bridge[api](new DMPMap({ latitude: 39, longitude: 116 }), (result, type) => {
+          if (type !== callbacks.Complete) events.push(result.getString('errMsg'))
+        }, pageId)
+      }
+      return { page, bridge, open, events }
+    },
     get picker() { return picker },
     get closes() { return closes },
     disappear: () => options.onDidDisappear(),
@@ -92,6 +112,51 @@ function pickerFixture() {
     },
   }
 }
+
+test('embedded pickers stay on their own pages and do not acquire or clear the full-screen picker (#475)', async () => {
+  const fixture = pickerFixture()
+  const a = fixture.card(), b = fixture.card()
+  a.open()
+  assert.equal(fixture.picker, undefined)
+  assert.ok(a.page.embeddedLocation)
+  a.open()
+  assert.deepEqual(a.events, ['chooseLocation:fail location picker is already open'])
+  await fixture.open()
+  const fullPicker = fixture.picker
+  assert.ok(fullPicker)
+  b.open('openLocation')
+  assert.deepEqual(b.events, ['openLocation:ok'])
+  assert.equal(fixture.picker, fullPicker)
+  a.page.embeddedLocation.confirm()
+  assert.deepEqual(a.events, ['chooseLocation:fail location picker is already open', 'chooseLocation:ok'])
+  assert.equal(a.page.embeddedLocation, undefined)
+  assert.ok(b.page.consumeEmbeddedBack())
+  assert.equal(b.page.consumeEmbeddedBack(), false)
+  assert.deepEqual(b.events, ['openLocation:ok'])
+  assert.deepEqual(fixture.resources, ['handle', 'handle'])
+  await fixture.open()
+  assert.deepEqual(fixture.outcomes, ['chooseLocation:fail location picker is already open'])
+  fixture.disappear()
+  assert.deepEqual(fixture.resources, ['handle', 'handle', 'handle', 'content'])
+})
+
+test('embedded picker rejects stale page requests and settles once on teardown (#475)', () => {
+  const fixture = pickerFixture()
+  const { page, bridge, open, events } = fixture.card()
+  open('chooseLocation', 2)
+  assert.deepEqual(events, ['chooseLocation:fail no active page'])
+  open()
+  assert.ok(page.embeddedLocation)
+  bridge.cancelForPage(2)
+  assert.ok(page.embeddedLocation)
+  bridge.cancelForPage(1)
+  bridge.cancelForPage(1)
+  assert.deepEqual(events, ['chooseLocation:fail no active page', 'chooseLocation:fail cancel'])
+  assert.equal(page.embeddedLocation, undefined)
+  assert.deepEqual(fixture.resources, ['handle'])
+  assert.deepEqual(fixture.interactionBlocked, [true, false])
+  assert.equal(fixture.closes, 0)
+})
 
 test('picker keeps the map and blocks another dialog until the exit animation finishes', async () => {
   const fixture = pickerFixture()

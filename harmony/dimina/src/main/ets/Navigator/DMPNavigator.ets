@@ -17,10 +17,26 @@ import { dispatchesPageUnload, DMPPageStateTeardown } from './DMPPageStateTeardo
 
 
 export class DMPNavigator {
+  private get router(): DRouter {
+    return this.app?.router ?? DRouter.getInstance()
+  }
+
+  private get inBackground(): boolean {
+    return this.app.navigatorManager.isRetainedInBackground || this.app.embeddedNavigationBlocked
+  }
+
   private _stacks: DMPStack<DMPPageRecord> = new DMPStack();
 
   public get stacks(): DMPStack<DMPPageRecord> {
     return this._stacks;
+  }
+
+  private showNavigationError(message: string, duration: number): void {
+    if (this.app.embeddedHost) {
+      this.app.navigatorManager.getActivePageRecord()?.showEmbeddedToast(message, 2000)
+    } else {
+      promptAction.showToast({ message, duration, alignment: Alignment.Center })
+    }
   }
 
   private app: DMPApp
@@ -56,7 +72,7 @@ export class DMPNavigator {
 
 
   async navigateTo(stackId: number, params: DMPMap) {
-    if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
+    if (this.inBackground) throw new Error('navigation: mini program is in background')
     const currentPageCount = typeof this.app.navigatorManager.navigationPageCount === 'function'
       ? this.app.navigatorManager.navigationPageCount()
       : this.pageCount()
@@ -71,7 +87,7 @@ export class DMPNavigator {
     if (tabBarPagePaths.has(pagePath)) {
       const errorMsg = `navigateTo: fail can not navigateTo a tabbar page: ${pagePath}`
       DMPLogger.e(Tags.NAVIGATOR, errorMsg)
-      promptAction.showToast({ message: errorMsg, duration: 2000, alignment: Alignment.Center })
+      this.showNavigationError(errorMsg, 2000)
       // 抛错，桥层 .catch 后调用 wx.navigateTo 的 fail 回调
       throw new Error(errorMsg)
     }
@@ -97,7 +113,7 @@ export class DMPNavigator {
         if (color && !/^#(fff|ffffff)$/i.test(color)) navigation.transitionBackgroundColor = color
       }
       if (this.app.container.pendingNavigation !== navigation ||
-        this.app.navigatorManager.isRetainedInBackground ||
+        this.inBackground ||
         this.app.navigatorManager.getActivePageRecord()?.webViewId !== source?.webViewId) {
         throw new Error('navigateTo:fail navigation superseded')
       }
@@ -132,7 +148,7 @@ export class DMPNavigator {
       }
       if (cbType == DMPBridgeCallbackType.Fail) {
         this.settleLaunch(launchConfig, false)
-        promptAction.showToast({ message: '子包加载失败', duration: 1, alignment: Alignment.Center })
+        this.showNavigationError('子包加载失败', 1)
       }
       DMPLogger.d(Tags.NAVIGATOR, 'loadSubPackage callback result=' + cbType)
     }
@@ -147,16 +163,16 @@ export class DMPNavigator {
   }
 
   async relaunchTo(params: DMPMap) {
-    if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
+    if (this.inBackground) throw new Error('navigation: mini program is in background')
     DMPLogger.d(Tags.NAVIGATOR, 'relaunchTo')
     const pagePath: string = params.get('pagePath')
 
     const callback: DMPBridgeCallback = (_, cbType: DMPBridgeCallbackType) => {
       if (cbType == DMPBridgeCallbackType.Success) {
-        this.realReLaunchTo(pagePath, params)
+        if (!this.inBackground) this.realReLaunchTo(pagePath, params)
       }
       if (cbType == DMPBridgeCallbackType.Fail) {
-        promptAction.showToast({ message: '子包加载失败', duration: 1, alignment: Alignment.Center })
+        this.showNavigationError('子包加载失败', 1)
       }
       DMPLogger.d(Tags.NAVIGATOR, 'loadSubPackage callback result=' + cbType)
     }
@@ -219,7 +235,7 @@ export class DMPNavigator {
   }
 
   async redirectTo(stackId: number, params: DMPMap) {
-    if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
+    if (this.inBackground) throw new Error('navigation: mini program is in background')
     DMPLogger.d(Tags.NAVIGATOR, 'redirectTo')
     const pagePath: string = params.get('pagePath')
 
@@ -229,16 +245,16 @@ export class DMPNavigator {
     if (tabBarPagePaths.has(pagePath)) {
       const errorMsg = `redirectTo:fail can not redirectTo a tabbar page: ${pagePath}`
       DMPLogger.e(Tags.NAVIGATOR, errorMsg)
-      promptAction.showToast({ message: errorMsg, duration: 2000, alignment: Alignment.Center })
+      this.showNavigationError(errorMsg, 2000)
       throw new Error(errorMsg)
     }
 
     const callback: DMPBridgeCallback = (_, cbType: DMPBridgeCallbackType) => {
       if (cbType == DMPBridgeCallbackType.Success) {
-        this.realRedirectTo(stackId, pagePath, params)
+        if (!this.inBackground) this.realRedirectTo(stackId, pagePath, params)
       }
       if (cbType == DMPBridgeCallbackType.Fail) {
-        promptAction.showToast({ message: '子包加载失败', duration: 1, alignment: Alignment.Center })
+        this.showNavigationError('子包加载失败', 1)
       }
       DMPLogger.d(Tags.NAVIGATOR, 'loadSubPackage callback result=' + cbType)
     }
@@ -247,6 +263,7 @@ export class DMPNavigator {
 
 
   private realRedirectTo(stackId: number, pagePath: string, params: DMPMap) {
+    if (this.app.embeddedHost) this.router.dismissPreviews(this.app.appIndex)
     DMPLogger.i(Tags.REDIRECT, params.toStr())
     this.pageLifecycle.onUnload(this.app.currentWebViewId)
     this.popPageRecord()
@@ -264,7 +281,7 @@ export class DMPNavigator {
     //加载资源,必须要在pageRecord 之后
     webViewNodeController.loadResource(pagePath)
     try {
-      DRouter.getInstance()
+      this.router
         .build('onetravel://dimina/page')
         .putExtra("appIndex", this.app.appIndex)
         .putExtra("webViewId", pageRecord.webViewId)
@@ -279,7 +296,7 @@ export class DMPNavigator {
   }
 
   async pop(delta: number = 1, animated: boolean = true, canDestroy = true, isReLaunch = false, throwOnFailure: boolean = false) {
-    if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
+    if (this.inBackground) throw new Error('navigation: mini program is in background')
     DMPLogger.i(Tags.NAVIGATOR, 'pop')
     try {
       if (this.app.container.isNavigating) {
@@ -295,7 +312,7 @@ export class DMPNavigator {
         const record = this._stacks.peek()!
         this.pageLifecycle.onUnload(record.webViewId)
         if (DMPPageRecord.shouldPopRouter(record.ownsRouterEntry)) {
-          DRouter.getInstance().pop(animated)
+          this.router.pop(animated, this.app.embeddedHost ? this.app.appIndex : undefined)
         }
         this.popPageRecord()
       }
@@ -380,7 +397,7 @@ export class DMPNavigator {
    *   - eventHub.emit 抛错
    */
   async switchTab(params: DMPMap) {
-    if (this.app.navigatorManager.isRetainedInBackground) throw new Error('navigation: mini program is in background')
+    if (this.inBackground) throw new Error('navigation: mini program is in background')
     const pagePath: string = params.get('pagePath')
     DMPLogger.i(Tags.NAVIGATOR, `switchTab to: ${pagePath}`)
 
@@ -427,7 +444,7 @@ export class DMPNavigator {
       // 注释）；customLaunchPageCallBack 挂载的页面从未进入 DRouter，若在这里无脑
       // pop 会误弹共享单例栈里一条不相关的原生路由
       if (DMPPageRecord.shouldPopRouter(topRecord.ownsRouterEntry)) {
-        DRouter.getInstance().pop(false) // animated = false，批量操作不做转场动画
+        this.router.pop(false, this.app.embeddedHost ? this.app.appIndex : undefined)
       }
 
       // Remove from internal stack
@@ -480,7 +497,7 @@ export class DMPNavigator {
       if (customLaunchPageCallBack) {
         customLaunchPageCallBack(pageRecord, pagePath, stackId, this.app.getLaunchConfig()?.isRelaunch)
       } else {
-        DRouter.getInstance()
+        this.router
           .build(DMPPage.ROUTE_NAME)
           .putExtra("appIndex", this.app.appIndex)
           .putExtra("webViewId", pageRecord.webViewId)

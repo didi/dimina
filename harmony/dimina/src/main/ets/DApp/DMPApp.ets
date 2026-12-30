@@ -9,6 +9,7 @@ import { DMPBundleInstallConfig } from '../Bundle/Model/DMPBundleInstallConfig'
 import { DMPContextUtils } from '../Utils/DMPContextUtils'
 import { DMPBundleLoadInfo } from '../Bundle/Model/DMPBundleLoadInfo'
 import { DMPContainer } from '../Container/DMPContainer'
+import { DMPEmbeddedHost } from '../Container/DMPEmbeddedHost'
 import { DMPLogger } from '../EventTrack/DMPLogger'
 import { DMPRuntimeDiagnostics } from '../EventTrack/DMPRuntimeDiagnostics'
 import { Tags } from '../EventTrack/Tags'
@@ -83,6 +84,7 @@ export class DMPApp {
   private _engineStatus: StatusMonitor<EngineStatus> = new StatusMonitor()
   private _render: DMPRender = new DMPRender(this)
   router: DRouter = DRouter.getInstance();
+  readonly embeddedHost?: DMPEmbeddedHost
 
   private static readonly deviceMetricsChangeCallback = (_metrics: DMPMap): void => {
     DMPAppManager.sharedInstance().appPools.forEach((app: DMPApp) => {
@@ -94,7 +96,9 @@ export class DMPApp {
     return this._render
   }
 
-  constructor(appConfig: DMPAppConfig, appIndex: number) {
+  constructor(appConfig: DMPAppConfig, appIndex: number, embeddedHost?: DMPEmbeddedHost) {
+    this.embeddedHost = embeddedHost
+    if (embeddedHost) this.router = embeddedHost.router
     this.appIndex = appIndex;
     this.appConfig = appConfig
     this.networkInterceptor = appConfig.networkInterceptor;
@@ -176,6 +180,16 @@ export class DMPApp {
     return this.navigatorManager!.getActivePageRecord()?.webViewId ?? -1
   }
 
+  get isVisible(): boolean {
+    return this._visibilityLedger.isVisible
+  }
+
+  // Opener and guest use one nested Navigation, but keep separate page ledgers.
+  get embeddedNavigationBlocked(): boolean {
+    const host = this.embeddedHost
+    return host !== undefined && (host.disposed || host.presentations.top()?.appIndex !== this.appIndex)
+  }
+
   public notifyKeyboardHeight(webViewId: number, height: number): void {
     if (this._visibilityLedger.isVisible && webViewId === this.currentWebViewId) {
       this.publishKeyboardHeight(Math.max(0, Math.round(height)))
@@ -245,13 +259,20 @@ export class DMPApp {
       this.navigatorManager.closeAllNavigators(DMPPageStateTeardown.Routing, false)
     }
     //为什么延时，因为鸿蒙pop和push 会相互抵消，导致页面不能正常关闭
+    const generation = this._runtimeGeneration
     setTimeout(() => {
+      if (this.staleRelaunch(generation)) return
       if (config) {
         curLaunchConfig.appEntryPath = config.appEntryPath
         curLaunchConfig.query = config.query
       }
       this.launch(curLaunchConfig);
     }, 100);
+  }
+
+  private staleRelaunch(generation: number): boolean {
+    return this.embeddedHost !== undefined &&
+      (this.embeddedNavigationBlocked || generation !== this._runtimeGeneration || this._runtimeLifecycle.isClosing)
   }
 
   reLaunchRootStack(config?: DMPLaunchConfig) {
@@ -264,9 +285,12 @@ export class DMPApp {
     }
     curNavigator?.navigateBack(pageCount, false, false, true);
 
+    const generation = this._runtimeGeneration
     const launchMain = async () => {
+      if (this.staleRelaunch(generation)) return
       DMPLogger.i(Tags.LAUNCH, "launchMain");
       await this.startMainService()
+      if (this.staleRelaunch(generation)) return
       if (config) {
         curLaunchConfig.appEntryPath = config.appEntryPath
         curLaunchConfig.query = config.query
@@ -410,6 +434,7 @@ export class DMPApp {
 
 
   async startDimina(context: common.UIAbilityContext, launchConfig: DMPLaunchConfig) {
+    if (this.embeddedHost?.disposed) throw new Error('embedded host is closed')
     DMPRuntimeDiagnostics.launch('launch-start', this.appConfig.appId, launchConfig.appEntryPath)
     DMPContextUtils.init(context)
     if (DMPAppManager.sharedInstance().isDestroyingAllMiniPrograms()) {
@@ -426,6 +451,7 @@ export class DMPApp {
   }
 
   async startPackageLoader(context: common.UIAbilityContext, launchConfig?: DMPLaunchConfig) {
+    if (this.embeddedHost?.disposed) throw new Error('embedded host is closed')
     if (this._restarting) return
     this._lastLaunchFailed = false
     let requestGeneration = this._runtimeGeneration
@@ -531,7 +557,7 @@ export class DMPApp {
 
   //启动页面
   launch(launchConfig: DMPLaunchConfig) {
-    if (DMPAppManager.sharedInstance().isDestroyingAllMiniPrograms()) {
+    if (this.embeddedHost?.disposed || DMPAppManager.sharedInstance().isDestroyingAllMiniPrograms()) {
       this.settleLaunchCompletion(launchConfig, false)
       return
     }
@@ -645,6 +671,10 @@ export class DMPApp {
   }
 
   public closeDimina(afterPagesClosed?: () => Promise<void>): Promise<void> {
+    const host = this.embeddedHost
+    if (host && !host.disposed && host.rootIndex === this.appIndex && host.presentations.size() > 1) {
+      return DMPAppManager.sharedInstance().closeEmbeddedHost(host, afterPagesClosed)
+    }
     if (this._runtimeLifecycle.isDestroyed) {
       this.destroyApp()
       return Promise.resolve()
@@ -852,6 +882,7 @@ export class DMPApp {
     this._runtimeGeneration++
     CanvasExportJobRegistry.activate(this.appConfig.appId, this.canvasExportOwner)
     this._runtimeLifecycle.markDestroyed()
+    if (this.embeddedHost) this._webViewCachePool.dispose()
     // 销毁前取消所有 extOnBridge 订阅，防止内存泄漏
     this._appModuleManagerLifecycle.disposeCurrent();
     // 先于 service 销毁：静默清理该 appId 全部 WebSocket 连接/监听/定时器，杜绝事件竞入将死引擎
@@ -907,6 +938,7 @@ export class DMPApp {
   }
 
   public getWindowBottomSafeArea(): number {
+    if (this.embeddedHost) return 0
     if (this._bottomSafeHeight >= 0) {
       return this._bottomSafeHeight
     }
@@ -932,6 +964,7 @@ export class DMPApp {
       }
     }
     if (webViewId) {
+      if (this.embeddedHost) this.container.embeddedDomReady(webViewId)
       this._navigatorManager.getPageRecordById(webViewId)?.domReadyListeners.forEach((func, i, arr) => {
         func()
       });
@@ -939,6 +972,7 @@ export class DMPApp {
   }
 
   private async startEngineService() {
+    const generation = this._runtimeGeneration
     DMPLogger.d(Tags.LAUNCH, "startEngineService start");
     // Inject custom API namespaces before loading service.js
     const namespaces = DMPApp._apiNamespaces
@@ -953,7 +987,9 @@ export class DMPApp {
       this._service.executeScript(`globalThis.__diminaRegisteredApis = ${apisJson}`)
     }
     const serviceJsPath = await this._bundleManager.requestServiceJsUri();
+    if (generation !== this._runtimeGeneration) return
     await this._service.loadFileUri(serviceJsPath, DMPJavaScriptSourceURL.SDK_SERVICE);
+    if (generation !== this._runtimeGeneration) return
     DMPLogger.i(Tags.LAUNCH, "startEngineService end");
     DMPLogger.d(Tags.LAUNCH, "webViewCachePool init start");
     this._webViewCachePool.init();
