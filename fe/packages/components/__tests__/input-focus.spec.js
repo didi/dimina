@@ -36,6 +36,28 @@ afterEach(() => {
 	delete window.__callback
 })
 
+describe('input confirm-type 属性', () => {
+	it.each(['search', 'send', 'next', 'go', 'done'])('将 %s 传给原生输入框的 enterkeyhint', (action) => {
+		const el = mount(Input, { 'confirm-type': action })
+		expect(el.getAttribute('enterkeyhint')).toBe(action)
+	})
+
+	it('默认显示完成，动态更新确认键，切换到数字键盘后移除提示', async () => {
+		const props = reactive({ type: 'text' })
+		const el = mount(Input, props)
+		expect(el.getAttribute('enterkeyhint')).toBe('done')
+
+		props.confirmType = 'search'
+		await nextTick()
+		expect(el.getAttribute('enterkeyhint')).toBe('search')
+
+		props.type = 'number'
+		await nextTick()
+		expect(el.hasAttribute('enterkeyhint')).toBe(false)
+		expect(el.getAttribute('inputmode')).toBe('numeric')
+	})
+})
+
 for (const [name, component] of [['input', Input], ['textarea', Textarea]]) {
 	describe(`${name} focus 属性`, () => {
 		it.each([{ focus: '' }, { focus: true }, { autoFocus: '' }])('挂载时聚焦：%j', (props) => {
