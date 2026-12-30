@@ -1,5 +1,22 @@
 # Changelog
 
+## [v1.9.5-beta.3] 2026-12-30
+
+### 新增
+
+- Android、iOS 和 HarmonyOS 支持将小程序[嵌入原生页面](./docs/MiniProgram-Integration.md#嵌入原生页面)。卡片和底部弹层可独立管理页面栈、显隐和关闭，容器尺寸变化时可通过 `wx.onWindowResize` 监听（#475）。
+
+### 修复
+
+- 修复 HarmonyOS 等平台上 `<input confirm-type="search" />` 的软键盘未显示「搜索」的问题。文本输入框也支持「发送」「下一步」「开始」和「完成」（#476）。
+- 修复 Web 容器直接打开分包页面时的加载顺序，普通分包会先加载主包，独立分包可单独启动。
+- 修复 WXSS 中含括号、转义字符或特殊空格的本地图片路径解析错误，避免将注释和字符串里的 `url()` 当成资源引用（#474）。
+
+### 兼容性
+
+- Android、iOS、HarmonyOS、Web 容器和 Desktop SDK 同步升级到 `1.9.5-beta.3`。HarmonyOS 高德地图扩展精确依赖同版本核心 SDK。
+- 移动端内置 JSSDK 更新到 `1.1.8`（`versionCode 127`）。已有小程序包保留了 `confirm-type` 时，升级宿主 SDK 即可生效。要应用 WXSS 图片路径修复，请使用 DMCC `1.5.4` 重新编译小程序。
+
 ## [v1.9.5-beta.2] 2026-12-28
 
 ### 修复
