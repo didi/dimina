@@ -82,6 +82,17 @@ class Bridge internal constructor(
 
     private val tag = "Bridge"
     private val id: String = "bridge_${Utils.uuid()}"
+
+    /**
+     * 当前页面加载是否等待 tabSwitch 后再进入逻辑层页面栈。
+     */
+    private var deferPageStack: Boolean = false
+
+    /**
+     * 当前 bridge 是否已发送 tabSwitch，路由销毁时需要通过 pageUnload 清理待定切换状态。
+     */
+    private var tabSwitchNotified: Boolean = false
+
     @Volatile
     private var serviceResource: Boolean = false
     @Volatile
@@ -178,12 +189,15 @@ class Bridge internal constructor(
     /**
      * Start the bridge by loading resources in both render thread and logic thread.
      */
-    fun start(visible: Boolean? = null) {
+    fun start(visible: Boolean? = null) = start(visible, deferPageStack = false)
+
+    internal fun start(visible: Boolean?, deferPageStack: Boolean) {
         val currentResourceLoadId = synchronized(this) {
             val loadId = Utils.uuid()
             state = State.Active(loadId).also { it.viewport = page.viewport }
             serviceResource = false
             renderResource = false
+            this.deferPageStack = deferPageStack
             pageVisibilityLedger.onStart(visible)
             loadId
         }
@@ -507,6 +521,9 @@ class Bridge internal constructor(
             eventChannelId?.let { msg.getJSONObject("body").put("eventChannelId", it) }
             eventChannelId = null
         }
+        if (type == "resourceLoaded" && deferPageStack) {
+            msg.getJSONObject("body").put("deferPageStack", true)
+        }
         options.jscore.postMessage(msg.toString())
         if (type == "resourceLoaded") {
             pageVisibilityLedger.onResourceReady()
@@ -519,6 +536,21 @@ class Bridge internal constructor(
 
     fun pageHide() {
         pageVisibilityLedger.onHide()
+    }
+
+    /**
+     * 通知逻辑层当前页面是选中的 tab，使 getCurrentPages 跟随当前 tab，
+     * 覆盖缓存 tab 切换以及仍在加载中的冷启动 tab。
+     */
+    @Synchronized
+    internal fun notifyTabSwitch() {
+        if (state !is State.Active) return
+        tabSwitchNotified = true
+        val body = JSONObject().apply {
+            put("bridgeId", id)
+            put("pagePath", options.pathInfo.pagePath)
+        }
+        options.jscore.postMessage("tabSwitch", body)
     }
 
     fun onTabItemTap(index: Int, pagePath: String, text: String) {
@@ -536,8 +568,15 @@ class Bridge internal constructor(
         reason: PageStateTeardown = PageStateTeardown.ROUTING,
     ) {
         page.clearNativeComponents(this)
-        val wasResourceLoaded = isResourceLoaded()
+        val wasResourceLoaded: Boolean
+        val hadTabSwitch: Boolean
+        val hadDeferredPage: Boolean
         val pendingEventChannelId = synchronized(this) {
+            wasResourceLoaded = isResourceLoaded()
+            hadTabSwitch = tabSwitchNotified
+            tabSwitchNotified = false
+            hadDeferredPage = resourceLoadId != null && deferPageStack
+            deferPageStack = false
             state = if (keepHandler && reason == PageStateTeardown.ROUTING) State.Reloading else State.Destroyed
             canvasChannel.close()
             serviceResource = false
@@ -552,7 +591,10 @@ class Bridge internal constructor(
         MiniApp.getInstance().releaseBridgeLocationRequests(options.appId, this)
 
         // 发送页面卸载消息。退出小程序不是路由，页面不该收 onUnload——运行时紧接着整体销毁。
-        if ((wasResourceLoaded || pendingEventChannelId != null) && reason == PageStateTeardown.ROUTING) {
+        // 已发起 tabSwitch 或 deferPageStack 但未完成加载的页面也需要 pageUnload 取消逻辑层的待定切换。
+        if (reason == PageStateTeardown.ROUTING &&
+            (wasResourceLoaded || hadDeferredPage || hadTabSwitch || pendingEventChannelId != null)
+        ) {
             val body = JSONObject().put("bridgeId", id)
             pendingEventChannelId?.let { body.put("eventChannelId", it) }
             options.jscore.postMessage("pageUnload", body)

@@ -105,6 +105,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -1322,11 +1323,12 @@ internal class DiminaPage(
         val previousIndex = selectedTabIndex.intValue
         val previousBridge = getActiveBridge()
         val wasUsingTabBarContainer = useTabBarContainer.value
+        val tabChanged = !wasUsingTabBarContainer || previousIndex != targetIndex
 
         useTabBarContainer.value = true
         ensureTabLoaded(targetIndex, pathInfo)
         val targetState = tabPageStates[targetIndex] ?: return
-        if (!wasUsingTabBarContainer || previousIndex != targetIndex) {
+        if (tabChanged) {
             dismissLocationDialogs()
             clearEmbeddedOverlays()
         }
@@ -1346,11 +1348,13 @@ internal class DiminaPage(
         setInitialStyle(targetState.configInfo, targetState.statusBarVisible)
         activateTabState(targetIndex)
 
-        if ((!wasUsingTabBarContainer || previousIndex != targetIndex) &&
-            (embedded == null || embedded.isActive(this))
-        ) {
-            targetState.bridge?.pageShow()
-            targetState.bridge?.notifyViewport()
+        targetState.bridge?.let { targetBridge ->
+            // 从详情页切回缓存 tab 时先同步页面栈。嵌入页由出栈后的 onResume 恢复可见性。
+            targetBridge.notifyTabSwitch()
+            if (tabChanged && (embedded == null || embedded.isActive(this))) {
+                targetBridge.pageShow()
+                targetBridge.notifyViewport()
+            }
         }
     }
 
@@ -1864,12 +1868,21 @@ internal class DiminaPage(
             )
             state.bridge = tabBridge
             miniApp.addBridge(miniProgram.appId, tabBridge)
+            // A later switch is announced in switchTabInRoot. Replaying it at load
+            // completion would discard a detail page opened while the tab was loading.
+            if (index == selectedTabIndex.intValue) {
+                tabBridge.notifyTabSwitch()
+            }
             withTabWebViewPageLoaded(index) {
                 fun startTab() {
                     if (state.bridgeStarted || pageResourcesReleased || state.bridge !== tabBridge) return
                     LogUtils.d(tag, "Tab page loaded, starting bridge: index=$index")
                     state.bridgeStarted = true
-                    tabBridge.start()
+                    val isSelected = index == selectedTabIndex.intValue
+                    tabBridge.start(
+                        visible = isSelected && isPageResumed,
+                        deferPageStack = true,
+                    )
                 }
                 // A pooled WebView can signal readiness during composition.
                 if (embedded == null) startTab() else webView.doOnLayout { startTab() }
@@ -2229,6 +2242,9 @@ internal class DiminaPage(
             tabBarVisible.value &&
             getTabBarIndex(currentPagePath.value) >= 0
         val statusBarHeight = ComposeWindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        // Match CenterAlignedTopAppBar even when the selected tab has no app bar.
+        val defaultNavigationTopPadding = TopAppBarDefaults.windowInsets.asPaddingValues().calculateTopPadding() +
+            TopAppBarDefaults.TopAppBarExpandedHeight
 
         Box(modifier = modifier.fillMaxSize()) {
             Scaffold(
@@ -2317,7 +2333,11 @@ internal class DiminaPage(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            top = if (isCustomNavigation) 0.dp else innerPadding.calculateTopPadding()
+                            top = if (useTabBarContainer.value || isCustomNavigation) {
+                                0.dp
+                            } else {
+                                innerPadding.calculateTopPadding()
+                            }
                         )
                         .background(bgColor)
                 ) {
@@ -2331,20 +2351,51 @@ internal class DiminaPage(
                             loadedTabIndices.value.sorted().forEach { tabIndex ->
                                 key(tabIndex) {
                                     val isSelected = tabIndex == selectedTabIndex.intValue
-                                    DiminaWebView(
-                                        onInitReady = { webView -> onTabWebViewReady(tabIndex, webView) },
-                                        onPageCompleted = { onTabPageReady(tabIndex) },
-                                        appId = miniProgram.appId,
-                                        onNativeOverlayReady = { overlay ->
-                                            onTabNativeOverlayReady(tabIndex, overlay)
-                                        },
-                                        identifier = tabWebViewIdentifier(tabIndex),
-                                        isPageActive = isSelected,
+                                    // 每个 tab 按自身页面的导航样式保持独立的 WebView 布局高度，
+                                    // 切换 tab 时不会因为顶部导航栏出现或隐藏而重新调整 WebView 尺寸
+                                    val tabTopPadding = if (embedded != null ||
+                                        tabPageStates[tabIndex]?.configInfo?.navigationStyle == "custom"
+                                    ) {
+                                        0.dp
+                                    } else {
+                                        defaultNavigationTopPadding
+                                    }
+                                    Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .alpha(if (isSelected) 1f else 0f)
                                             .zIndex(if (isSelected) 1f else 0f)
-                                    )
+                                    ) {
+                                        if (isSelected && tabTopPadding > 0.dp) {
+                                            // 顶部区域属于原生导航栏，拦截触摸事件，避免穿透到下方隐藏的自定义导航 tab WebView
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(tabTopPadding)
+                                                    .pointerInput(Unit) {
+                                                        awaitPointerEventScope {
+                                                            while (true) {
+                                                                val event = awaitPointerEvent()
+                                                                event.changes.forEach { it.consume() }
+                                                            }
+                                                        }
+                                                    }
+                                            )
+                                        }
+                                        DiminaWebView(
+                                            onInitReady = { webView -> onTabWebViewReady(tabIndex, webView) },
+                                            onPageCompleted = { onTabPageReady(tabIndex) },
+                                            appId = miniProgram.appId,
+                                            onNativeOverlayReady = { overlay ->
+                                                onTabNativeOverlayReady(tabIndex, overlay)
+                                            },
+                                            identifier = tabWebViewIdentifier(tabIndex),
+                                            isPageActive = isSelected,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(top = tabTopPadding)
+                                        )
+                                    }
                                 }
                             }
                         } else {
@@ -2361,7 +2412,15 @@ internal class DiminaPage(
                         androidx.compose.animation.AnimatedVisibility(
                             visible = isLoading.value && miniProgram.root && Dimina.getInstance().shouldShowLaunchLoading(),
                             exit = fadeOut(animationSpec = tween(300)),
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(
+                                    top = if (useTabBarContainer.value && !isCustomNavigation) {
+                                        innerPadding.calculateTopPadding()
+                                    } else {
+                                        0.dp
+                                    }
+                                )
                         ) {
                             LoadingAnimation(miniProgram)
                         }
