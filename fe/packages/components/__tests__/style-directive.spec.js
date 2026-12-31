@@ -358,4 +358,51 @@ describe('WXML style directive', () => {
 			viewport.mockRestore()
 		}
 	})
+
+	it('clears initial display: none even when updated runs without a prior restoreTemplate', () => {
+		const element = document.createElement('div')
+		const initial = 'z-index: 2000; transition-duration: 0.3s; display: none;'
+		const visible = 'z-index: 2001; transition-duration: 0.3s;'
+
+		try {
+			// Simulate Vue Suspense retry hook ordering: beforeUpdate runs before mounted,
+			// then mounted applies the initial template, then updated fires with a new
+			// style object reference while binding.value === binding.oldValue.
+			inlineStyleDirective.beforeUpdate(
+				element,
+				{ value: initial, oldValue: initial },
+				{ props: { style: {} } },
+				{ props: { style: {} } },
+			)
+			inlineStyleDirective.mounted(element, { value: initial })
+			expect(element.style.display).toBe('none')
+
+			inlineStyleDirective.updated(
+				element,
+				{ value: initial, oldValue: initial },
+				{ props: { style: {} } },
+				{ props: { style: {} } },
+			)
+			expect(element.style.display).toBe('none')
+
+			// Subsequent update removes display: none; it must not stick as a previous style.
+			inlineStyleDirective.beforeUpdate(
+				element,
+				{ value: visible, oldValue: initial },
+				{ props: { style: {} } },
+				{ props: { style: {} } },
+			)
+			inlineStyleDirective.updated(
+				element,
+				{ value: visible, oldValue: initial },
+				{ props: { style: {} } },
+				{ props: { style: {} } },
+			)
+			expect(element.style.display).toBe('')
+			expect(element.style.zIndex).toBe('2001')
+		}
+		finally {
+			inlineStyleDirective.unmounted(element)
+		}
+	})
 })
