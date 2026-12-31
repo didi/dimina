@@ -501,13 +501,25 @@ export class Bridge {
 	 * 退出小程序或整体换 runtime 由关闭方显式传 'exit'，那时只静默回收资源。
 	 */
 	destroy(reason: PageStateTeardown = 'routing'): void {
+		this.webview?.disposeMessages?.()
+		this.unsubscribeServiceInvoke?.()
+		this.unsubscribeServicePublish?.()
+		this.unsubscribeServiceInvoke = null
+		this.unsubscribeServicePublish = null
+		this.unloadPage(reason)
+	}
+
+	/**
+	 * 只卸载当前页面，保留 jscore 监听器和渲染层消息通道。redirectTo 会复用同一个
+	 * Bridge 和 WebView 加载新页面，若在这里断开连接，新页面将收不到任何消息。
+	 */
+	unloadPage(reason: PageStateTeardown = 'routing'): void {
 		const wasResourceLoaded = this.isResourceLoaded()
 		const hasPageSnapshot = this.resourceLoadId !== null && this.parent?.parent?.shell?.useLayoutGeometry
 		const hasDeferredPage = this.resourceLoadId !== null && this.deferPageStack
 		const { eventChannelId } = this.opts
 		delete this.opts.eventChannelId
 		this.#rejectStartupReady(new Error('bridge was destroyed before startup became ready'))
-		this.webview?.disposeMessages?.()
 		this.destroyed = true
 		this.resourceFailure = undefined
 		this.serviceResource = false
@@ -518,10 +530,6 @@ export class Bridge {
 		this.domReadyResourceLoadId = null
 		this.desiredPageVisible = null
 		this.sentPageVisible = null
-		this.unsubscribeServiceInvoke?.()
-		this.unsubscribeServicePublish?.()
-		this.unsubscribeServiceInvoke = null
-		this.unsubscribeServicePublish = null
 		if ((wasResourceLoaded || hasPageSnapshot || hasDeferredPage || eventChannelId) && reason === 'routing') {
 			this.jscore.postMessage({
 				type: 'pageUnload',

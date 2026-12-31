@@ -74,6 +74,7 @@ function makeFakeBridge(id: string, pagePath: string, root = 'main') {
 			setTabBarInset: vi.fn(),
 		},
 		destroy: vi.fn(),
+		unloadPage: vi.fn(),
 		resetStatus: vi.fn(),
 		start: vi.fn(),
 		pageShow: vi.fn(),
