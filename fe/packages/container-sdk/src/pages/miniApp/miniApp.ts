@@ -1633,7 +1633,7 @@ export class MiniApp {
 			this.updateTargetPageColorStyle(mergeConfig)
 			// 更新 bridge
 			this._alertBeforeUnloadMessages?.delete(curBridge.id)
-			curBridge.destroy()
+			curBridge.unloadPage()
 			curBridge.opts = {
 				...curBridge.opts,
 				pagePath,
