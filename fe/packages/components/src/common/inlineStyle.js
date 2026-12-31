@@ -407,6 +407,10 @@ export const inlineStyleDirective = {
 	},
 	updated(el, binding, vnode, previous) {
 		if (templateChanged(binding, vnode, previous)) {
+			const state = templates.get(el)
+			if (state && (state.declarations.size > 0 || state.pendingNames.size > 0)) {
+				restoreTemplate(el, state)
+			}
 			updateTemplate(el, binding, binding.value === binding.oldValue)
 		}
 	},
