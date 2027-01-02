@@ -63,7 +63,7 @@
 		"less": "^4.9.1",
 		"listr2": "^11.4.1",
 		"magic-string": "^1.5.1",
-		"oxc-parser": "^0.163.0",
+		"oxc-parser": "^0.165.1",
 		"oxc-walker": "^1.1.1",
 		"path-browserify": "1.0.1",
 		"postcss": "^8.5.35",
